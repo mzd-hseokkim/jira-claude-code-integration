@@ -182,7 +182,7 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
 1. 등급 확정 대기
    <KEY>  <요약> — /jira-task start <KEY> 또는 loop prep
 2. plan 승인 대기
-   <KEY>  <PR URL> — 승인자 @<login>: PR에 `APPROVE <plan|intent|spec> <SHA>`
+   <KEY>  <PR URL> — 승인자 @<login>: PR에 `APPROVE <name> <SHA>` (실제 값: auto의 승인 대기와 같은 방법으로 채운다)
 3. draft 해제 대기 (리뷰 요청 준비됨)
    <KEY>  <PR URL> — AC <n>/<n> 충족. 확인 후 `gh pr ready <번호>`
    <KEY>  <PR URL> — stacked on <앞 KEY>

@@ -128,7 +128,7 @@ SHA=$(git rev-parse --short HEAD)
 
    수정이 필요하면 코멘트로 알려 주세요. 파일을 고치면 새 커밋으로 다시 승인을 요청합니다.
    ```
-   바뀌는 동작, 결정할 것, 위험은 합쳐 10줄을 넘지 않는다. 세부는 spec·plan에 맡긴다. L2는 `APPROVE plan`이 spec·plan을 함께 승인한다. **코멘트에 실제 SHA를 형식 줄과 붙여 쓰지 않는다** — 그 줄은 승인 기록으로 읽히고, hook과 jira-cli가 막는다. 승인자가 승인 코멘트에 새 질문이나 조건을 달면 그 승인은 쓰지 않는다 — Step 0-5처럼 반영·커밋 후 다시 요청한다.
+   바뀌는 동작, 결정할 것, 위험은 합쳐 10줄을 넘지 않는다. 세부는 spec·plan에 맡긴다. L2는 `APPROVE plan`이 spec·plan을 함께 승인한다. **PR 코멘트에는 실제 SHA를 형식 줄과 붙여 쓰지 않는다** — 그 줄은 승인 기록으로 읽히고, hook과 jira-cli가 막는다. 대신 Step 7 완료 요약(사용자에게 보이는 응답)에는 실제 SHA로 채운 줄을 준다. 승인자가 승인 코멘트에 새 질문이나 조건을 달면 그 승인은 쓰지 않는다 — Step 0-5처럼 반영·커밋 후 다시 요청한다.
 
 ### Step 6: Jira 반영
 
@@ -165,13 +165,17 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> approach "-" \
 
 - 산출물: work/<TASK-ID>/<파일> (커밋 <SHA>)
 - PR: <URL> (draft)
-- 승인자: @<login> — PR에 `APPROVE <artifact> <SHA>` 한 줄
+- 승인자: @<login> — 검토 후 PR에 아래 한 줄을 코멘트로 남깁니다
+
+      APPROVE <plan|intent|spec> <SHA>
 
 **Progress**: init → start → **approach(L2·L3) ⏸** → test-write → impl → verify → pr → done
 
 **Next**: 승인 뒤 `/jira-task test-write <TASK-ID>` (L3 intent·spec 단계면 `/jira-task approach <TASK-ID>`로 다음 산출물)
 ---
 ```
+
+승인 줄은 **실제 값으로 채운다** — `<plan|intent|spec>`은 이번에 승인을 요청한 산출물(L2는 `plan`), `<SHA>`는 Step 4의 `SHA`. 플레이스홀더를 남기지 않는다. 사용자가 그대로 복사해 쓴다.
 
 질문만 하고 멈춘 경우(5-a):
 ```

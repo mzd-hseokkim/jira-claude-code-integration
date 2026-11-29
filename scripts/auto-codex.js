@@ -130,6 +130,14 @@ function makeAgent({ worktreePath, runDir, opts, bin }) {
   }
 }
 
+// 승인자가 그대로 복사할 승인 줄. SHA는 그 산출물 파일을 마지막으로 바꾼 커밋 (sdlc-gate는 그 시점 내용 == HEAD 내용을 본다)
+function approvalLine(taskId, artifact) {
+  const name = artifact === 'spec·plan' ? 'plan' : artifact
+  const r = spawnSync('git', ['log', '-1', '--format=%h', '--', `work/${taskId}/${name}.md`], { encoding: 'utf8' })
+  const sha = r.status === 0 && r.stdout.trim()
+  return sha ? `APPROVE ${name} ${sha}` : `APPROVE ${name} <SHA>`
+}
+
 function render(taskId, r) {
   const steps = (r.completedSteps || []).join(', ') || '없음'
   const pr = r.prUrl || '-'
@@ -142,7 +150,7 @@ function render(taskId, r) {
       if (r.awaitingKind === 'answers') {
         return `⏸ 답변 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)\n\n승인자가 PR의 질문에 답하면 runner를 다시 실행하세요. spec에 반영하고 승인을 요청합니다.`
       }
-      return `⏸ 승인 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)${r.gateDetail ? `\n- 승인 확인 결과 — ${r.gateDetail}` : ''}\n\n승인자가 PR에 \`APPROVE <plan|intent|spec> <SHA>\` 한 줄을 남기면 runner를 다시 실행해 이어서 진행합니다.`
+      return `⏸ 승인 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)${r.gateDetail ? `\n- 승인 확인 결과 — ${r.gateDetail}` : ''}\n\n승인자가 PR에 아래 한 줄을 코멘트로 남기면 runner를 다시 실행해 이어서 진행합니다.\n\n    ${approvalLine(taskId, r.artifact)}`
     case 'level_unconfirmed':
       return `⏸ 등급이 확정되지 않아 멈췄습니다. Codex 세션에서 \`$jira-task-start ${taskId}\`로 등급을 확정하세요.`
     case 'aborted':

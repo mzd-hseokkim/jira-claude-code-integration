@@ -35,7 +35,7 @@ allowed-tools:
 
 - 등급: context `level`. base: context `stackedOn.branch` 또는 `baseBranch`.
 - 수용 조건: L2·L3는 `work/<TASK-ID>/spec.md`. L1은 `cachedIssue`의 AC(없으면 PR 본문 "변경 내용"의 바뀌는 동작).
-- test 커밋: context `testWrite.commit`(rebase 뒤라면 검증 세션이 커밋 메시지로 다시 찾는다), 생략 사유 `testWriteSkipped`.
+- test 커밋: context `testWrite.commit`(rebase 뒤라면 검증 세션이 커밋 메시지로 다시 찾는다), 생략 사유 `testWriteSkipped`. 껍데기 커밋: `testWrite.stubCommit`(없으면 "없음").
 
 ### Step 1.5: 검사 실행 (스크립트 판정, LLM 검증 전)
 

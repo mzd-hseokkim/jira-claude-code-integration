@@ -35,7 +35,7 @@ allowed-tools:
 
 - **L2·L3**: `work/<TASK-ID>/plan.md`의 작업 순서·바뀌는 파일·위험, `spec.md`의 수용 조건. 이슈 본문은 `cachedIssue`로 충분하다(없을 때만 `jira-cli.py get`).
 - **L1**: 이슈 description·AC. 읽는 파일은 바꿀 대상과 그 정본 1개, 그리고 바꿀 대상 폴더의 `AGENTS.md`(와 그것이 이 변경에 대해 가리키는 표준)까지로 한다 — 유사 파일 탐색·메타 확인은 하지 않는다.
-- context `testWrite.tests`(test-write가 쓴 테스트 파일)와 `testWriteSkipped`.
+- context `testWrite.tests`(test-write가 쓴 테스트 파일), `testWrite.stubs`(인터페이스 껍데기 — 이 작업에서 채울 대상)와 `testWriteSkipped`.
 
 ### Step 2: 구현
 
@@ -75,9 +75,9 @@ git commit -m "feat(<TASK-ID>): <요약>"       # 버그 수정은 fix(<TASK-ID>
 
 ### Step 5: Self-Check (1회)
 
-1. **계획 대조**: plan 작업 순서(L1은 이슈 AC)를 실제 변경과 하나씩 대조한다. 빠진 항목은 마저 구현하고, 의도적으로 뺀 항목은 사유를 plan 결정 기록(L1은 Jira 코멘트)에 적는다.
+1. **계획 대조**: plan 작업 순서(L1은 이슈 AC)를 실제 변경과 하나씩 대조한다. 빠진 항목은 마저 구현하고, 의도적으로 뺀 항목은 사유를 plan 결정 기록(L1은 Jira 코멘트)에 적는다. `testWrite.stubs`에 미구현 예외가 남아 있으면 마저 구현한다.
 2. **이 작업의 테스트 통과**: test-write의 테스트를 한 번 더 돌린다. 실패가 남으면 완료로 처리하지 않는다.
-3. **Lint 1회**: 명령은 `skills/_shared/conventions.md` "Lint"로 정한다. 변경 파일 전체와 context `testWrite.tests`에 한 번에 실행하고, 운영 코드의 오류는 고친 뒤 1회만 재실행한다. 테스트 파일에 오류가 남으면(test-write가 남긴 `testWrite.lint.pendingImpl`이 구현 뒤에도 사라지지 않은 경우 포함) 고치지 말고 파일·규칙을 보고한다. `NONE`이면 `"lint":{"tool":"none"}`으로 기록한다. 구현 중에는 lint를 돌리지 않는다. verify는 이 기록을 인용하지 않고 검사 명령을 따로 실행한다.
+3. **Lint 1회**: 명령은 `skills/_shared/conventions.md` "Lint"로 정한다. 변경 파일 전체와 context `testWrite.tests`에 한 번에 실행하고, 운영 코드의 오류는 고친 뒤 1회만 재실행한다. 테스트 파일에 오류가 남으면 고치지 말고 파일·규칙을 보고한다. `NONE`이면 `"lint":{"tool":"none"}`으로 기록한다. 구현 중에는 lint를 돌리지 않는다. verify는 이 기록을 인용하지 않고 검사 명령을 따로 실행한다.
 
 ### Step 6: push와 PR
 
