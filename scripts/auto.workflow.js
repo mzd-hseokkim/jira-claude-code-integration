@@ -45,6 +45,8 @@ const STAGE_SCHEMA = {
     level: { type: ['string', 'null'], enum: ['L1', 'L2', 'L3', null] },
     prUrl: { type: ['string', 'null'] },
     failureReason: { type: ['string', 'null'] },
+    // 약속 장부의 바꾸기(skills/_shared/ledger.md): "<D-NN> 무엇을 → 무엇으로, 이유" 한 줄. 없으면 null
+    decisionNeeded: { type: ['string', 'null'] },
   },
 }
 
@@ -125,6 +127,7 @@ const guardHeader = [
   `- 이 worktree의 .jira-context.json은 "${worktreeCtx}"다 — 경로를 찾기 위한 ls/find 금지.`,
   `- Jira 호출은 전부 \`python3 "${scriptPath('jira-cli.py')}" ...\`로 한다 (규약: skills/_shared/jira-cli.md). mcp__atlassian__* 도구와 그것을 위한 ToolSearch는 사용하지 마라.`,
   `- 사용자에게 질문할 수 없다. Skill이 사용자 확인을 요구하는 지점에 오면 추정으로 진행하지 말고 result=failed, failureReason에 무엇을 확인받아야 하는지 적어 반환하라.`,
+  `- plan이나 약속 장부에 적힌 선택을 바꿔야 하면(skills/_shared/ledger.md "바꾸기") 바꾸지 말고 장부에 status=changed로 기록한 뒤, result=failed, decisionNeeded에 "<D-NN> 무엇을 → 무엇으로, 이유"를 한 줄로 적어 반환하라. 적히지 않은 부분을 정하는 채우기는 진행한다.`,
 ].join('\n')
 
 const returnFooter = [
@@ -167,6 +170,7 @@ async function runStage(step, model, prompt, phase, schema = STAGE_SCHEMA) {
   if (!r) return { ok: false, reason: 'sub-agent가 결과 없이 종료됨 (skip 또는 터미널 에러)' }
   if (!r.cwdVerified) return { ok: false, reason: `sub-agent cwd가 worktree(${worktreePath})가 아님 — repoRoot 오염 가드` }
   if (r.level) level = r.level
+  if (r.decisionNeeded) return { ok: false, decision: r.decisionNeeded, reason: r.failureReason || '사람 결정 필요', r }
   if (r.result !== 'success') return { ok: false, reason: r.failureReason || '사유 미보고', r }
   return { ok: true, r }
 }
@@ -176,6 +180,11 @@ const base = () => ({ completedSteps: [...done], level, prUrl })
 
 function abort(stage, reason) {
   return { status: 'aborted', failedStage: stage, reason, ...base() }
+}
+
+// 바꾸기가 생겨 사람 결정을 기다린다 — 실패가 아니라 사람 게이트 (tasks/commitment-ledger-design.md §5)
+function awaitDecision(stage, decision) {
+  return { status: 'awaiting_decision', stage, decision, ...base() }
 }
 
 function requireStep(g, step) {
@@ -238,6 +247,7 @@ if (!done.has('test-write')) {
     'Test-write',
     TEST_WRITE_SCHEMA
   )
+  if (g.decision) return awaitDecision('test-write', g.decision)
   if (g.r && g.r.gateStatus === 'not_approved') {
     return { status: 'awaiting_approval', artifact: level === 'L2' ? 'spec·plan' : 'plan', awaitingKind: 'approval', gateDetail: g.r.gateDetail || null, ...base() }
   }
@@ -257,6 +267,7 @@ if (!done.has('impl')) {
     skillStagePrompt('impl', `3. draft PR URL을 prUrl로 반환하라.`),
     'Impl'
   )
+  if (g.decision) return awaitDecision('impl', g.decision)
   if (!g.ok) return abort('impl', g.reason)
   const miss = requireStep(g, 'impl')
   if (miss) return abort('impl', miss)
@@ -357,6 +368,7 @@ while (!done.has('verify')) {
   log(`verify 미통과 (시도 ${fixAttempts}/2) — fix sub-agent 위임`)
 
   const f = await runStage('verify-fix', 'sonnet', fixPrompt(g.r.unmet || []), 'Fix', FIX_SCHEMA)
+  if (f.decision) return awaitDecision('verify-fix', f.decision)
   if (f.r && f.r.testDispute) {
     return { status: 'test_dispute', testDispute: f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }
   }

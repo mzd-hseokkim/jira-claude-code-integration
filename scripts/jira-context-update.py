@@ -18,6 +18,11 @@ done 단계는 aggregate에서 해당 태스크 항목을 **제거**한다 (생�
 --cache-issue <file|-> (v0.70.0): `jira-cli.py get` 출력(JSON)을 worktree-local `cachedIssue`로 기록하고 fetchedAt을
     현재 UTC로 채운다. step "-"와 함께 쓰면 캐시만 갱신한다. aggregate에는 기록하지 않는다.
 
+--ledger '<json>' (v0.77.0, 반복 가능): worktree-local `ledger`(약속 장부, `skills/_shared/ledger.md`)에 항목을 넣거나 고친다.
+    객체 하나 또는 배열. `id`가 있으면 같은 id 항목에 필드를 병합하고, 없으면 `D-NN`을 붙여 새로 넣는다.
+    status는 open|followed|decided|changed|failed|unverified|filled 중 하나(새 항목 기본 open). updatedAt은 자동.
+    step "-"와 함께 쓴다. 갱신 후 `ledger=[D-01:open, ...]`를 출력한다. aggregate에는 기록하지 않는다.
+
 --remove-step <step> (v0.70.0, 반복 가능): worktree-local과 aggregate 둘 다에서 completedSteps의 그 단계와 <step>At을 지운다.
     step "-"와 함께 쓴다 (예: base 충돌을 풀고 재검증하기 전에 verify를 지움).
 
@@ -115,8 +120,31 @@ _AGGREGATE_POLLUTION_KEYS = frozenset({
     "taskId", "branch", "worktreePath", "summary", "priority",
     "status", "completedSteps", "cachedIssue", "parentEpic", "parentStory",
     "implSelfCheck", "fixSelfCheck",
-    "level", "riskSignals", "stackedOn", "activeRole",
+    "level", "riskSignals", "stackedOn", "activeRole", "ledger",
 })
+
+LEDGER_STATUSES = frozenset({"open", "followed", "decided", "changed", "failed", "unverified", "filled"})
+
+
+def _apply_ledger(target: dict, entries: list[dict], ts: str) -> None:
+    """id가 같은 항목은 병합, 없으면 D-NN을 붙여 추가한다."""
+    ledger = target.get("ledger") or []
+    by_id = {e.get("id"): e for e in ledger}
+    for entry in entries:
+        eid = entry.get("id")
+        if eid in by_id:
+            by_id[eid].update(entry)
+            by_id[eid]["updatedAt"] = ts
+            continue
+        nums = [int(m.group(1)) for e in ledger if (m := re.match(r"^D-(\d+)$", str(e.get("id", ""))))]
+        new = {"status": "open", **entry, "id": eid or f"D-{(max(nums, default=0) + 1):02d}", "updatedAt": ts}
+        ledger.append(new)
+        by_id[new["id"]] = new
+    target["ledger"] = ledger
+
+
+def _ledger_summary(ctx: dict) -> str:
+    return "ledger=[" + ", ".join(f"{e.get('id')}:{e.get('status')}" for e in ctx.get("ledger") or []) + "]"
 
 
 def _strip_aggregate_pollution(ctx: dict) -> list[str]:
@@ -151,7 +179,8 @@ def _remove_steps(target: dict, steps: list[str]) -> bool:
 
 
 def update_context(ctx_file: str, task_id: str, step: str, status: str, ts: str,
-                   patch: dict | None = None, remove_steps: list[str] | None = None) -> str:
+                   patch: dict | None = None, remove_steps: list[str] | None = None,
+                   ledger: list[dict] | None = None) -> str:
     if not os.path.isfile(ctx_file):
         return f"missing: {ctx_file}"
     with open(ctx_file, "r", encoding="utf-8") as f:
@@ -196,10 +225,13 @@ def update_context(ctx_file: str, task_id: str, step: str, status: str, ts: str,
     if step != "-":
         _apply_step(ctx, step, status, ts)
     _apply_patch(ctx, patch or {}, ts)
+    if ledger:
+        _apply_ledger(ctx, ledger, ts)
     with open(ctx_file, "w", encoding="utf-8") as f:
         json.dump(ctx, f, indent=2, ensure_ascii=False)
     steps = json.dumps(ctx.get("completedSteps", []), ensure_ascii=False)
-    return f"worktree updated: {ctx_file}\ncompletedSteps={steps}"
+    out = f"worktree updated: {ctx_file}\ncompletedSteps={steps}"
+    return f"{out}\n{_ledger_summary(ctx)}" if ledger else out
 
 
 def _migrate_target(t: dict) -> bool:
@@ -313,12 +345,28 @@ def main(argv: list[str]) -> int:
             return 2
         patch = {**(patch or {}), "cachedIssue": {**issue, "fetchedAt": _now_utc_iso()}}
         argv = argv[:i] + argv[i + 2:]
+    ledger = []
+    while "--ledger" in argv:
+        i = argv.index("--ledger")
+        try:
+            val = json.loads(argv[i + 1]) if i + 1 < len(argv) else None
+        except ValueError as e:
+            print(f"error: --ledger JSON 파싱 실패: {e}", file=sys.stderr)
+            return 2
+        items = val if isinstance(val, list) else [val]
+        bad = [it for it in items if not isinstance(it, dict)
+               or ("status" in it and it["status"] not in LEDGER_STATUSES)]
+        if bad:
+            print(f"error: --ledger 항목은 객체이고 status는 {sorted(LEDGER_STATUSES)} 중 하나: {bad}", file=sys.stderr)
+            return 2
+        ledger.extend(items)
+        argv = argv[:i] + argv[i + 2:]
     if len(argv) < 5:
         print(__doc__, file=sys.stderr)
         return 2
     task_id, step, status = argv[1], argv[2], argv[3]
-    if step == "-" and not patch and not remove_steps:
-        print("error: step '-' (record-only)는 --patch와 함께만 쓸 수 있다", file=sys.stderr)
+    if step == "-" and not patch and not remove_steps and not ledger:
+        print("error: step '-' (record-only)는 --patch·--ledger와 함께만 쓸 수 있다", file=sys.stderr)
         return 2
     if step != "-" and step not in VALID_STEPS:
         print(
@@ -329,7 +377,7 @@ def main(argv: list[str]) -> int:
     ts = _now_utc_iso()
     rc = 0
     for ctx_file in argv[4:]:
-        out = update_context(ctx_file, task_id, step, status, ts, patch, remove_steps)
+        out = update_context(ctx_file, task_id, step, status, ts, patch, remove_steps, ledger)
         if out.startswith("missing: "):
             # 경로를 잘못 넘긴 것을 조용히 넘기지 않는다 — 없는 파일은 인자에서 빼고 호출한다
             print(f"error: {out}", file=sys.stderr)

@@ -47,6 +47,10 @@ git diff --name-only <base>..HEAD
 - 근거 앞에 확인 방법을 적는다: 테스트 실행 / 명령 출력 / 코드 읽기 / 화면 인상 비교 / 값 비교(computed style 등). 그 방법이 구조상 놓치는 차이가 있으면 "직접 확인할 것"에 적는다. 예: 화면 인상 비교는 radius·그림자·1~2px 간격 차이를 판정하지 못한다. 코드 읽기는 실행 시 동작(타이밍, 실제 데이터)을 확인하지 못한다. "화면 검증 완료"처럼 방법 없이 결과만 쓰지 않는다.
 - test 커밋 이후 테스트 파일이 바뀌었으면(`git diff <test 커밋> HEAD -- <테스트 파일>`) Critical로 보고한다 — 구현 세션은 테스트를 고칠 수 없다. test 커밋은 `git log --format=%h --grep='^test(<KEY>)' <base>..HEAD`의 마지막(가장 오래된) 줄로 찾는다. rebase·재정렬로 SHA가 바뀌므로 호출자가 넘긴 SHA와 다르면 이쪽을 쓴다. base 충돌 해결로 테스트 파일이 바뀐 경우(context `testExpectationChanges`에 근거가 있거나 `## Rebased onto` 기록이 있음)는 그 변경이 두 쪽 테스트를 합친 것인지 확인하고, 기대값이 근거 없이 바뀌었을 때만 Critical로 본다.
 
+### 2.5 약속 판정
+
+입력 "약속 장부"가 "없음"이 아니면 항목마다 AC와 같은 방식(Default-FAIL, 확인 방법을 근거 앞에)으로 판정한다. 판정은 충족 / 미충족 / 미확인이고, 출력에서 호출자가 `followed` / `failed` / `unverified`로 기록한다. 경로 제한은 `git diff --name-only <base>..HEAD`로, 분량 제한은 해당 본문으로 확인한다. 미충족은 Warning으로도 올린다. 미충족 약속은 검증 결과를 바꾸지 않는다(AC만 바꾼다) — 사람이 PR에서 판단한다.
+
 ### 3. 검사 실행
 - 입력 "검사 결과"가 **통과**면 다시 실행하지 않는다. 호출자가 `verify-checks.py`로 `AGENTS.md`의 검사 명령을 실행해 통과한 것이다. "실행한 검사"에 그 명령과 "통과 (verify-checks.py)"를 적고 `checksPassed: true`. 그 명령에 lint가 포함됐는지는 따지지 않는다(표준 검사 명령은 빌드·테스트·린트·구조 검사를 한 번에 돌린다).
 - 입력이 **명령 없음**일 때만 직접 실행한다. 명령: 선언된 테스트 명령(`package.json` scripts의 test, `pytest`, `./gradlew test` 등)과 계획에 E2E가 있으면 Playwright. 자동 설치되는 도구(`npx <미선언 도구>`)는 실행하지 않는다.
@@ -95,6 +99,12 @@ qualitySec: <N | null>
 | 수용 조건 | 판정 | 근거 |
 |---|---|---|
 | AC-01 주문 취소 시 재고 복구 | 충족 | 테스트 실행: `OrderCancelTest.AC-01 ...` 통과, `src/order/cancel.ts:42` |
+
+## 약속 판정
+(입력 "약속 장부"가 없음이면 이 절을 뺀다)
+| 약속 | 판정 | 근거 |
+|---|---|---|
+| D-01 src/order/ 밖 수정 금지 | 충족 | 명령 출력: `git diff --name-only` 변경 파일 4개 모두 `src/order/` |
 
 ## 실행한 검사
 $ <명령>

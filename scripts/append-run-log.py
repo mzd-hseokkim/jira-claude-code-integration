@@ -105,6 +105,8 @@ def build_entry(task_id, result, ctx, kind):
         "passed": result.get("passed"),
         "passes": result.get("passes"),      # v0.70.0 loop 패스 (prep/sync/plan/build)
         "awaiting": result.get("awaiting"),  # v0.70.0 plan 승인 대기
+        "decision": result.get("decision"),  # v0.77.0 awaiting_decision의 바꾸기 한 줄
+        "decisionStage": result.get("stage"),
     }
 
 

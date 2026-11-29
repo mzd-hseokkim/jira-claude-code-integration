@@ -36,6 +36,7 @@ allowed-tools:
 - 등급: context `level`. base: context `stackedOn.branch` 또는 `baseBranch`.
 - 수용 조건: L2·L3는 `work/<TASK-ID>/spec.md`. L1은 `cachedIssue`의 AC(없으면 PR 본문 "변경 내용"의 바뀌는 동작).
 - test 커밋: context `testWrite.commit`(rebase 뒤라면 검증 세션이 커밋 메시지로 다시 찾는다), 생략 사유 `testWriteSkipped`. 껍데기 커밋: `testWrite.stubCommit`(없으면 "없음").
+- 약속 장부: context `ledger`의 항목마다 `id`·`source`·`criterion`(없으면 `text`) 한 줄. 구현 세션이 적은 `status`·`evidence`는 넘기지 않는다. 없으면 "없음".
 
 ### Step 1.5: 검사 실행 (스크립트 판정, LLM 검증 전)
 
@@ -60,7 +61,7 @@ Step 1.5가 `pass`·`none`일 때만 한다. `refs/verifier-mode.md`대로 분�
 
 ### Step 3: 증거 저장
 
-- **L2·L3**: 플러그인 `templates/sdlc/verification.md`를 Read해 `work/<TASK-ID>/evidence/verification.md`를 쓴다(표준 사본 표시·안내 주석은 지운다). "수용 조건별 판정" 표, "실행한 검사"(명령과 결과 요약), "독립 검증"(양식대로 목록 한 줄씩: `- [Critical|Warning] <파일:라인> — <요약>. 처리: <작업 담당자 판단 대기 | 수정함 | 후속 이슈>`)에 결과를 옮긴다. `verify-metrics`·`verify-timings` 블록은 파일 맨 위에 그대로 두고, 제목 바로 아래에 "결과"와 "직접 확인할 것"을 둔다. 화면 캡처 등은 같은 `evidence/`에 둔다.
+- **L2·L3**: 플러그인 `templates/sdlc/verification.md`를 Read해 `work/<TASK-ID>/evidence/verification.md`를 쓴다(표준 사본 표시·안내 주석은 지운다). "수용 조건별 판정" 표, "실행한 검사"(명령과 결과 요약), "독립 검증"(양식대로 목록 한 줄씩: `- [Critical|Warning] <파일:라인> — <요약>. 처리: <작업 담당자 판단 대기 | 수정함 | 후속 이슈>`)에 결과를 옮긴다. 검증 결과에 "약속 판정"이 있으면 "수용 조건별 판정" 표 바로 아래에 같은 형식의 표로 옮긴다. `verify-metrics`·`verify-timings` 블록은 파일 맨 위에 그대로 두고, 제목 바로 아래에 "결과"와 "직접 확인할 것"을 둔다. 화면 캡처 등은 같은 `evidence/`에 둔다.
   ```bash
   # 재검증(fix 루프, base 충돌 해결 뒤)이면 기존 verification.md를 새 결과로 덮어쓰고 새 커밋으로 남긴다
   git add work/<TASK-ID>/evidence/
@@ -104,7 +105,7 @@ set -e
 
 ### Step 6: context와 완료 요약
 
-검증 통과일 때만 `verify`를 기록한다. 어느 쪽이든 역할 표시는 지운다.
+검증 통과일 때만 `verify`를 기록한다. 어느 쪽이든 역할 표시는 지운다. "약속 판정"이 있으면 같은 호출에 `--ledger '[{"id":"D-01","status":"<followed|failed|unverified>","evidence":"<근거>","stage":"verify"}, …]'`를 붙인다. 사람이 정한 `decided`와 확인 대기인 `changed`는 바꾸지 않는다.
 
 ```bash
 python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> verify "-" \

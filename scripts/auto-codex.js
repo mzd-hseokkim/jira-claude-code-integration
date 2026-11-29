@@ -5,7 +5,7 @@
 //
 // Usage (worktree에서): node <scriptsDir>/auto-codex.js [<TASK-ID>] [--model <m>] [--bypass-hook-trust]
 // 환경변수: CODEX_BIN(기본 codex, .js면 node로 실행), PYTHON(기본 python3)
-// exit: 0 completed·awaiting_approval / 1 그 밖의 status / 2 실행 전 중단
+// exit: 0 completed·awaiting_approval·awaiting_decision / 1 그 밖의 status / 2 실행 전 중단
 
 'use strict'
 
@@ -151,6 +151,8 @@ function render(taskId, r) {
         return `⏸ 답변 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)\n\n승인자가 PR의 질문에 답하면 runner를 다시 실행하세요. spec에 반영하고 승인을 요청합니다.`
       }
       return `⏸ 승인 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)${r.gateDetail ? `\n- 승인 확인 결과 — ${r.gateDetail}` : ''}\n\n승인자가 PR에 아래 한 줄을 코멘트로 남기면 runner를 다시 실행해 이어서 진행합니다.\n\n    ${approvalLine(taskId, r.artifact)}`
+    case 'awaiting_decision':
+      return `⏸ 결정 대기 — ${taskId} (${r.stage} 단계)\n- ${r.decision}\n- PR: ${pr} (draft)\n\nplan이나 약속에 적힌 선택을 바꿔야 해서 멈췄습니다. Codex 세션에서 바꿀지 원래대로 갈지 정해 장부(skills/_shared/ledger.md)를 갱신한 뒤 runner를 다시 실행하세요.`
     case 'level_unconfirmed':
       return `⏸ 등급이 확정되지 않아 멈췄습니다. Codex 세션에서 \`$jira-task-start ${taskId}\`로 등급을 확정하세요.`
     case 'aborted':
@@ -210,7 +212,7 @@ async function main() {
       { input: JSON.stringify(result), encoding: 'utf8' })
     if (py.status !== 0) console.log('⚠ run-log 기록 실패 (결과에는 영향 없음)')
   }
-  return ['completed', 'awaiting_approval'].includes(result.status) ? 0 : 1
+  return ['completed', 'awaiting_approval', 'awaiting_decision'].includes(result.status) ? 0 : 1
 }
 
 if (require.main === module) {

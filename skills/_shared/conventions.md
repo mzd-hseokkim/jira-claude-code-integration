@@ -24,6 +24,10 @@ context `cachedIssue.key === <TASK-ID>`이고 `fetchedAt`이 있으면 그 값�
 
 산출물·테스트·코드는 프로젝트가 정한 설계·코딩·테스트 표준을 따른다. 표준은 루트 `AGENTS.md`(또는 `CLAUDE.md`)와, 바꿀 파일이 있는 폴더에서 루트까지의 `AGENTS.md`가 정하고 가리키는 문서다. 하위 폴더의 문서는 자동으로 실리지 않을 수 있으니 직접 Read한다. 이 스킬의 규칙(문서 위치, 억제 주석, 검사 명령)과 충돌하면 프로젝트 규칙을 따른다.
 
+## 약속 장부
+
+worktree context에 `ledger`가 있으면 단계 시작에 `skills/_shared/ledger.md`를 Read하고 되읽기를 한다. 사용자가 작업 지시를 주면 그 자리에서 장부에 기록한다(장부가 아직 없어도). 바꾸기·채우기와 단계 끝 대조도 그 문서를 따른다.
+
 ## Lint
 
 test-write·impl·fix가 바꾼 파일에 lint를 돌릴 때 명령은 이 순서로 정한다.

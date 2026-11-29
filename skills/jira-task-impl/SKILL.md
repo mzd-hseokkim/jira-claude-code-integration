@@ -45,7 +45,7 @@ allowed-tools:
 - **금지**:
   - 테스트 파일 수정·삭제·skip (hook이 막는다). 테스트가 틀렸거나 과제가 불가능하다고 판단되면 멈추고, 어느 테스트가 왜 틀렸는지 보고한다 — test-write로 되돌릴지는 사용자가 정한다.
   - 억제 주석(`eslint-disable`, `@SuppressWarnings`, `# noqa`, `# type: ignore`, `NOSONAR` 등)과 분석 제외 설정 추가(CQ-COM-AGT-001). 꼭 필요하면 멈추고 사유를 보고한다. 프로젝트 규칙이 억제를 허용하면(예: 한 줄 억제에 사유를 달고 PR 본문에 적기) 그 규칙대로 쓰고 PR 본문에 적는다.
-- **계획과 달라지면**(L2·L3) 같은 PR에서 `plan.md`의 "결정 기록"에 날짜·바뀐 내용·이유를 항목당 3줄 이내로 적는다(SD-COM-ART-007). 조사 경위와 측정 기록은 `evidence/`에 두고 링크한다. 수용 조건을 바꿔야 하면 구현을 멈추고 알린다 — spec 재승인 대상이다(SD-COM-GAT-006).
+- **계획과 달라지면**(L2·L3) 먼저 채우기인지 바꾸기인지 가린다(`skills/_shared/ledger.md` "바꾸기와 채우기"). plan에 적힌 선택을 바꾸는 것이면 바꾸기 전에 멈추고 묻는다. 사람이 정한 뒤, 그리고 채우기 중 기록할 만한 것은 같은 PR에서 `plan.md`의 "결정 기록"에 날짜·바뀐 내용·이유를 항목당 3줄 이내로 적는다(SD-COM-ART-007). 조사 경위와 측정 기록은 `evidence/`에 두고 링크한다. 수용 조건을 바꿔야 하면 구현을 멈추고 알린다 — spec 재승인 대상이다(SD-COM-GAT-006).
 - 위험 신호를 새로 발견했거나 L1이 한 문장으로 설명되지 않게 되면 멈추고 등급 재확정을 요청한다(`skills/_shared/sdlc-level.md` "등급을 바꿀 때").
 
 ### Step 3: 커밋
@@ -76,8 +76,9 @@ git commit -m "feat(<TASK-ID>): <요약>"       # 버그 수정은 fix(<TASK-ID>
 ### Step 5: Self-Check (1회)
 
 1. **계획 대조**: plan 작업 순서(L1은 이슈 AC)를 실제 변경과 하나씩 대조한다. 빠진 항목은 마저 구현하고, 의도적으로 뺀 항목은 사유를 plan 결정 기록(L1은 Jira 코멘트)에 적는다. `testWrite.stubs`에 미구현 예외가 남아 있으면 마저 구현한다.
-2. **이 작업의 테스트 통과**: test-write의 테스트를 한 번 더 돌린다. 실패가 남으면 완료로 처리하지 않는다.
-3. **Lint 1회**: 명령은 `skills/_shared/conventions.md` "Lint"로 정한다. 변경 파일 전체와 context `testWrite.tests`에 한 번에 실행하고, 운영 코드의 오류는 고친 뒤 1회만 재실행한다. 테스트 파일에 오류가 남으면 고치지 말고 파일·규칙을 보고한다. `NONE`이면 `"lint":{"tool":"none"}`으로 기록한다. 구현 중에는 lint를 돌리지 않는다. verify는 이 기록을 인용하지 않고 검사 명령을 따로 실행한다.
+2. **장부 대조**: context `ledger`의 `open` 항목을 하나씩 대조해 상태를 기록한다(`skills/_shared/ledger.md` "대조"). 장부가 없으면 건너뛴다.
+3. **이 작업의 테스트 통과**: test-write의 테스트를 한 번 더 돌린다. 실패가 남으면 완료로 처리하지 않는다.
+4. **Lint 1회**: 명령은 `skills/_shared/conventions.md` "Lint"로 정한다. 변경 파일 전체와 context `testWrite.tests`에 한 번에 실행하고, 운영 코드의 오류는 고친 뒤 1회만 재실행한다. 테스트 파일에 오류가 남으면 고치지 말고 파일·규칙을 보고한다. `NONE`이면 `"lint":{"tool":"none"}`으로 기록한다. 구현 중에는 lint를 돌리지 않는다. verify는 이 기록을 인용하지 않고 검사 명령을 따로 실행한다.
 
 ### Step 6: push와 PR
 
