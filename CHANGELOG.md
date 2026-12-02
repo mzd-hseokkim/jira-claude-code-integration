@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.79.2] - 2026-12-02
+
+### Fixed
+- Linux·macOS에서 `/jira-task clean`이 worktree 안의 디렉터리 symlink(예: `node_modules`)를 끊지 못하고 "link(s) still present"로 멈추던 문제. Windows 동작은 그대로다.
+
 ## [0.79.1] - 2026-12-02
 
 ### Changed

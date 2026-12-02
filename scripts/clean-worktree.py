@@ -117,10 +117,10 @@ def unlink_reparse_points(worktree_path, dry_run=False):
         if dry_run:
             continue
         try:
-            if os.path.isdir(p):
+            if os.name == "nt" and os.path.isdir(p):
                 os.rmdir(p)      # junction / directory symlink: removes the link only
             else:
-                os.unlink(p)     # file symlink
+                os.unlink(p)     # file symlink; POSIX의 디렉터리 symlink도 unlink로만 끊긴다(rmdir은 ENOTDIR)
         except OSError as exc:
             print(f"  ERROR: could not unlink {p}: {exc}")
     if dry_run:
