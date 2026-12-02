@@ -41,7 +41,6 @@ allowed-tools:
 사용자에게 몇 개의 태스크를 가져올지 확인 (기본값: 5).
 
 JQL 쿼리로 나에게 할당된 고우선순위 태스크 조회.
-**`JIRA_DEFAULT_PROJECT`가 설정되어 있으면 `project = <JIRA_DEFAULT_PROJECT>` 조건은 CLI가 자동 삽입한다.**
 
 ```bash
 python3 "<scripts>/jira-cli.py" search "assignee = currentUser() AND status NOT IN (Done, Closed) ORDER BY priority DESC, created ASC" --limit 20

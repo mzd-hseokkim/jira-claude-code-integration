@@ -50,7 +50,7 @@ allowed-tools:
 
 ### Step 3: 커밋
 
-바꾼 파일만 명시적으로 add한다(`git add -A` 금지). 커밋은 의미 단위로 나눠도 된다.
+바꾼 파일만 add한다. 커밋은 의미 단위로 나눠도 된다.
 
 ```bash
 git add <운영 코드 파일...> [work/<TASK-ID>/plan.md]

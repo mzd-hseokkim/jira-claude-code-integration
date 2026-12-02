@@ -6,6 +6,7 @@
 
 - **Surgical Changes**: 요청과 직접 관련된 라인만 수정. 인접 코드 "개선"/포맷팅 변경 금지. 본인의 변경으로 생긴 orphan import/변수만 정리하고, 기존 dead code는 건드리지 않는다.
 - **Simplicity First**: 요청되지 않은 추상화/설정 옵션/방어 코드 추가 금지. 스킬은 prompt 마크다운이므로 분량이 곧 토큰 비용이다.
+- **문장보다 검사**: 에이전트의 실수를 고칠 때 스킬에 문장을 더하기 전에 훅·스크립트·테스트로 막을 수 있는지 먼저 본다. 명령어 패턴, 파일 경로, 파일 내용으로 판정할 수 있는 규칙은 코드로 옮기고(`hooks/scripts/guard-*.js`, `sdlc-gate.py`, `jira-cli.py`) 스킬에는 할 일만 한 줄 남긴다.
 - **버전 동기화**: 스킬/훅/스크립트/설정이 바뀌면 `.claude-plugin/plugin.json`의 `version`도 반드시 함께 올린다 (안 올리면 마켓플레이스 업데이트가 감지 안 됨). 같은 변경에서 `CHANGELOG.md`에 그 버전 섹션(Added/Changed/Fixed/Removed, 사용자 관점 한국어)을 추가한다. bump 없는 커밋은 `[Unreleased]`에 적고 다음 bump 때 그 버전으로 옮긴다.
 
 ## Repository Layout
@@ -68,7 +69,7 @@ atlassian MCP 서버는 **선택**(`/jira setup --mcp`, 대화 중 ad-hoc 질의
   - 산출물은 사용자 레포 `work/<KEY>/`(intent·spec·plan·evidence)에 커밋하고 Jira에는 사본을 첨부한다. 양식은 `templates/sdlc/`의 표준 사본 — 고치지 말고 표준이 바뀌면 통째로 교체한다.
   - 역할 분리: test-write(`test-writer`) / impl(`implementer`) / verify(`verifier`)는 서로 다른 세션이고, context `activeRole`을 `hooks/scripts/guard-test-files.js`가 읽어 쓰기를 막는다.
   - 에이전트는 승인하지 않는다: `APPROVE <artifact> <sha>` 줄은 jira-cli와 `guard-approval.js`가 거부한다. draft 해제·머지는 사람. 로컬 병합 없음. PR 생성·본문 규약은 `skills/_shared/pr-body.md`.
-  - 커밋은 단계가 만든 파일만 명시적으로 add한다(`git add -A` 금지).
+  - 커밋은 단계가 만든 파일만 명시적으로 add한다. `git add -A`·`git commit -a`·`--no-verify`·`gh pr ready`·`gh pr merge`는 진행 중인 태스크의 worktree에서 `hooks/scripts/guard-task-commands.js`가 거부한다.
 
 - **산출물(spec·plan 등)에 코드 스니펫 금지** (토큰 낭비).
 

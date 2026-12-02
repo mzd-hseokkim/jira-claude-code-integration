@@ -84,7 +84,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ca
 
 ### Step 4: 커밋
 
-이번에 만든 파일만 명시적으로 add한다(`git add -A` 금지).
+이번에 만든 파일만 add한다.
 
 ```bash
 python3 "<scripts>/sdlc-gate.py" lint work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md   # exit 1이면 출력의 findings(파일·줄)를 고치고 다시 실행

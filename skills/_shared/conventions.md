@@ -18,7 +18,7 @@
 
 ## Cache-First Fetch
 
-context `cachedIssue.key === <TASK-ID>`이고 `fetchedAt`이 있으면 그 값을 쓰고 `jira-cli.py get`을 생략한다. 없으면 `get <KEY> --fields subtasks,issuelinks > <임시 파일>` 후 `jira-context-update.py <KEY> - - <worktree ctx> --cache-issue <임시 파일>`로 저장한다. JSON을 직접 편집하지 않는다. `cachedIssue`는 worktree context에만 둔다.
+context `cachedIssue.key === <TASK-ID>`이고 `fetchedAt`이 있으면 그 값을 쓰고 `jira-cli.py get`을 생략한다. 없으면 `get <KEY> --fields subtasks,issuelinks > <임시 파일>` 후 `jira-context-update.py <KEY> - - <worktree ctx> --cache-issue <임시 파일>`로 저장한다. JSON을 직접 편집하지 않는다.
 
 ## 프로젝트 표준
 

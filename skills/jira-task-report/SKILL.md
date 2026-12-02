@@ -23,7 +23,6 @@ Jira 호출은 `scripts/jira-cli.py` (규약: `Read skills/_shared/jira-cli.md`)
 **Context optimization (모든 search 호출 공통):**
 - 압축 출력(key/summary/status/issuetype/priority/assignee)만 쓴다 — description 불필요, 리포트는 카드 단위 요약만 필요
 - `--limit 50`
-- `JIRA_DEFAULT_PROJECT`가 있으면 `project =` 조건은 CLI가 자동 삽입
 
 **스프린트가 있는 경우 (Scrum)**:
 1. `python3 "<scripts>/jira-cli.py" boards [PROJECT]`로 보드 목록 확인

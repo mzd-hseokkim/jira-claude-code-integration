@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.79.1] - 2026-12-02
+
+### Changed
+- 훅과 스크립트가 이미 강제하는 규칙을 스킬 본문에서 되풀이하던 문장을 지웠다: JQL의 `project` 조건 자동 삽입 안내(init·report·create·epic), `cachedIssue` 기록 위치, `--patch`와 `jira` 블록, `git add -A` 금지 문구. 동작은 달라지지 않는다.
+
 ## [0.79.0] - 2026-12-02
 
 ### Added

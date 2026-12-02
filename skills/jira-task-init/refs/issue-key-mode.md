@@ -16,8 +16,6 @@ python3 "<scripts>/jira-cli.py" get <ISSUE-KEY>
 python3 "<scripts>/jira-cli.py" search "parent = <ISSUE-KEY> AND status NOT IN (Done, Closed) ORDER BY priority DESC, created ASC" --limit 50
 ```
 
-**`JIRA_DEFAULT_PROJECT`가 설정되어 있으면 `project = <JIRA_DEFAULT_PROJECT>` 조건은 CLI가 자동 삽입한다.**
-
 하위작업이 없으면 사용자에게 알리고 종료.
 
 ## 1-B-3. 의존성 분석 및 착수 가능 작업 선별

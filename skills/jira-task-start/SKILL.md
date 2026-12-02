@@ -176,7 +176,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> start "<fresh-jira-status>" \
 - `<repoRoot>`: Step 0에서 Read한 worktree-local context의 `repoRoot` 값을 **리터럴로** 쓴다(셸에서 다시 파싱하지 않는다). 없으면 `git worktree list | head -1`의 첫 칸.
 - 경로가 틀리면 스크립트가 `error: missing: …`와 exit 1을 낸다 — 경로를 고쳐 다시 호출한다.
 
-스크립트는 `completedSteps`에 `"start"` 추가, `status`·`startAt`·`level`·`riskSignals` 기록, `cachedIssue`(+`fetchedAt`) 저장을 한 번에 한다. `cachedIssue`는 worktree-local에만 들어간다.
+스크립트는 `completedSteps`에 `"start"` 추가, `status`·`startAt`·`level`·`riskSignals` 기록, `cachedIssue`(+`fetchedAt`) 저장을 한 번에 한다.
 
 fresh 모드는 worktree-local 파일이 없으므로 init과 같은 필드(`taskId`, `branch`, `worktreePath`, `repoRoot`, `baseBranch`, `summary`, `completedSteps: []`)로 먼저 만든 뒤 위 스크립트를 호출한다.
 

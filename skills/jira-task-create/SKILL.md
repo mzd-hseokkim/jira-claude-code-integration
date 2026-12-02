@@ -111,7 +111,7 @@ Epic 연결 여부, Labels, Components, Assignee를 배치 질문.
 **`epicScope`가 있으면 Epic 연결 질문과 아래 선택 서브 플로우를 통째로 skip한다** — 이미 정해진 값이므로 다시 묻지 않는다. 다른 Epic으로 바꾸려면 `/jira-task epic set <키>`.
 
 **Epic 선택 서브 플로우** (사용자가 "기존 에픽 선택"한 경우):
-1. `python3 "<scripts>/jira-cli.py" search "issuetype = Epic AND status != Done ORDER BY created DESC" --limit 10` (`project =` 조건은 `JIRA_DEFAULT_PROJECT`가 있으면 CLI가 자동 삽입, 없으면 `project = <PROJECT_KEY> AND`를 앞에 붙인다)
+1. `python3 "<scripts>/jira-cli.py" search "issuetype = Epic AND status != Done ORDER BY created DESC" --limit 10` (`JIRA_DEFAULT_PROJECT`가 없으면 `project = <PROJECT_KEY> AND`를 앞에 붙인다)
 2. 상위 10개 테이블 표시 후 `AskUserQuestion`으로 에픽 키 선택
 
 ### Step 3: Decide Sub-task Split (스킬 자동 판단)

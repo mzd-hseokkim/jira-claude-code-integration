@@ -80,7 +80,7 @@ rm -f "$EPIC_FILE"
 python3 "<scripts>/jira-cli.py" search "project = <PROJECT_KEY> AND issuetype = Epic AND summary ~ \"<입력값>\" ORDER BY created DESC" --limit 20
 ```
 
-`<PROJECT_KEY>`는 `JIRA_DEFAULT_PROJECT` 환경변수. **`JIRA_DEFAULT_PROJECT`가 있으면 `project` 조건은 CLI가 자동 삽입한다** (`skills/_shared/conventions.md`의 스코핑 규칙). 없으면 사용자에게 프로젝트 키를 묻고 JQL에 직접 넣는다.
+`<PROJECT_KEY>`는 `JIRA_DEFAULT_PROJECT`. 없으면 사용자에게 프로젝트 키를 묻고 JQL에 직접 넣는다.
 
 - 0건 → Step 5의 **N0** 처리
 - 1건 → 확정
