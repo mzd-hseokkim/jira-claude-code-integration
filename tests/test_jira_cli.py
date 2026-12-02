@@ -155,6 +155,20 @@ class CommandTest(unittest.TestCase):
         m.cmd_search(c, ["parent = MAE-1 AND status != Done ORDER BY created ASC"], {})
         self.assertEqual(calls[0][3]["jql"], "project = MAE AND (parent = MAE-1 AND status != Done) ORDER BY created ASC")
 
+    def test_search_does_not_reinject_when_project_given(self):
+        for jql in ('project = MAE AND issuetype = Epic', 'project = "MAE"', "project=MAE", "project in (MAE, OPS) AND x = 1"):
+            with self.subTest(jql=jql):
+                c, calls = self._client([{"issues": [], "isLast": True}])
+                c.default_project = "MAE"
+                m.cmd_search(c, [jql], {})
+                self.assertEqual(calls[0][3]["jql"], jql)
+
+    def test_search_injects_when_project_only_excluded(self):
+        c, calls = self._client([{"issues": [], "isLast": True}])
+        c.default_project = "MAE"
+        m.cmd_search(c, ["project != OPS AND projectType = software"], {})
+        self.assertEqual(calls[0][3]["jql"], "project = MAE AND (project != OPS AND projectType = software)")
+
     def test_transition_by_name_resolves_id(self):
         c, calls = self._client([{"transitions": [{"id": "31", "name": "검토 중", "to": {"name": "검토 중"}}]}, {},
                                  {"fields": {"status": {"name": "검토 중"}}}])
