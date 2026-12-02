@@ -109,6 +109,25 @@ test('T7: Codex apply_patch는 패치 헤더의 경로로 판정', () => {
   assert.equal(run('guard-test-files.js', patch('*** Update File: src/order.py\n@@\n-a\n+b', v)), 'deny');
 });
 
+test('T9: implementer가 테스트 파일을 지우거나 옮기면 → deny', () => {
+  const d = workdir('implementer');
+  assert.equal(run('guard-test-files.js', bash('rm -f tests/test_x.py', d)), 'deny');
+  assert.equal(run('guard-test-files.js', bash('npm test && git rm src/order.test.ts', d)), 'deny');
+  assert.equal(run('guard-test-files.js', bash('git mv tests/test_x.py tests/skip_x.txt', d)), 'deny');
+  assert.equal(run('guard-test-files.js', bash('mv src/a.ts src/__tests__/a.ts', d)), 'deny');
+  assert.equal(run('guard-test-files.js', { tool_name: 'PowerShell', tool_input: { command: 'Remove-Item "tests/test_x.py"' }, cwd: d }), 'deny');
+});
+
+test('T10: 운영 코드 삭제·이동, rm이 아닌 명령 → allow / verifier는 evidence 밖 삭제 deny', () => {
+  const d = workdir('implementer');
+  assert.equal(run('guard-test-files.js', bash('rm src/legacy.ts && git mv src/a.ts src/b.ts', d)), 'allow');
+  assert.equal(run('guard-test-files.js', bash('npm rm jest', d)), 'allow');
+  assert.equal(run('guard-test-files.js', bash(`rm ${path.join(os.tmpdir(), 'tests', 'out.log')}`, d)), 'allow');
+  const v = workdir('verifier');
+  assert.equal(run('guard-test-files.js', bash('rm src/order.ts', v)), 'deny');
+  assert.equal(run('guard-test-files.js', bash('rm work/K-1/evidence/old.log', v)), 'allow');
+});
+
 test('T8: 저장소 밖 임시 파일(PR 본문)은 어떤 도구로든 판정하지 않음', () => {
   const v = workdir('verifier');
   const tmp = path.join(os.tmpdir(), 'pr-body-K-1.md');
@@ -116,4 +135,71 @@ test('T8: 저장소 밖 임시 파일(PR 본문)은 어떤 도구로든 판정�
   assert.equal(run('guard-test-files.js', { tool_name: 'apply_patch', tool_input: { command: `*** Begin Patch\n*** Add File: ${tmp}\n+x\n*** End Patch` }, cwd: v }), 'allow');
   const i = workdir('implementer');
   assert.equal(run('guard-test-files.js', edit(path.join(os.tmpdir(), 'tests', 'test_x.py'), i)), 'allow');
+});
+
+// ─── guard-task-commands ─────────────────────────────────────────────────
+
+function taskdir(ctx = { taskId: 'K-1', completedSteps: ['init', 'start'] }) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-task-'));
+  if (ctx) fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify(ctx));
+  return d;
+}
+const cmd = (command, d) => run('guard-task-commands.js', bash(command, d));
+
+test('C1: 전부 올리는 add·commit → deny', () => {
+  const d = taskdir();
+  for (const c of ['git add -A', 'git add --all', 'git add .', 'git add -u', 'git add -Av', 'git -C sub add .',
+    'cd src && git add . && git commit -m "x"', 'git commit -am "x"', 'git commit -a -m x', 'git commit --all -m x']) {
+    assert.equal(cmd(c, d), 'deny', c);
+  }
+});
+
+test('C2: 경로를 적은 add와 보통 커밋 → allow', () => {
+  const d = taskdir();
+  for (const c of ['git add src/a.ts tests/a.test.ts', 'git add work/K-1/evidence/', 'git add .gitignore ./src/a.ts',
+    'git add -N src/new.ts', 'git commit -m "feat: add -A 금지 규칙"', 'git commit --amend -m x', 'git status --short',
+    'git log --all --oneline', 'echo git add -A', 'grep -rn "git add ." skills']) {
+    assert.equal(cmd(c, d), 'allow', c);
+  }
+});
+
+test('C3: heredoc·따옴표 안의 글은 명령으로 보지 않음', () => {
+  const d = taskdir();
+  assert.equal(cmd("git commit -F - <<'EOF'\nfix: 훅 추가\n\ngit add -A\ngh pr merge 7\nEOF", d), 'allow');
+  assert.equal(cmd('git commit -m "$(cat <<\'EOF\'\ngit commit -a 금지\nEOF\n)"', d), 'allow');
+  assert.equal(cmd('gh pr comment 7 --body "검증 통과. gh pr ready 7 을 실행해 주세요"', d), 'allow');
+});
+
+test('C4: 훅 건너뛰기 → deny', () => {
+  const d = taskdir();
+  for (const c of ['git commit --no-verify -m x', 'git commit -n -m x', 'git commit -nm x', 'git push --no-verify']) {
+    assert.equal(cmd(c, d), 'deny', c);
+  }
+  assert.equal(cmd('git push -n origin feature/K-1', d), 'allow'); // push의 -n은 dry-run
+});
+
+test('C5: draft 해제·머지 → deny, 상태 조회와 draft 되돌리기 → allow', () => {
+  const d = taskdir();
+  assert.equal(cmd('gh pr ready 7', d), 'deny');
+  assert.equal(cmd('gh pr merge 7 --squash', d), 'deny');
+  assert.equal(cmd('gh pr view 7 --json isDraft && gh pr merge 7', d), 'deny');
+  assert.equal(cmd('gh pr ready 7 --undo', d), 'allow');
+  assert.equal(cmd('gh pr view 7 --json state,mergeable', d), 'allow');
+  assert.equal(cmd('gh pr create --draft --title x --body-file b.md', d), 'allow');
+  assert.equal(run('guard-task-commands.js', { tool_name: 'PowerShell', tool_input: { command: 'gh pr ready 7' }, cwd: d }), 'deny');
+});
+
+test('C6: 진행 중인 태스크 context가 없으면 판정하지 않음', () => {
+  for (const d of [taskdir(null), taskdir({ jira: { url: 'u' }, tasks: [{ taskId: 'K-1' }] }),
+    taskdir({ taskId: 'K-1', completedSteps: ['init', 'start', 'verify', 'done'] })]) {
+    assert.equal(cmd('git add -A', d), 'allow');
+    assert.equal(cmd('gh pr merge 7', d), 'allow');
+  }
+});
+
+test('C7: worktree의 하위 디렉터리에서 실행해도 context를 찾음', () => {
+  const d = taskdir();
+  const sub = path.join(d, 'packages', 'api');
+  fs.mkdirSync(sub, { recursive: true });
+  assert.equal(cmd('git add -A', sub), 'deny');
 });

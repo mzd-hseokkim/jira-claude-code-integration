@@ -438,7 +438,8 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 | hook | 막는 것 |
 |---|---|
 | `guard-approval.js` | `gh pr review --approve`, gh·curl·jira-cli로 `APPROVE <artifact> <sha>` 글 쓰기 |
-| `guard-test-files.js` | `activeRole=implementer`의 테스트 파일 쓰기, `verifier`의 `work/<KEY>/evidence/` 밖 쓰기 |
+| `guard-test-files.js` | `activeRole=implementer`의 테스트 파일 쓰기·삭제·이동, `verifier`의 `work/<KEY>/evidence/` 밖 쓰기·삭제 |
+| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge` |
 | `guard-worktree-remove.js` | `git worktree remove` 직접 실행 (`clean-worktree.py`만 사용) |
 
 에이전트가 같은 계정으로 GitHub API를 직접 부르는 경로까지 막지는 못합니다. 최종 강제는 CI와 리뷰 점검표입니다.
@@ -447,9 +448,9 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 
 대화 중 `mcp__atlassian__*` 도구로 ad-hoc 질의를 하고 싶을 때만 `/jira setup --mcp`로 등록합니다. 플러그인 워크플로에는 필요 없습니다.
 
-### Phase Gate (선택, 기본 비활성)
+### Phase Gate
 
-단계 순서를 훅으로 강제하는 기능입니다 (예: test-write 없이 impl 금지). 기본은 꺼져 있습니다. 켜려면 `hooks/hooks.json`의 `PreToolUse`에 `hooks/scripts/phase-gate.js`를 등록합니다. L1은 차단 대신 경고만 합니다. 우회: `JIRA_PHASE_GATE_BYPASS=1`(1회) 또는 `.jira-context.json`의 `bypassGate: true`. 의존 그래프는 `hooks/scripts/phase-gate.config.json`.
+단계 순서를 훅으로 강제합니다 (v0.78.0부터 기본 활성). `approach`는 `start`, `test-write`는 `approach`와 `work/<KEY>/plan.md`, `impl`은 `test-write`, `verify`는 `impl`이 끝나 있어야 실행됩니다. L1은 차단 대신 경고만 합니다. 판정은 그 태스크의 worktree context로 하며, 메인 레포에서 실행하면 인자의 TASK-ID로 worktree를 찾습니다. 찾지 못하면 통과시킵니다. 우회: `JIRA_PHASE_GATE_BYPASS=1`(1회) 또는 `.jira-context.json`의 `bypassGate: true`. 의존 그래프는 `hooks/scripts/phase-gate.config.json`.
 
 ---
 

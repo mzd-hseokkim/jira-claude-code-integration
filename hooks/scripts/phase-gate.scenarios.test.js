@@ -223,6 +223,92 @@ runScenario(
   }
 );
 
+const SKILL_PAYLOAD = (phase, args) => ({
+  tool_name: 'Skill',
+  tool_input: { skill: `jira-integration:jira-task-${phase}`, args },
+});
+
+// 메인 레포(aggregate) + 그 안의 태스크 worktree 하나
+function makeAggregate(taskId, completedSteps) {
+  const wt = makeFixture({ taskId, completedSteps });
+  const main = makeFixture({
+    extraContext: { repoRoot: 'x', jira: { url: 'u' }, tasks: [{ taskId, worktreePath: wt.dir }] },
+  });
+  return { main: main.dir, wt: wt.dir };
+}
+
+// Scenario 5 — 메인 레포에서 실행: aggregate 최상위가 아니라 태스크 worktree의 단계 기록으로 판정
+runScenario('5. aggregate: start after init passes from main repo', () => {
+  const fx = makeAggregate('TEST-5', ['init']);
+  try {
+    const r = runGate(SKILL_PAYLOAD('start', 'TEST-5'), { cwd: fx.main });
+    assert(r.status === 0, `expected exit 0, got ${r.status}; stderr=${preview(r.stderr)}`);
+  } finally {
+    cleanupFixture(fx.main);
+    cleanupFixture(fx.wt);
+  }
+});
+
+runScenario('6. aggregate: impl without test-write blocks from main repo', () => {
+  const fx = makeAggregate('TEST-6', ['init', 'start']);
+  try {
+    const r = runGate(SKILL_PAYLOAD('impl', 'TEST-6'), { cwd: fx.main });
+    assert(r.status === 2, `expected exit 2, got ${r.status}; stderr=${preview(r.stderr)}`);
+    assert(r.stderr.includes('TEST-6'), `stderr should name the task; got=${preview(r.stderr)}`);
+  } finally {
+    cleanupFixture(fx.main);
+    cleanupFixture(fx.wt);
+  }
+});
+
+runScenario('7. aggregate: task not in queue or no TASK-ID → pass', () => {
+  const fx = makeAggregate('TEST-7', ['init']);
+  try {
+    for (const args of ['OTHER-1', '']) {
+      const r = runGate(SKILL_PAYLOAD('impl', args), { cwd: fx.main });
+      assert(r.status === 0, `args=${JSON.stringify(args)}: expected exit 0, got ${r.status}; stderr=${preview(r.stderr)}`);
+    }
+  } finally {
+    cleanupFixture(fx.main);
+    cleanupFixture(fx.wt);
+  }
+});
+
+// Scenario 8 — 자격증명만 있는 메인 레포 context는 태스크 context가 아니다
+runScenario('8. credentials-only context: pass', () => {
+  const fx = makeFixture({ extraContext: { jira: { url: 'u', project: 'TEST' } } });
+  try {
+    const r = runGate(SKILL_PAYLOAD('start', 'TEST-8'), { cwd: fx.dir });
+    assert(r.status === 0, `expected exit 0, got ${r.status}; stderr=${preview(r.stderr)}`);
+  } finally {
+    cleanupFixture(fx.dir);
+  }
+});
+
+// Scenario 9 — 다른 태스크의 worktree에서 호출하면 그 worktree의 기록으로 판정하지 않는다
+runScenario('9. worktree of another task: pass', () => {
+  const fx = makeFixture({ taskId: 'TEST-9', completedSteps: ['init', 'start'] });
+  try {
+    const r = runGate(SKILL_PAYLOAD('impl', 'OTHER-9'), { cwd: fx.dir });
+    assert(r.status === 0, `expected exit 0, got ${r.status}; stderr=${preview(r.stderr)}`);
+  } finally {
+    cleanupFixture(fx.dir);
+  }
+});
+
+// Scenario 10 — 훅 입력의 cwd가 프로세스 cwd보다 우선
+runScenario('10. payload cwd is used to find the context', () => {
+  const fx = makeFixture({ taskId: 'TEST-10', completedSteps: ['init', 'start'] });
+  const elsewhere = isolatedTmpDir();
+  try {
+    const r = runGate({ ...SKILL_PAYLOAD('impl', 'TEST-10'), cwd: fx.dir }, { cwd: elsewhere });
+    assert(r.status === 2, `expected exit 2, got ${r.status}; stderr=${preview(r.stderr)}`);
+  } finally {
+    cleanupFixture(fx.dir);
+    cleanupFixture(elsewhere);
+  }
+});
+
 const pass = results.filter((r) => r.outcome === 'pass').length;
 const fail = results.filter((r) => r.outcome === 'fail').length;
 const skip = results.filter((r) => r.outcome === 'skip').length;

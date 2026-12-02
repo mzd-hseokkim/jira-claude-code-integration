@@ -14,7 +14,8 @@
  *
  * apply_patch (Codex): targets come from the patch's file headers.
  * Bash/PowerShell: only explicit write targets are judged (>, >>, tee, sed -i,
- * Set-Content/Add-Content/Out-File). The role file itself is editable by the agent;
+ * Set-Content/Add-Content/Out-File) plus the path arguments of rm, mv, git rm,
+ * git mv, del, Remove-Item, Move-Item. The role file itself is editable by the agent;
  * CI and the review checklist are the final check.
  *
  * Input (stdin): {"tool_name": "...", "tool_input": {...}, "cwd": "..."}
@@ -41,6 +42,8 @@ const SHELL_TARGETS = [
   /\bsed\s+-i(?:\S*)?\s+(?:'[^']*'|"[^"]*"|\S+)\s+["']?([^\s"';&|]+)/g,
   /\b(?:Set-Content|Add-Content|Out-File)\b[^\n;|]*?(?:-(?:Path|FilePath)\s+)?["']([^"']+)["']/gi,
 ];
+// 삭제·이동: 명령 뒤의 경로 인자 전부가 대상이다 (옵션은 제외)
+const SHELL_REMOVE = /(?:^|[;&|\n(]\s*)(?:git\s+)?(?:rm|mv|del|Remove-Item|Move-Item)\s+([^;&|\n)]+)/gi;
 
 function readRole(cwd) {
   if (process.env.AGENT_ROLE) return process.env.AGENT_ROLE;
@@ -78,6 +81,14 @@ function targets(input, cwd) {
     for (const m of (ti.command || '').matchAll(re)) {
       const r = rel(cwd, m[1]);
       if (inside(r) && m[1] !== '/dev/null' && m[1] !== '$null') out.push(r);
+    }
+  }
+  for (const m of (ti.command || '').matchAll(SHELL_REMOVE)) {
+    for (const arg of m[1].trim().split(/\s+/)) {
+      const p = arg.replace(/^["']|["']$/g, '');
+      if (!p || p.startsWith('-')) continue;
+      const r = rel(cwd, p);
+      if (inside(r)) out.push(r);
     }
   }
   return out;

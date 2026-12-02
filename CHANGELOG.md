@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-02
+
+### Added
+- 진행 중인 태스크의 worktree에서 에이전트가 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`(커밋의 `-n` 포함), `gh pr ready`, `gh pr merge`를 실행하면 훅이 거부한다(`guard-task-commands.js`). 스킬 본문에 문장으로만 있던 규칙이다. 태스크 context가 없는 저장소와 메인 레포의 일반 작업은 판정하지 않는다.
+- 구현 세션이 `rm`, `git rm`, `mv`, `git mv`, `Remove-Item`, `Move-Item`으로 테스트 파일을 지우거나 옮기는 것도 훅이 거부한다. 지금까지는 쓰기만 막았다.
+
+### Changed
+- Phase Gate가 기본으로 켜진다. 선행 단계 없이 `approach`·`test-write`·`impl`·`verify`를 실행하면 스킬이 시작되기 전에 막힌다(L1은 경고만). 우회 방법은 그대로다: `JIRA_PHASE_GATE_BYPASS=1` 또는 context의 `bypassGate: true`.
+- Phase Gate가 메인 레포에서 실행한 단계도 판정한다. 인자의 TASK-ID로 그 태스크의 worktree context를 찾아 읽고, 찾지 못하면 통과시킨다. 다른 태스크의 worktree에서 실행한 호출은 판정하지 않는다.
+- Phase Gate의 `start`·`pr`·`done`에서 선행 단계 조건을 뺐다. `start`는 init 없이 시작할 수 있고, `pr`은 검증 전에도 본문 갱신에 쓰며, `done`은 GitHub의 머지 사실로 판정하기 때문이다.
+
 ## [0.77.1] - 2026-12-02
 
 ### Fixed

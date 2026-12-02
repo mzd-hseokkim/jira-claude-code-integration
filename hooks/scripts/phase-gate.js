@@ -18,6 +18,7 @@ const path = require('path');
 
 const MAX_UPWARD_LEVELS = 6;
 const SKILL_PATTERN = /^(?:jira-integration:)?jira-task-([a-z-]+)$/;
+const TASK_ID_PATTERN = /\b[A-Z][A-Z0-9]*-\d+\b/;
 const BYPASS_ENV_VAR = 'JIRA_PHASE_GATE_BYPASS';
 
 function isEnvTruthy(value) {
@@ -84,6 +85,28 @@ function loadJsonSafe(filePath) {
   } catch {
     return null;
   }
+}
+
+/**
+ * 판정할 태스크의 worktree context를 찾는다. 찾지 못하면 null — 판정하지 않고 통과시킨다.
+ *   - aggregate(tasks[]): 인자의 TASK-ID로 항목을 찾아 그 worktree의 context를 읽는다.
+ *     단계 기록의 정본은 worktree context이고 aggregate 최상위에는 completedSteps가 없다.
+ *   - worktree context: 인자의 TASK-ID가 다르면 다른 태스크를 겨냥한 호출이다.
+ *   - taskId가 없는 파일(자격증명 `jira` 블록만 있는 메인 레포)은 태스크 context가 아니다.
+ */
+function resolveTaskContext(contextPath, context, args) {
+  const m = typeof args === 'string' ? args.match(TASK_ID_PATTERN) : null;
+  const argId = m ? m[0] : null;
+  if (Array.isArray(context.tasks)) {
+    const entry = argId ? context.tasks.find((t) => t && t.taskId === argId) : null;
+    if (!entry || typeof entry.worktreePath !== 'string') return null;
+    const worktree = loadJsonSafe(path.join(entry.worktreePath, '.jira-context.json'));
+    if (!worktree || worktree.taskId !== argId) return null;
+    return { context: worktree, contextDir: entry.worktreePath };
+  }
+  if (typeof context.taskId !== 'string') return null;
+  if (argId && context.taskId !== argId) return null;
+  return { context, contextDir: path.dirname(contextPath) };
 }
 
 function loadConfig(scriptDir) {
@@ -238,17 +261,22 @@ function main() {
     return;
   }
 
-  const contextPath = findContextFile(process.cwd());
+  const contextPath = findContextFile(payload.cwd || process.cwd());
   if (!contextPath) {
     process.exit(0);
     return;
   }
-  const context = loadJsonSafe(contextPath);
-  if (!context) {
+  const found = loadJsonSafe(contextPath);
+  if (!found) {
     process.exit(0);
     return;
   }
-  const contextDir = path.dirname(contextPath);
+  const resolved = resolveTaskContext(contextPath, found, payload.tool_input && payload.tool_input.args);
+  if (!resolved) {
+    process.exit(0);
+    return;
+  }
+  const { context, contextDir } = resolved;
 
   const config = loadConfig(__dirname);
   if (!config) {
@@ -308,6 +336,7 @@ if (require.main === module) {
 module.exports = {
   extractPhase,
   findContextFile,
+  resolveTaskContext,
   loadConfig,
   validate,
   detectLevel,

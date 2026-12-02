@@ -15,7 +15,7 @@
       "enforced": true
     },
     "start": {
-      "requires": ["init"],
+      "requires": [],
       "enforced": true
     },
     "approach": {
@@ -38,11 +38,11 @@
       "enforced": true
     },
     "pr": {
-      "requires": ["verify"],
+      "requires": [],
       "enforced": true
     },
     "done": {
-      "requires": ["verify"],
+      "requires": [],
       "enforced": true
     }
   }
