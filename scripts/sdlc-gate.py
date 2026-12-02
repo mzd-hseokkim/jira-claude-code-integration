@@ -7,6 +7,7 @@ Usage (작업 worktree에서 실행):
     python3 sdlc-gate.py check <KEY> <intent|spec|plan> [--level L1|L2|L3] [--risk|--no-risk]
     python3 sdlc-gate.py pr-state <KEY>         {state, number, url, base, head, mergeable, mergeCommit}
     python3 sdlc-gate.py scan-token < text      승인 토큰이 있으면 exit 1 (코멘트 작성 경로 차단용)
+    python3 sdlc-gate.py lint <파일>...          산출물에 코드 블록이 있으면 exit 1 (커밋 전 확인용)
 
 승인 코멘트 형식 (PR 코멘트나 리뷰 본문의 한 줄):
     APPROVE <intent|spec|plan> <커밋 SHA 7자 이상>
@@ -30,6 +31,7 @@ Output: JSON 한 줄.
 Exit:   check — 0 통과 / 1 미통과 / 2 오류(gh·git 실패, 인자, PR 없음)
         pr-state — 0 / 2
         scan-token — 0 토큰 없음 / 1 토큰 있음
+        lint — 0 통과 / 1 코드 블록 있음 / 2 오류(파일 없음)
 """
 
 from __future__ import annotations
@@ -247,6 +249,29 @@ def pr_state(key: str) -> dict:
             "mergeCommit": (pr.get("mergeCommit") or {}).get("oid")}
 
 
+# 목록·인용 안에 들여 쓴 펜스도 잡는다. 인라인 `백틱`은 대상이 아니다.
+_FENCE = re.compile(r"^\s*(?:(?:[-*+]|\d+\.|>)\s+)*(`{3,}|~{3,})")
+
+
+def lint(paths: list[str]) -> tuple[int, dict]:
+    """산출물(intent·spec·plan)에 코드 블록이 있는지 본다 — 코드는 산출물이 아니라 저장소에 둔다."""
+    findings = []
+    for path in paths:
+        f = Path(path)
+        if not f.is_file():
+            raise GateError(f"파일이 없다: {path}")
+        opened = False
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if _FENCE.match(line):
+                if not opened:
+                    findings.append({"file": path, "line": n})
+                opened = not opened
+    if not findings:
+        return 0, {"ok": True}
+    return 1, {"ok": False, "findings": findings,
+               "howto": "코드 블록을 지우고 파일·함수 이름과 결론만 문장으로 적는다 (인라인 `백틱`은 된다)"}
+
+
 # ---------------------------------------------------------------- main
 
 def main(argv: list[str]) -> int:
@@ -260,6 +285,10 @@ def main(argv: list[str]) -> int:
         if cmd == "pr-state" and len(rest) == 1:
             print(json.dumps(pr_state(rest[0]), ensure_ascii=False))
             return 0
+        if cmd == "lint" and rest:
+            code, out = lint(rest)
+            print(json.dumps(out, ensure_ascii=False))
+            return code
         if cmd == "check" and len(rest) >= 2:
             level = rest[rest.index("--level") + 1] if "--level" in rest else None
             risk = True if "--risk" in rest else False if "--no-risk" in rest else None

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-02
+
+### Added
+- `/jira-task approach`가 산출물을 커밋하기 전에 `sdlc-gate.py lint`로 intent·spec·plan에 코드 블록이 있는지 확인한다. 있으면 파일과 줄 번호를 알려 주고 커밋하지 않는다. 인라인 백틱은 허용한다.
+
 ## [0.78.0] - 2026-12-02
 
 ### Added

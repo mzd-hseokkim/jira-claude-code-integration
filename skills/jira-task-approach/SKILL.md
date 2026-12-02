@@ -72,7 +72,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ca
 
 ### Step 3: 산출물 쓰기
 
-양식은 플러그인 `templates/sdlc/<intent|spec|plan>.md`를 Read해 쓴다. 맨 위 표준 사본 표시 주석과 안내 HTML 주석은 지우고, 절 제목과 순서는 유지한다. 산출물에 코드 스니펫을 넣지 않는다.
+양식은 플러그인 `templates/sdlc/<intent|spec|plan>.md`를 Read해 쓴다. 맨 위 표준 사본 표시 주석과 안내 HTML 주석은 지우고, 절 제목과 순서는 유지한다. 산출물에 코드 블록을 넣지 않는다(Step 4에서 스크립트가 확인한다).
 
 - **intent.md**: 문제·기대 결과·영향 범위·제약·미결 질문. 해결 방법은 쓰지 않는다.
 - **spec.md**: 등급, 이슈 링크, 참조(정책·도메인·용어 링크), 요구사항(버그면 "버그" 절), 수용 조건 `AC-01`…(이슈의 AC를 검증 가능한 문장으로; 고객 요구사항 ID가 있으면 괄호로), 범위 밖. "결정 사항"에는 기록이 있는 결정만 적는다(SD-COM-ART-010) — 형식 `- <내용>. 결정: @<login>(<코멘트 URL>, YYYY-MM-DD)`. AC가 15개를 넘으면 승인 요청의 "결정할 것"에 작업을 나눌지 적는다.
@@ -87,6 +87,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ca
 이번에 만든 파일만 명시적으로 add한다(`git add -A` 금지).
 
 ```bash
+python3 "<scripts>/sdlc-gate.py" lint work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md   # exit 1이면 출력의 findings(파일·줄)를 고치고 다시 실행
 git add work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md        # L3는 그 단계 파일 하나
 git commit -m "docs(<TASK-ID>): spec·plan"                      # L3: "docs(<TASK-ID>): intent" 등
 SHA=$(git rev-parse --short HEAD)

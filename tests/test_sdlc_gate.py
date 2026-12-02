@@ -58,6 +58,44 @@ class TokenTest(unittest.TestCase):
         self.assertEqual(m.parse_approvals("APPROVE plan\nAPPROVE Spec ABCDEF0"), [("spec", "abcdef0")])
 
 
+class LintTest(unittest.TestCase):
+    def _lint(self, *bodies):
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for i, body in enumerate(bodies):
+                f = Path(d, f"a{i}.md")
+                f.write_text(body, encoding="utf-8")
+                paths.append(str(f))
+            return m.lint(paths)
+
+    def test_prose_and_inline_code_pass(self):
+        code, out = self._lint("# plan\n\n- `OrderService.cancel()`에 환불 분기를 넣는다\n- 인라인 ``a`b``도 된다\n")
+        self.assertEqual((code, out), (0, {"ok": True}))
+
+    def test_fenced_block_fails_with_opening_line_only(self):
+        code, out = self._lint("ok\n", "# plan\n\n```ts\nconst a = 1\n```\n\n끝\n")
+        self.assertEqual(code, 1)
+        self.assertEqual([f["line"] for f in out["findings"]], [3])
+        self.assertTrue(out["findings"][0]["file"].endswith("a1.md"))
+
+    def test_fence_inside_list_quote_and_tilde(self):
+        code, out = self._lint("1. 순서\n   ```\n   x\n   ```\n> ~~~\n> y\n> ~~~\n- ```sql\n  select 1\n  ```\n")
+        self.assertEqual(code, 1)
+        self.assertEqual([f["line"] for f in out["findings"]], [2, 5, 8])
+
+    def test_missing_file_is_error(self):
+        with self.assertRaises(m.GateError):
+            m.lint(["no/such/plan.md"])
+
+    def test_cli_exit_codes(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "plan.md")
+            f.write_text("```\nx\n```\n", encoding="utf-8")
+            with mock.patch("builtins.print"):
+                self.assertEqual(m.main(["lint", str(f)]), 1)
+                self.assertEqual(m.main(["lint", str(Path(d, "none.md"))]), 2)
+
+
 class TableTest(unittest.TestCase):
     def test_parse_table(self):
         t = m.parse_approver_table(AGENTS)
