@@ -21,6 +21,20 @@ function workdir(role) {
 const bash = (command, cwd) => ({ tool_name: 'Bash', tool_input: { command }, cwd });
 const edit = (file_path, cwd) => ({ tool_name: 'Edit', tool_input: { file_path }, cwd });
 
+// ─── guard-worktree-remove ───────────────────────────────────────────────
+
+test('W1: git worktree remove → deny (Bash·PowerShell, 옵션·체인 포함)', () => {
+  assert.equal(run('guard-worktree-remove.js', bash('git worktree remove ../p_worktree/K-1')), 'deny');
+  assert.equal(run('guard-worktree-remove.js', bash('cd .. && git -C repo worktree remove --force K-1')), 'deny');
+  assert.equal(run('guard-worktree-remove.js', { tool_name: 'PowerShell', tool_input: { command: 'git worktree remove K-1' } }), 'deny');
+});
+
+test('W2: 다른 worktree 명령과 clean-worktree.py → allow', () => {
+  assert.equal(run('guard-worktree-remove.js', bash('git worktree list')), 'allow');
+  assert.equal(run('guard-worktree-remove.js', bash('git worktree add ../p_worktree/K-1 -b feature/K-1')), 'allow');
+  assert.equal(run('guard-worktree-remove.js', bash('python3 scripts/clean-worktree.py K-1')), 'allow');
+});
+
 // ─── guard-approval ──────────────────────────────────────────────────────
 
 test('A1: gh pr comment에 승인 토큰 → deny', () => {

@@ -528,8 +528,9 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 플러그인을 수정할 때의 컨벤션은 `CLAUDE.md`를 참고하세요.
 
 ```bash
-npm test                              # hook 테스트 (phase-gate, guard-approval, guard-test-files)
-python -m unittest discover tests     # 스크립트 단위 테스트 (sdlc-gate, jira-cli, context-update …)
+npm test                              # 전체 (hook·스크립트·대시보드, pytest 필요) — CI가 Windows·Ubuntu에서 같은 명령을 실행
+npm run test:unit                     # hook 테스트 (phase-gate, guard), 버전 동기화
+npm run test:py                       # 스크립트 단위 테스트 (sdlc-gate, jira-cli, context-update …)
 npm run test:dashboard                # 대시보드 테스트
 claude --plugin-dir .                 # 로컬 개발용 로드
 ```
