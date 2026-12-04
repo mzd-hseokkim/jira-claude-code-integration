@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- 0.80.0~0.84.0 변경을 팀에 알리는 공지문(`docs/reports/notice-0.80-0.84.md`).
+
 ## [0.84.0] - 2026-12-04
 
 ### Added
