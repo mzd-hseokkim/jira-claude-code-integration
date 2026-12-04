@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.83.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.84.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -114,7 +114,7 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 한 태스크를 **다음 사람 게이트까지** 진행합니다. L2·L3는 승인 전이면 approach 뒤에서, 승인 뒤면 verify 통과("리뷰 요청 준비됨")에서 멈춥니다. 각 단계는 **새 sub-agent**로 실행되어 test-write·impl·verify가 서로 다른 컨텍스트에서 돕니다 (start: haiku / approach: opus / test-write·impl: sonnet / verify: opus, L1은 sonnet).
 
 - **검증 판정**: 검증 세션은 "증거를 열어보기 전엔 전부 미충족"(Default-FAIL)으로 판정합니다. AC별 판정 수와 Critical 건수가 구조화된 값으로 나오고, 게이트는 이 값을 코드로 판정합니다. 통과 = 미충족 0, 검사 통과, Critical 0, 이슈 해결이 "미해결" 아님.
-- **이슈 해결 판정**: 수용 조건을 모두 충족해도 이슈가 고쳐졌다는 뜻은 아닙니다. 검증 세션이 이슈의 재현 절차·기대 동작과 대조해 해결/미해결/미확인/해당 없음을 따로 냅니다. 재현을 실제로 밟은 증거(e2e·실행 로그·캡처)가 있어야 "해결"이고, 외부 성질을 대역으로 꾸민 테스트는 증거가 아닙니다. "미확인"이면 완료 요약 첫 줄에 "이슈 재현은 사람이 확인해야 합니다"가 나옵니다.
+- **이슈 해결 판정**: 수용 조건을 모두 충족해도 이슈가 고쳐졌다는 뜻은 아닙니다. 검증 세션이 이슈의 재현 절차·기대 동작과 대조해 해결/미해결/미확인/해당 없음을 따로 냅니다. 재현을 실제로 밟은 증거(e2e·실행 로그·캡처)가 있어야 "해결"이고, 외부 성질을 대역으로 꾸민 테스트는 증거가 아닙니다. "미확인"이면 결과가 "검증 통과 — 이슈 해결 미확인"으로 나오고, 완료 요약 첫 줄에 "이슈 재현은 사람이 확인해야 합니다"가 나옵니다.
 - **fix 루프**: 미통과면 구현 역할의 수정 agent가 lint·typecheck·이 작업의 테스트만 도는 싼 센서 루프(최대 5회)로 수렴시킨 뒤 delta 재검증을 1회 돌립니다. 바깥 루프 상한은 2회. 수정 agent도 테스트는 못 고칩니다 — 테스트가 틀렸다고 판단하면 멈추고 사람에게 넘깁니다(`test_dispute`).
 - **중단 조건**: 미충족 AC가 2건 이상이면서 30%를 넘거나 Critical ≥ 3이거나 이슈가 "미해결"이면 "스코프 누락"으로 보고 fix 루프에 들어가지 않습니다. 설계가 이슈와 어긋난 것은 구현 수정으로 메울 수 없습니다.
 
@@ -261,8 +261,8 @@ A가 `discover`·`create`로 요구사항과 티켓을 만들고 B가 `start`/`a
 
 | 게이트 | 기준 |
 |---|---|
-| 산출물 커밋 (L2·L3) | `sdlc-gate.py lint --key <KEY>` 통과 — 코드 블록 없음. 버그 이슈면 spec "버그" 절의 현재 동작(재현 절차와 실제 결과)과 첫 수용 조건 `AC-01 [재현]: 이슈 재현 절차를 기본 설정 그대로 밟으면 <기대 동작>`. intent 미결 질문마다 spec "결정 사항"에 `결정: @<login>(<코멘트 URL>, 날짜)` |
-| 구현 시작 (L2·L3) | `sdlc-gate.py check <KEY> plan` 통과 — 승인자 계정, 승인 SHA 시점과 HEAD의 산출물 동일 |
+| 산출물 커밋 (L2·L3) | `sdlc-gate.py lint --key <KEY>` 통과 — 산출물을 올리는 `git commit`마다 훅이 실행한다. 코드 블록 없음. 버그 이슈면 spec "버그" 절의 현재 동작(재현 절차와 실제 결과)과 첫 수용 조건 `AC-01 [재현]: 이슈 재현 절차를 기본 설정 그대로 밟으면 <기대 동작>`. intent 미결 질문마다 spec "결정 사항"에 `결정: @<login>(<코멘트 URL>, 날짜)`. 이슈 캐시(`cachedIssue`)가 없으면 판정할 수 없어 막는다 |
+| 구현 시작 (L2·L3) | `sdlc-gate.py check <KEY> plan` 통과 — 열린 PR, 승인자 계정, 승인 SHA 시점과 HEAD의 산출물 동일, spec 결정 기록의 코멘트 URL이 이 PR에서 그 계정이 남긴 코멘트 |
 | 리뷰 요청 준비됨 | 미충족 AC 0, 검사 통과(또는 검사 없음), Critical 0, 이슈 "미해결" 아님. 미확인 AC·이슈 해결 미확인은 사유와 함께 허용 |
 | fix 루프 진입 | 미충족 AC가 1건이거나 30% 이하, Critical < 3, 이슈 "미해결" 아님 (아니면 스코프 누락으로 즉시 중단) |
 | fix 루프 상한 | 바깥 2회, 안쪽 센서 루프 5회 |
@@ -453,7 +453,7 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 |---|---|
 | `guard-approval.js` | `gh pr review --approve`, gh·curl·jira-cli로 `APPROVE <artifact> <sha>` 글 쓰기 |
 | `guard-test-files.js` | `activeRole=implementer`의 테스트 파일 쓰기·삭제·이동, `verifier`의 `work/<KEY>/evidence/` 밖 쓰기·삭제 |
-| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge` |
+| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge`. `work/<KEY>/`의 intent·spec·plan을 올리는 커밋은 `sdlc-gate.py lint --key`를 통과해야 한다 |
 | `guard-worktree-remove.js` | `git worktree remove` 직접 실행 (`clean-worktree.py`만 사용) |
 
 에이전트가 같은 계정으로 GitHub API를 직접 부르는 경로까지 막지는 못합니다. 최종 강제는 CI와 리뷰 점검표입니다.

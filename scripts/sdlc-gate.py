@@ -218,6 +218,33 @@ def _entries(pr: dict) -> list[dict]:
     return sorted(out, key=lambda e: e["at"], reverse=True)
 
 
+def decision_errors(spec_text: str, pr: dict) -> tuple[list[str], list[str]]:
+    """spec "결정 사항"의 코멘트 URL이 이 PR에서 그 계정이 남긴 코멘트인지 본다 → (오류, 경고).
+
+    이 PR 밖의 URL(다른 PR, Jira, 회의록)은 확인할 수 없어 경고로만 남긴다.
+    """
+    errors, warns = [], []
+    by_id = {}
+    for e in _entries(pr):
+        m = re.search(r"#issuecomment-(\d+)$", e["url"] or "")
+        if m:
+            by_id[m.group(1)] = e["author"]
+    number = str(pr.get("number") or "")
+    for _, item in _items(_section(spec_text, "결정 사항") or []):
+        d = DECISION_RE.search(item)
+        if not d:
+            continue
+        login, url = d.group(1).lower(), d.group(2)
+        m = re.search(r"/pull/(\d+)#issuecomment-(\d+)$", url)
+        if not m or m.group(1) != number:
+            warns.append(f"결정 기록 {url}은 이 PR의 코멘트가 아니라 작성자를 확인하지 못했다")
+        elif m.group(2) not in by_id:
+            errors.append(f"결정 기록 {url}이 PR #{number}에 없다")
+        elif by_id[m.group(2)] != login:
+            errors.append(f"결정 기록 {url}의 작성자는 @{by_id[m.group(2)]}인데 @{login}으로 적혀 있다")
+    return errors, warns
+
+
 def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tuple[int, dict]:
     if artifact not in ARTIFACTS:
         raise GateError(f"artifact는 {'|'.join(ARTIFACTS)} 중 하나")
@@ -234,12 +261,24 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
     pr = fetch_pr(ctx.get("branch") or f"feature/{key}", ctx.get("supersededPrs"))
     if pr is None:
         raise GateError(f"feature/{key} 브랜치의 PR이 없다 (재오픈 전 PR {ctx.get('supersededPrs') or []}은 제외)")
+    if (pr.get("state") or "").upper() != "OPEN":
+        # 머지·닫힌 PR의 승인은 끝난 작업의 것이다. supersededPrs가 없는 재오픈(start를 거치지 않음)도 여기서 막힌다.
+        raise GateError(f"열린 PR이 없다 — #{pr.get('number')}은 {(pr.get('state') or '').lower()} 상태다. "
+                        f"재오픈된 이슈면 /jira-task start {key}로 재오픈 모드를 거친다")
     pr_author = ((pr.get("author") or {}).get("login") or "").lower()
 
     agents = root / "AGENTS.md"
     table = parse_approver_table(agents.read_text(encoding="utf-8")) if agents.is_file() else {}
     allowed, warnings = approvers_for(artifact, risk, table, pr_author, parse_codeowners(root))
     files = target_files(key, artifact, level)
+    spec_file = next((f for f in files if f.endswith("spec.md")), None)
+    if spec_file and (root / spec_file).is_file():
+        errs, warns = decision_errors((root / spec_file).read_text(encoding="utf-8"), pr)
+        warnings += warns
+        if errs:
+            return 1, {"ok": False, "artifact": artifact, "level": level, "pr": pr.get("url"),
+                       "files": files, "decisionErrors": errs, "warnings": warnings,
+                       "howto": "spec \"결정 사항\"의 결정자·코멘트 URL을 실제 답 코멘트로 고치고 다시 승인받는다"}
 
     rejected = []
     for e in _entries(pr):
@@ -295,8 +334,8 @@ _FENCE = re.compile(r"^\s*(?:(?:[-*+]|\d+\.|>)\s+)*(`{3,}|~{3,})")
 BUG_TYPES = {"bug", "버그"}
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+(.*\S)?\s*$")
 _AC_LINE = re.compile(r"^\s*(?:[-*+]\s+|\|\s*)?\**(AC-\d+)")
-DECISION_RE = re.compile(r"결정:\s*@[A-Za-z0-9-]+\s*\(\s*https?://[^\s,()]+\s*,\s*\d{4}-\d{2}-\d{2}\s*\)")
-_NONE = {"", "없음", "없음.", "해당 없음", "-"}
+DECISION_RE = re.compile(r"결정:\s*@([A-Za-z0-9-]+)\s*\(\s*(https?://[^\s,()]+)\s*,\s*\d{4}-\d{2}-\d{2}\s*\)")
+_NONE_RE = re.compile(r"^(?:-|(?:해당\s*)?없음(?:\s*[.:,—–(-].*)?)$")
 
 
 def _section(text: str, title: str) -> list[tuple[int, str]] | None:
@@ -318,8 +357,9 @@ def _items(section: list[tuple[int, str]]) -> list[tuple[int, str]]:
     out = []
     for n, line in section:
         mm = _BULLET.match(line)
-        if mm and (mm.group(1) or "").strip() not in _NONE:
-            out.append((n, mm.group(1).strip()))
+        text = (mm.group(1) or "").strip() if mm else ""
+        if mm and text and not _NONE_RE.match(text):
+            out.append((n, text))
     return out
 
 
@@ -387,9 +427,11 @@ def lint(paths: list[str], key: str | None = None) -> tuple[int, dict]:
     if key:
         root = _repo_root()
         issuetype = ((load_context(root).get("cachedIssue") or {}).get("issuetype"))
-        if issuetype is None:
-            warnings.append("context에 cachedIssue.issuetype이 없어 버그 규칙을 건너뛰었다")
         for path, text in texts.items():
+            if Path(path).name == "spec.md" and issuetype is None:
+                findings.append({"file": path, "line": 1, "rule": "no-issue-cache",
+                                 "message": "context에 cachedIssue.issuetype이 없어 버그 규칙을 판정할 수 없다. "
+                                            "approach Step 1(Cache-First Fetch)로 이슈를 캐시한 뒤 다시 실행한다"})
             if Path(path).name == "spec.md":
                 intent = Path(path).with_name("intent.md")
                 findings += lint_spec(path, text, issuetype, intent.read_text(encoding="utf-8") if intent.is_file() else None)

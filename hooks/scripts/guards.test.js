@@ -203,3 +203,22 @@ test('C7: worktree의 하위 디렉터리에서 실행해도 context를 찾음',
   fs.mkdirSync(sub, { recursive: true });
   assert.equal(cmd('git add -A', sub), 'deny');
 });
+
+test('C8: 산출물을 올리는 커밋은 lint --key를 통과해야 함', () => {
+  const d = taskdir({ taskId: 'K-1', completedSteps: ['start'], cachedIssue: { issuetype: '버그' } });
+  const g = (...a) => spawnSync('git', a, { cwd: d, encoding: 'utf8' });
+  g('init', '-q', '-b', 'main');
+  fs.mkdirSync(path.join(d, 'work', 'K-1'), { recursive: true });
+  const spec = path.join(d, 'work', 'K-1', 'spec.md');
+  fs.writeFileSync(spec, '# 명세\n\n## 수용 조건\n\n- AC-01: 설정한 환경에서 다르면 표시\n');
+  // add와 commit을 한 명령으로 체인해도 명령 안의 경로로 잡는다
+  assert.equal(cmd('git add work/K-1/spec.md && git commit -m "docs(K-1): spec"', d), 'deny');
+  // 이미 스테이징된 산출물도 잡는다
+  g('add', 'work/K-1/spec.md');
+  assert.equal(cmd('git commit -m "docs(K-1): spec"', d), 'deny');
+  fs.writeFileSync(spec, '# 명세\n\n## 버그\n\n- 현재 동작: 오타 행도 사용 가능\n\n## 수용 조건\n\n- AC-01 [재현]: 재현 절차를 그대로 밟으면 다르다고 보인다\n');
+  g('add', 'work/K-1/spec.md');
+  assert.equal(cmd('git commit -m "docs(K-1): spec"', d), 'allow');
+  // 산출물이 없는 커밋은 lint를 돌리지 않는다
+  assert.equal(cmd('git add src/a.ts && git commit -m "feat(K-1): x"', taskdir()), 'allow');
+});

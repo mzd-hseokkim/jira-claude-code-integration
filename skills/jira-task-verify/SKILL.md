@@ -76,7 +76,7 @@ Step 1.5가 `pass`·`none`일 때만 한다. `refs/verifier-mode.md`대로 분�
 ```bash
 date +%s   # VERIFY_END
 set +e
-SUBAGENT_RESULT_JSON='{"result":"<검증 통과|검증 미통과>","issueResolved":"<resolved|unresolved|unverified|n/a>","reopenCause":<context reopen.cause 문자열 | null>,"findings":[{"severity","file","line","category","message"}...],"timings":{"acSec":..,"checksSec":..,"qualitySec":..,"totalSec":<END-START>}}' \
+SUBAGENT_RESULT_JSON='{"result":"<검증 통과|검증 미통과 — 머리말의 이슈 해결 미확인 표시는 붙이지 않는다>","issueResolved":"<resolved|unresolved|unverified|n/a>","reopenCause":<context reopen.cause 문자열 | null>,"findings":[{"severity","file","line","category","message"}...],"timings":{"acSec":..,"checksSec":..,"qualitySec":..,"totalSec":<END-START>}}' \
   bash "<scripts>/append-review-log-wrapper.sh" "<TASK-ID>"
 set -e
 ```
@@ -92,7 +92,7 @@ set -e
    ```
    ```markdown
    ## Verification
-   - 결과: 검증 통과 | 검증 미통과
+   - 결과: 검증 통과 | 검증 통과 — 이슈 해결 미확인 | 검증 미통과
    - 이슈 해결: 해결 | 미해결 | 미확인 | 해당 없음 — <근거 한 줄>
    - 직접 확인할 것: <머지 판단에 영향이 큰 1~3건 | 없음>
    - 수용 조건: 충족 <n> / 미충족 <n> / 미확인 <n>
@@ -119,7 +119,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> verify "-" \
 **검증 통과:**
 ```
 ---
-✅ **리뷰 요청 준비됨** — <TASK-ID>
+✅ **리뷰 요청 준비됨** — <TASK-ID>          ← 이슈 해결 미확인이면 "⚠️ **리뷰 요청 준비됨 — 이슈 해결 미확인**"
 
 - 이슈 해결: <해결 | 해당 없음 | 미확인 — 이슈 재현 절차는 사람이 밟아 확인해야 합니다>
 - 직접 확인할 것: <머지 판단에 영향이 큰 1~3건 | 없음>

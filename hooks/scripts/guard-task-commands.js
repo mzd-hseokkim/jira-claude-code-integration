@@ -7,6 +7,8 @@
  *   - 커밋은 단계가 만든 파일만 명시적으로 add한다 → `git add -A|--all|-u|.`, `git commit -a` 거부
  *   - pre-commit·pre-push 훅을 건너뛰지 않는다 → `git commit -n|--no-verify`, `git push --no-verify` 거부
  *   - draft 해제와 머지는 사람이 한다 (SD-COM-ROL-003, ROL-005) → `gh pr ready`, `gh pr merge` 거부
+ *   - 산출물은 lint를 통과해야 커밋한다 → work/<KEY>/{intent,spec,plan}.md를 올리는 `git commit`에
+ *     `sdlc-gate.py lint --key <KEY>`를 돌려 exit 1이면 거부 (v0.84.0)
  *
  * 적용 범위: cwd(또는 상위)의 `.jira-context.json`이 진행 중인 태스크의 context일 때만
  * (`taskId`가 있고 `done`이 기록되지 않음). 플러그인을 설치만 한 저장소의 일반 작업과
@@ -20,6 +22,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const MAX_UPWARD_LEVELS = 6;
 const ADD_ALL = new Set(['.', './', ':/', '*', '--all', '--update']);
@@ -55,6 +58,15 @@ function segments(command) {
 
 const shortFlag = (token, letter) => /^-[a-zA-Z]+$/.test(token) && token.includes(letter);
 
+function isCommit(tokens) {
+  let t = tokens.slice();
+  while (/^[A-Za-z_]\w*=/.test(t[0] || '')) t.shift();
+  if (t[0] !== 'git') return false;
+  t = t.slice(1);
+  while (t[0] && t[0].startsWith('-')) t = t.slice(GIT_GLOBAL_WITH_VALUE.has(t[0]) ? 2 : 1);
+  return t[0] === 'commit';
+}
+
 function judge(tokens) {
   let t = tokens.slice();
   while (/^[A-Za-z_]\w*=/.test(t[0] || '')) t.shift(); // VAR=x git …
@@ -89,6 +101,34 @@ function judge(tokens) {
   return null;
 }
 
+// 산출물(intent·spec·plan)을 올리는 커밋이면 sdlc-gate.py lint --key를 돌려 위반 시 거부한다.
+// approach 지침의 lint 호출을 에이전트가 건너뛰거나 --key를 빼도 커밋에서 막힌다.
+const ARTIFACT = (taskId) => new RegExp(`(?:^|[\\s"'/])(work/${taskId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(?:intent|spec|plan)\\.md)\\b`, 'g');
+
+function artifactLint(command, cwd, taskId) {
+  const files = new Set([...command.matchAll(ARTIFACT(taskId))].map((m) => m[1]));
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
+  if (top.status !== 0) return null;
+  cwd = top.stdout.trim();
+  const staged = spawnSync('git', ['diff', '--cached', '--name-only', '--', `work/${taskId}/`], { cwd, encoding: 'utf8' });
+  for (const f of (staged.stdout || '').split('\n')) {
+    if (/\/(intent|spec|plan)\.md$/.test(f.trim())) files.add(f.trim());
+  }
+  const exists = [...files].filter((f) => fs.existsSync(path.join(cwd, f)));
+  if (!exists.length) return null;
+  const script = path.join(__dirname, '..', '..', 'scripts', 'sdlc-gate.py');
+  for (const py of ['python3', 'python']) {
+    const p = spawnSync(py, [script, 'lint', '--key', taskId, ...exists], { cwd, encoding: 'utf8' });
+    let out;
+    try { out = JSON.parse(p.stdout); } catch { continue; } // 인터프리터가 없거나 스텁이면 다음 후보
+    if (p.status !== 1 || !out || out.ok !== false) return null;
+    const lines = (out.findings || []).slice(0, 5)
+      .map((f) => `${f.file}:${f.line}${f.rule ? ` [${f.rule}]` : ''} ${f.message || out.howto || ''}`.trim());
+    return `산출물 lint 위반 — 고친 뒤 다시 커밋한다 (open-questions는 고치지 말고 approach Step 5-a로 묻는다):\n${lines.join('\n')}`;
+  }
+  return null; // python이 없으면 막지 않는다
+}
+
 function main() {
   let input;
   try {
@@ -104,8 +144,9 @@ function main() {
   const taskId = activeTask(input.cwd || process.cwd());
   if (!taskId) return;
 
-  for (const tokens of segments(command)) {
-    const reason = judge(tokens);
+  const segs = segments(command);
+  const lintReason = segs.some(isCommit) ? artifactLint(command, input.cwd || process.cwd(), taskId) : null;
+  for (const reason of [...segs.map(judge), lintReason]) {
     if (!reason) continue;
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: {

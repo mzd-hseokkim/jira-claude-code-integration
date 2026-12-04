@@ -71,7 +71,7 @@
           {
             "type": "command",
             "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-task-commands.js",
-            "timeout": 5
+            "timeout": 15
           }
         ]
       },

@@ -214,6 +214,13 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertTrue(out["warnings"])
 
+    def test_merged_pr_approval_not_used(self):
+        # supersededPrs 없이(start 재오픈 모드를 거치지 않고) 머지된 옛 PR만 있는 경우
+        merged = pr([("dev-choi", f"APPROVE plan {self.sha}")], state="MERGED")
+        with mock.patch.object(m, "fetch_pr", return_value=merged):
+            with self.assertRaises(m.GateError):
+                m.check("K-1", "plan", None, None)
+
     def test_pr_state(self):
         conflicting = pr([], draft=False)
         conflicting["mergeable"] = "CONFLICTING"
@@ -315,8 +322,43 @@ class LintSpecTest(unittest.TestCase):
                 with mock.patch("builtins.print"):
                     self.assertEqual(m.main(["lint", "--key", "K-1", "work/K-1/spec.md"]), 1)
                     self.assertEqual(m.main(["lint", "work/K-1/spec.md"]), 0)  # --key 없으면 코드 블록만
+                # cachedIssue가 없으면 건너뛰지 않고 막는다
+                Path(d, ".jira-context.json").write_text("{}", encoding="utf-8")
+                code, out = m.lint(["work/K-1/spec.md"], "K-1")
+                self.assertEqual(code, 1)
+                self.assertIn("no-issue-cache", [f.get("rule") for f in out["findings"]])
             finally:
                 os.chdir(cwd)
+
+    def test_none_with_explanation_is_not_a_question(self):
+        for line in ("- 없음. 이슈에 PM 결정 절이 없다", "- 없음 (spec에서 다룰 것 없음)", "- 해당 없음: 단순 버그", "- 없음"):
+            intent = "## 미결 질문\n\n" + line + "\n"
+            self.assertEqual(m.lint_spec("spec.md", SPEC_BAD, "작업", intent), [], line)
+        intent = "## 미결 질문\n\n- 없음으로 표시된 행을 숨길지\n"
+        self.assertEqual([f["rule"] for f in m.lint_spec("spec.md", SPEC_BAD, "작업", intent)], ["open-questions"])
+
+
+class DecisionAuthenticityTest(unittest.TestCase):
+    PR = {"number": 1, "comments": [
+        {"author": {"login": "po-kim"}, "body": "1번은 입력값으로", "url": "https://github.com/o/r/pull/1#issuecomment-1"},
+        {"author": {"login": "dev-choi"}, "body": "2번은 막자", "url": "https://github.com/o/r/pull/1#issuecomment-2"},
+    ], "reviews": []}
+
+    def test_matching_comment_passes(self):
+        spec = SPEC_GOOD.replace("issuecomment-2, ", "issuecomment-1, ")
+        self.assertEqual(m.decision_errors(spec, self.PR), ([], []))
+
+    def test_wrong_author_and_missing_comment(self):
+        errs, _ = m.decision_errors(SPEC_GOOD, self.PR)  # 2번 코멘트 작성자는 dev-choi
+        self.assertEqual(len(errs), 1)
+        self.assertIn("@dev-choi", errs[0])
+        spec = SPEC_GOOD.replace("issuecomment-2, ", "issuecomment-9, ")
+        self.assertIn("없다", m.decision_errors(spec, self.PR)[0][0])
+
+    def test_other_pr_url_is_warning(self):
+        spec = SPEC_GOOD.replace("pull/1#issuecomment-2", "pull/2#issuecomment-2")
+        errs, warns = m.decision_errors(spec, self.PR)
+        self.assertEqual((errs, len(warns)), ([], 1))
 
 
 if __name__ == "__main__":
