@@ -8,7 +8,10 @@ Usage (작업 worktree에서 실행):
     python3 sdlc-gate.py pr-state <KEY>         {state, number, url, base, head, mergeable, mergeCommit}
     python3 sdlc-gate.py prior-prs <KEY>        {reopened, prs:[{number, state, url, at}]} (재오픈 감지)
     python3 sdlc-gate.py scan-token < text      승인 토큰이 있으면 exit 1 (코멘트 작성 경로 차단용)
-    python3 sdlc-gate.py lint <파일>...          산출물에 코드 블록이 있으면 exit 1 (커밋 전 확인용)
+    python3 sdlc-gate.py lint [--key <KEY>] <파일>...
+                                                산출물 커밋 전 확인. 코드 블록이 있으면 exit 1.
+                                                --key: spec.md가 대상이면 버그 이슈의 "버그" 절·AC-01 [재현],
+                                                intent 미결 질문마다 spec "결정 사항"의 결정 기록도 본다
 
 승인 코멘트 형식 (PR 코멘트나 리뷰 본문의 한 줄):
     APPROVE <intent|spec|plan> <커밋 SHA 7자 이상>
@@ -35,7 +38,7 @@ Output: JSON 한 줄.
 Exit:   check — 0 통과 / 1 미통과 / 2 오류(gh·git 실패, 인자, PR 없음)
         pr-state·prior-prs — 0 / 2
         scan-token — 0 토큰 없음 / 1 토큰 있음
-        lint — 0 통과 / 1 코드 블록 있음 / 2 오류(파일 없음)
+        lint — 0 통과 / 1 규칙 위반(findings) / 2 오류(파일 없음)
 """
 
 from __future__ import annotations
@@ -289,23 +292,115 @@ def prior_prs(key: str) -> dict:
 _FENCE = re.compile(r"^\s*(?:(?:[-*+]|\d+\.|>)\s+)*(`{3,}|~{3,})")
 
 
-def lint(paths: list[str]) -> tuple[int, dict]:
-    """산출물(intent·spec·plan)에 코드 블록이 있는지 본다 — 코드는 산출물이 아니라 저장소에 둔다."""
+BUG_TYPES = {"bug", "버그"}
+_BULLET = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+(.*\S)?\s*$")
+_AC_LINE = re.compile(r"^\s*(?:[-*+]\s+|\|\s*)?\**(AC-\d+)")
+DECISION_RE = re.compile(r"결정:\s*@[A-Za-z0-9-]+\s*\(\s*https?://[^\s,()]+\s*,\s*\d{4}-\d{2}-\d{2}\s*\)")
+_NONE = {"", "없음", "없음.", "해당 없음", "-"}
+
+
+def _section(text: str, title: str) -> list[tuple[int, str]] | None:
+    """`## <title>` 절의 (줄 번호, 줄) 목록. 절이 없으면 None. HTML 주석 줄은 뺀다."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if re.match(rf"^##[ \t]+{re.escape(title)}[ \t]*$", line):
+            out = []
+            for j in range(i + 1, len(lines)):
+                if re.match(r"^#{1,2}[ \t]", lines[j]):
+                    break
+                if not lines[j].strip().startswith("<!--"):
+                    out.append((j + 1, lines[j]))
+            return out
+    return None
+
+
+def _items(section: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    out = []
+    for n, line in section:
+        mm = _BULLET.match(line)
+        if mm and (mm.group(1) or "").strip() not in _NONE:
+            out.append((n, mm.group(1).strip()))
+    return out
+
+
+def _heading_line(text: str, title: str) -> int:
+    for n, line in enumerate(text.splitlines(), 1):
+        if re.match(rf"^##[ \t]+{re.escape(title)}[ \t]*$", line):
+            return n
+    return 1
+
+
+def lint_spec(spec_path: str, text: str, issuetype: str | None, intent_text: str | None) -> list[dict]:
+    """버그 이슈의 재현 수용 조건, intent 미결 질문의 결정 기록을 본다."""
     findings = []
+    if (issuetype or "").strip().lower() in BUG_TYPES:
+        bug = _section(text, "버그")
+        filled = [x for x in _items(bug or [])
+                  if x[1].startswith("현재 동작") and not re.search(r":\s*(재현 방법과 실제 결과)?$", x[1])]
+        if not filled:
+            findings.append({"file": spec_path, "line": _heading_line(text, "버그") if bug is not None else 1,
+                             "rule": "bug-section",
+                             "message": "버그 이슈다. \"## 버그\" 절의 \"현재 동작:\"에 이슈의 재현 절차와 실제 결과를 옮긴다"})
+        ac = _section(text, "수용 조건") or []
+        first = next(((n, line) for n, line in ac if _AC_LINE.match(line)), None)
+        if first is None or "[재현]" not in first[1]:
+            findings.append({"file": spec_path, "line": first[0] if first else _heading_line(text, "수용 조건"),
+                             "rule": "repro-ac",
+                             "message": "버그 이슈의 첫 수용 조건은 \"AC-01 [재현]: 이슈 재현 절차를 기본 설정 그대로 밟으면 <기대 동작>\"이다. 재현 절차에 없는 설정·사전 조건을 붙이지 않는다"})
+    if intent_text is not None:
+        questions = _items(_section(intent_text, "미결 질문") or [])
+        if questions:
+            decisions = _items(_section(text, "결정 사항") or [])
+            bad = [(n, x) for n, x in decisions if not DECISION_RE.search(x)]
+            for n, _ in bad:
+                findings.append({"file": spec_path, "line": n, "rule": "decision-format",
+                                 "message": "결정 사항 형식: \"- <내용>. 결정: @<login>(<코멘트 URL>, YYYY-MM-DD)\" — 승인자가 답한 코멘트를 링크한다"})
+            if len(decisions) - len(bad) < len(questions):
+                findings.append({"file": spec_path, "line": _heading_line(text, "결정 사항"), "rule": "open-questions",
+                                 "message": f"intent 미결 질문 {len(questions)}건 중 결정 기록이 {len(decisions) - len(bad)}건이다. "
+                                            "에이전트가 정하지 않는다 — 승인 요청 대신 질문(approach Step 5-a)으로 묻고 답을 기록한다"})
+    return findings
+
+
+def lint(paths: list[str], key: str | None = None) -> tuple[int, dict]:
+    """산출물(intent·spec·plan)을 커밋 전에 본다.
+
+    - 코드 블록 — 코드는 산출물이 아니라 저장소에 둔다.
+    - key를 주고 spec.md가 대상이면: 버그 이슈(cachedIssue.issuetype)의 "버그" 절과 [재현] 수용 조건,
+      intent 미결 질문마다 spec "결정 사항"의 결정 기록.
+    """
+    findings = []
+    texts = {}
     for path in paths:
         f = Path(path)
         if not f.is_file():
             raise GateError(f"파일이 없다: {path}")
+        texts[path] = f.read_text(encoding="utf-8")
         opened = False
-        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        for n, line in enumerate(texts[path].splitlines(), 1):
             if _FENCE.match(line):
                 if not opened:
                     findings.append({"file": path, "line": n})
                 opened = not opened
+    code_blocks = bool(findings)
+    warnings = []
+    if key:
+        root = _repo_root()
+        issuetype = ((load_context(root).get("cachedIssue") or {}).get("issuetype"))
+        if issuetype is None:
+            warnings.append("context에 cachedIssue.issuetype이 없어 버그 규칙을 건너뛰었다")
+        for path, text in texts.items():
+            if Path(path).name == "spec.md":
+                intent = Path(path).with_name("intent.md")
+                findings += lint_spec(path, text, issuetype, intent.read_text(encoding="utf-8") if intent.is_file() else None)
     if not findings:
-        return 0, {"ok": True}
-    return 1, {"ok": False, "findings": findings,
-               "howto": "코드 블록을 지우고 파일·함수 이름과 결론만 문장으로 적는다 (인라인 `백틱`은 된다)"}
+        return 0, ({"ok": True, "warnings": warnings} if warnings else {"ok": True})
+    out = {"ok": False, "findings": findings}
+    if code_blocks:
+        out["howto"] = "코드 블록을 지우고 파일·함수 이름과 결론만 문장으로 적는다 (인라인 `백틱`은 된다)"
+    if warnings:
+        out["warnings"] = warnings
+    return 1, out
 
 
 # ---------------------------------------------------------------- main
@@ -325,7 +420,9 @@ def main(argv: list[str]) -> int:
             print(json.dumps(prior_prs(rest[0]), ensure_ascii=False))
             return 0
         if cmd == "lint" and rest:
-            code, out = lint(rest)
+            key = rest[rest.index("--key") + 1] if "--key" in rest and rest.index("--key") + 1 < len(rest) else None
+            files = [x for i, x in enumerate(rest) if x != "--key" and not (i and rest[i - 1] == "--key")]
+            code, out = lint(files, key)
             print(json.dumps(out, ensure_ascii=False))
             return code
         if cmd == "check" and len(rest) >= 2:

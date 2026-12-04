@@ -267,5 +267,57 @@ class SelectPrTest(unittest.TestCase):
                 os.chdir(cwd)
 
 
+INTENT_OPEN = "# K 의도\n\n## 문제\n\nx\n\n## 미결 질문\n\n- Q1 계정 ID를 어디서 읽나\n- Q2 다르면 저장을 막나\n"
+SPEC_BAD = ("# K 명세\n\n## 요구사항\n\n- 선택자를 넣으면 비교한다\n\n## 수용 조건\n\n"
+            "- AC-01: 로그인 아이디 위치가 있는 환경에서 다르면 MISMATCHED\n\n## 범위 밖\n\n- 저장 막기\n\n"
+            "## 결정 사항\n\n- 없음\n")
+SPEC_GOOD = ("# K 명세\n\n## 버그\n\n- 현재 동작: megaone 행에 megazone으로 로그인해도 「사용 가능」\n"
+             "- 기대 동작: AC-01\n\n## 수용 조건\n\n"
+             "- AC-01 [재현]: 이슈 재현 절차를 기본 설정 그대로 밟으면 계정이 다르다고 보인다\n- AC-02: 같으면 그대로\n\n"
+             "## 결정 사항\n\n"
+             "- 로그인 창 입력값으로 비교. 결정: @po-kim(https://github.com/o/r/pull/1#issuecomment-1, 2026-12-04)\n"
+             "- 다르면 저장을 막는다. 결정: @po-kim(https://github.com/o/r/pull/1#issuecomment-2, 2026-12-04)\n")
+
+
+class LintSpecTest(unittest.TestCase):
+    def test_clar_706_first_spec_fails(self):
+        rules = {f["rule"] for f in m.lint_spec("spec.md", SPEC_BAD, "버그", INTENT_OPEN)}
+        self.assertEqual(rules, {"bug-section", "repro-ac", "open-questions"})
+
+    def test_fixed_spec_passes(self):
+        self.assertEqual(m.lint_spec("spec.md", SPEC_GOOD, "Bug", INTENT_OPEN), [])
+
+    def test_template_placeholder_bug_section_fails(self):
+        spec = SPEC_GOOD.replace("megaone 행에 megazone으로 로그인해도 「사용 가능」", "재현 방법과 실제 결과")
+        self.assertEqual([f["rule"] for f in m.lint_spec("spec.md", spec, "버그", None)], ["bug-section"])
+
+    def test_non_bug_skips_bug_rules_and_no_questions_skip_decisions(self):
+        self.assertEqual(m.lint_spec("spec.md", SPEC_BAD, "작업", None), [])
+        intent = INTENT_OPEN.split("## 미결 질문")[0] + "## 미결 질문\n\n- 없음\n"
+        self.assertEqual(m.lint_spec("spec.md", SPEC_BAD, "작업", intent), [])
+
+    def test_decision_without_comment_url_flagged(self):
+        spec = SPEC_GOOD.replace("@po-kim(https://github.com/o/r/pull/1#issuecomment-2, 2026-12-04)", "에이전트 제안")
+        rules = [f["rule"] for f in m.lint_spec("spec.md", spec, "버그", INTENT_OPEN)]
+        self.assertEqual(rules, ["decision-format", "open-questions"])
+
+    def test_cli_key_reads_issuetype_and_intent(self):
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "init", "-q", "-b", "main")
+            Path(d, ".jira-context.json").write_text(json.dumps({"cachedIssue": {"issuetype": "버그"}}), encoding="utf-8")
+            w = Path(d, "work", "K-1")
+            w.mkdir(parents=True)
+            (w / "intent.md").write_text(INTENT_OPEN, encoding="utf-8")
+            (w / "spec.md").write_text(SPEC_BAD, encoding="utf-8")
+            cwd = os.getcwd()
+            os.chdir(d)
+            try:
+                with mock.patch("builtins.print"):
+                    self.assertEqual(m.main(["lint", "--key", "K-1", "work/K-1/spec.md"]), 1)
+                    self.assertEqual(m.main(["lint", "work/K-1/spec.md"]), 0)  # --key 없으면 코드 블록만
+            finally:
+                os.chdir(cwd)
+
+
 if __name__ == "__main__":
     unittest.main()

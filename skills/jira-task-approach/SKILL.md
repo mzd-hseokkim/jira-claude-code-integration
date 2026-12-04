@@ -69,14 +69,14 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ca
 
 1. 요구사항 문서를 `Read skills/_shared/requirements-link.md`의 순서(사용자 지정 → 출처 줄 → 키 역참조 → Glob, 모호하면 채택 안 함)로 확정한다. 노드를 알면 그 노드와 상위 Story 범위만 쓴다. 문서 내용은 복사하지 않고 링크한다(SD-COM-ART-004) — intent의 배경, spec의 참조 절.
 2. 프로젝트 공통 문서를 읽는다. 프로젝트 `AGENTS.md`가 문서 위치·권위 순서를 정했으면 그것을 따른다(`skills/_shared/conventions.md` "프로젝트 표준"). 정하지 않았으면 spec 전에는 `docs/policies/`·`docs/glossary.md`, plan 전에는 `docs/domain/`·`docs/architecture/`·`docs/decisions/`를 읽고 없는 폴더는 건너뛴다. plan은 바꿀 파일이 있는 폴더의 `AGENTS.md`가 정한 설계·코딩 표준에 맞게 쓰고, 표준과 다르게 해야 하면 승인 요청의 "결정할 것"에 적는다.
-3. 남은 Open Questions(P1/P2/[CONFLICT])는 미결 질문으로 옮긴다(Step 3).
+3. 남은 Open Questions(P1/P2/[CONFLICT])와 이슈 본문의 결정 요청 절("결정이 필요한 것", "PM 결정", "Open Questions" 등)은 미결 질문으로 옮긴다(Step 3). 에이전트가 답을 정해 spec에 쓰지 않는다 — 제안은 5-a 질문의 "제안:"에만 둔다.
 
 ### Step 3: 산출물 쓰기
 
 양식은 플러그인 `templates/sdlc/<intent|spec|plan>.md`를 Read해 쓴다. 맨 위 표준 사본 표시 주석과 안내 HTML 주석은 지우고, 절 제목과 순서는 유지한다. 산출물에 코드 블록을 넣지 않는다(Step 4에서 스크립트가 확인한다).
 
 - **intent.md**: 문제·기대 결과·영향 범위·제약·미결 질문. 해결 방법은 쓰지 않는다.
-- **spec.md**: 등급, 이슈 링크, 참조(정책·도메인·용어 링크), 요구사항(버그면 "버그" 절), 수용 조건 `AC-01`…(이슈의 AC를 검증 가능한 문장으로; 고객 요구사항 ID가 있으면 괄호로), 범위 밖. "결정 사항"에는 기록이 있는 결정만 적는다(SD-COM-ART-010) — 형식 `- <내용>. 결정: @<login>(<코멘트 URL>, YYYY-MM-DD)`. AC가 15개를 넘으면 승인 요청의 "결정할 것"에 작업을 나눌지 적는다.
+- **spec.md**: 등급, 이슈 링크, 참조(정책·도메인·용어 링크), 요구사항(버그면 "버그" 절 — "현재 동작"에 이슈의 재현 절차와 실제 결과를 그대로), 수용 조건 `AC-01`…(이슈의 AC를 검증 가능한 문장으로; 고객 요구사항 ID가 있으면 괄호로. 버그면 첫 조건은 `AC-01 [재현]: 이슈 재현 절차를 기본 설정 그대로 밟으면 <이슈의 기대 동작>` — 재현 절차에 없는 설정·사전 조건을 붙이지 않는다. 붙여야만 성립하면 그 사실을 승인 요청 "결정할 것" 맨 앞에 적는다), 범위 밖. "결정 사항"에는 기록이 있는 결정만 적는다(SD-COM-ART-010) — 형식 `- <내용>. 결정: @<login>(<코멘트 URL>, YYYY-MM-DD)`. AC가 15개를 넘으면 승인 요청의 "결정할 것"에 작업을 나눌지 적는다.
 - **plan.md**: 위험 신호(context `riskSignals`), 바뀌는 파일, 작업 순서(마지막은 지속 지식 옮기기 — 옮길 문서가 없으면 "없음"), 위험과 되돌리는 방법, 검증 방법(AC마다 테스트 이름이나 확인 방법 — test-write가 이 표로 테스트를 쓴다), 결정 기록(비워 둠). 양식에 없는 설계 절을 만들지 않는다. 구현에 필요한 설계는 작업 순서 항목에 결론만 적고, 오래 남을 결정은 ADR로 옮긴다.
 
 산출물에 "승인됨" 같은 상태 문구를 쓰지 않는다. 승인은 PR 코멘트로만 기록된다.
@@ -88,7 +88,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ca
 이번에 만든 파일만 add한다.
 
 ```bash
-python3 "<scripts>/sdlc-gate.py" lint work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md   # exit 1이면 출력의 findings(파일·줄)를 고치고 다시 실행
+python3 "<scripts>/sdlc-gate.py" lint --key <TASK-ID> work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md   # exit 1이면 findings의 message대로 고치고 다시 실행. rule open-questions는 고치지 말고 Step 5-a로 묻는다
 git add work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md        # L3는 그 단계 파일 하나
 git commit -m "docs(<TASK-ID>): spec·plan"                      # L3: "docs(<TASK-ID>): intent" 등
 SHA=$(git rev-parse --short HEAD)
