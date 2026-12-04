@@ -1,5 +1,5 @@
 // auto-codex.js 테스트용 가짜 codex. `codex exec ... -o <file> -` 호출을 받아 단계별 결과 JSON을 쓴다.
-// FAKE_CODEX_LOG: 호출 기록(JSONL), FAKE_CODEX_SCENARIO: pass | fix (첫 verify 미통과 → fix → 통과)
+// FAKE_CODEX_LOG: 호출 기록(JSONL), FAKE_CODEX_SCENARIO: pass | fix (첫 verify 미통과 → fix → 통과) | self (approach가 본인 승인)
 const fs = require('fs')
 
 const argv = process.argv.slice(2)
@@ -28,6 +28,6 @@ if (step === 'verify') {
 } else if (step === 'verify-fix') {
   out = { ...base, completedStepsAfter: steps, filesEdited: ['src/order/cancel.ts'], converged: true, innerLoopIterations: 2, sensorSummary: null, testDispute: null }
 } else {
-  out = { ...base, completedStepsAfter: [...steps, step], gateStatus: 'not_required', gateDetail: null, awaitingArtifact: 'spec·plan', awaitingKind: 'approval' }
+  out = { ...base, completedStepsAfter: [...steps, step], gateStatus: 'not_required', gateDetail: null, awaitingArtifact: 'spec·plan', awaitingKind: process.env.FAKE_CODEX_SCENARIO === 'self' ? 'none' : 'approval' }
 }
 fs.writeFileSync(val('-o'), JSON.stringify(out))

@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("sdlc_gate", REPO_ROOT / "scripts" / "sdlc-gate.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)  # type: ignore[union-attr]
+m.current_login = lambda: ""  # 테스트는 실제 gh 계정을 읽지 않는다 (본인 승인 케이스만 mock으로 지정)
 
 AGENTS = """# AGENTS
 
@@ -134,9 +135,50 @@ class CheckTest(unittest.TestCase):
         os.chdir(self.cwd)
         self.tmp.cleanup()
 
-    def run_check(self, comments, artifact="plan", level=None, risk=None, author="dev-choi"):
-        with mock.patch.object(m, "fetch_pr", return_value=pr(comments, author=author)):
+    def run_check(self, comments, artifact="plan", level=None, risk=None, author="dev-choi", me=""):
+        with mock.patch.object(m, "fetch_pr", return_value=pr(comments, author=author)), \
+                mock.patch.object(m, "current_login", return_value=me):
             return m.check("K-1", artifact, level, risk)
+
+    def set_questions(self, questions):
+        Path(self.d, ".jira-context.json").write_text(
+            json.dumps({"branch": "feature/K-1", "level": "L2", "questions": questions}), encoding="utf-8")
+
+    def test_self_approver_passes_without_comment(self):
+        code, out = self.run_check([], me="dev-choi")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((out["mode"], out["approver"], out["sha"]), ("self", "dev-choi", self.sha))
+
+    def test_self_approver_blocked_by_unanswered_question(self):
+        self.set_questions([{"id": "Q-01", "text": "?", "answer": {"choice": "A"}}, {"id": "Q-02", "text": "?"}])
+        code, out = self.run_check([], me="dev-choi")
+        self.assertEqual(code, 1)
+        self.assertEqual(out["openQuestions"], ["Q-02"])
+        self.set_questions([{"id": "Q-01", "text": "?", "answer": {"choice": "A"}}])
+        code, out = self.run_check([], me="dev-choi")
+        self.assertEqual(code, 0, out)
+
+    def test_self_mode_only_when_current_account_is_an_approver(self):
+        # 위험 신호가 있으면 기술 책임자만 승인자다 — 작업 담당자 본인은 통과하지 못한다
+        code, _ = self.run_check([], risk=True, me="dev-choi")
+        self.assertEqual(code, 1)
+        code, out = self.run_check([], risk=True, me="tech-lee")
+        self.assertEqual((code, out.get("mode")), (0, "self"))
+        # 다른 사람의 PR을 보는 계정, 로그인 계정을 모르는 경우
+        self.assertEqual(self.run_check([], me="someone-else")[0], 1)
+        self.assertEqual(self.run_check([], me="")[0], 1)
+
+    def test_self_mode_needs_committed_artifacts(self):
+        git(self.d, "rm", "-q", "--cached", "work/K-1/plan.md")
+        git(self.d, "commit", "-qm", "plan 빠짐")
+        code, out = self.run_check([], me="dev-choi")
+        self.assertEqual(code, 1)
+        self.assertEqual(out["uncommitted"], ["work/K-1/plan.md"])
+
+    def test_explicit_approval_still_reported_as_such(self):
+        code, out = self.run_check([("dev-choi", f"APPROVE plan {self.sha}")], me="dev-choi")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("mode", out)
 
     def test_l2_plan_by_pr_author(self):
         code, out = self.run_check([("dev-choi", f"APPROVE plan {self.sha}")])

@@ -31,14 +31,14 @@ allowed-tools:
    ```bash
    python3 "<scripts>/sdlc-gate.py" check <TASK-ID> plan
    ```
-   - exit 1: 멈춘다. 출력의 `rejected`(사유)·`allowed`(승인자)·`howto`를 그대로 보여 준다. 운영 코드도 테스트도 쓰지 않는다(SD-COM-GAT-004).
+   - exit 1: 멈춘다. 출력의 `rejected`(사유)·`allowed`(승인자)·`openQuestions`(답 없는 질문)·`howto`를 그대로 보여 준다. 운영 코드도 테스트도 쓰지 않는다(SD-COM-GAT-004).
    - exit 2: 오류 메시지를 보여 주고 멈춘다. 통과로 처리하지 않는다.
    - exit 0: 출력의 `approver`·`sha`·`url`을 context `planApproval`로 기록하고(Step 5 patch), Jira에 1회 남긴다:
      ```markdown
      ## Plan Approved
      - 승인자: @<approver> / 대상 커밋: <sha> / 기록: <url>
      ```
-     `warnings`가 있으면 코멘트에 함께 적는다. PR 본문의 "산출물 승인 기록"도 갱신한다(`skills/_shared/pr-body.md`).
+     출력 `mode`가 `self`(승인자가 작업을 실행하는 본인)면 승인자 줄을 `- 승인: 본인 @<approver> / 대상 커밋: <sha>`로 쓴다. `warnings`가 있으면 코멘트에 함께 적는다. PR 본문의 "산출물 승인 기록"도 갱신한다(`skills/_shared/pr-body.md`).
    - context에 `planApproval`이 이미 있으면 재실행이므로 다시 확인하지 않는다.
 3. 역할 표시 (`JIRA_CTX_UPDATE_PY`는 prompt에 경로가 없을 때만 `skills/_shared/script-lookup.md`로 찾는다):
    ```bash

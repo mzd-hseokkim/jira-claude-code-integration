@@ -1,6 +1,6 @@
 ---
 name: jira-task-approach
-description: "Write the standard L2/L3 artifacts (intent·spec·plan in work/<KEY>/), open a draft PR and stop for human approval. Triggers: jira-task approach, approach task; 명세, 계획, 승인 요청."
+description: "Write the standard L2/L3 artifacts (intent·spec·plan in work/<KEY>/), open a draft PR, ask the questions only a human can answer, and request approval when the approver is someone else. Triggers: jira-task approach, approach task; 명세, 계획, 승인 요청."
 user-invocable: false
 argument-hint: "<TASK-ID> [requirements 문서 경로]"
 allowed-tools:
@@ -19,7 +19,7 @@ allowed-tools:
 
 ## Overview
 
-L2·L3 작업의 산출물을 `work/<TASK-ID>/`에 쓰고 커밋한 뒤 draft PR에서 승인을 요청하고 **멈춘다**. 승인 전에는 운영 코드를 고치지 않는다(SD-COM-GAT-004).
+L2·L3 작업의 산출물을 `work/<TASK-ID>/`에 쓰고 커밋한 뒤 draft PR을 연다. 승인자가 다른 사람이면 승인을 요청하고 **멈춘다**. 승인자가 이 작업을 실행하는 본인이면 승인 코멘트 없이 계획을 확정한다 — 사람의 판단은 Step 2.5 질문의 답으로 받는다. 승인 전에는 운영 코드를 고치지 않는다(SD-COM-GAT-004).
 
 | 등급 | 이번 실행이 만드는 것 | 승인자 |
 |---|---|---|
@@ -130,6 +130,7 @@ SHA=$(git rev-parse --short HEAD)
 
 **5-a. `via`가 `pr`인 질문에 답이 없으면 승인 요청 대신 질문만 하고 멈춘다**(Step 2.5-3).
 2. 승인자 계정: 프로젝트 `AGENTS.md` "## 승인자" 표의 `@계정`. intent·spec(L3)은 제품 책임자, plan은 작업 담당자(PR 작성자) — 위험 신호가 있으면 기술 책임자. 표가 없으면 PR 작성자·CODEOWNERS로 보고 경고를 코멘트에 넣는다. 승인자가 PR 작성자가 아니면 `gh pr edit feature/<TASK-ID> --add-reviewer <login>`.
+2-1. **본인 승인 확인**: `python3 "<scripts>/sdlc-gate.py" check <TASK-ID> <plan|intent|spec>`. exit 0이고 출력 `mode`가 `self`면 승인을 요청하지 않는다. 3번 코멘트를 제목 `## 계획 요약`으로 바꾸고 "검토 후 승인하시면" 이하를 빼고 남긴다. 그 밖(exit 1)이면 3번대로 승인을 요청한다.
 3. PR 코멘트(`gh pr comment feature/<TASK-ID> --body-file <파일>`):
    ```markdown
    ## 승인 요청: <spec·plan | intent | spec | plan>
@@ -166,11 +167,11 @@ python3 "<scripts>/jira-cli.py" comment <TASK-ID> @<scratchpad md>
 - 승인자: <역할> @<login>
 - 원본은 저장소 `work/<TASK-ID>/`, 첨부는 사본입니다.
 ```
-첨부 실패는 경고 1줄 후 계속한다.
+본인 승인이면 제목을 `## Plan Ready`로, 승인자 줄을 `- 승인: 본인 @<login> (질문 <n>건 답변 | 질문 없음)`으로 쓴다. 첨부 실패는 경고 1줄 후 계속한다.
 
 ### Step 7: context와 완료 요약
 
-plan의 승인을 요청했을 때만(L2, L3 plan) `approach`를 기록한다. L3 intent·spec 단계와 "답변 대기"로 끝낸 경우에는 기록하지 않는다 — 다음 실행이 approach로 돌아와 답을 반영해야 하기 때문이다.
+plan의 승인을 요청했거나 본인 승인으로 확정했을 때만(L2, L3 plan) `approach`를 기록한다. L3 intent·spec 단계와 "답변 대기"로 끝낸 경우에는 기록하지 않는다 — 다음 실행이 approach로 돌아와 답을 반영해야 하기 때문이다.
 
 ```bash
 SCRIPT_NAME="jira-context-update.py" OUT_VAR="JIRA_CTX_UPDATE_PY"
@@ -197,6 +198,22 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> approach "-" \
 ```
 
 승인 줄은 **실제 값으로 채운다** — `<plan|intent|spec>`은 이번에 승인을 요청한 산출물(L2는 `plan`), `<SHA>`는 Step 4의 `SHA`. 플레이스홀더를 남기지 않는다. 사용자가 그대로 복사해 쓴다.
+
+본인 승인으로 확정한 경우(Step 5의 2-1):
+```
+---
+✅ **계획 확정** — <TASK-ID> (<L2|L3>)
+
+- 바뀌는 동작: <1~2줄>
+- 답한 질문: <Q-NN 요지 → 고른 답. 없으면 "없음">
+- 에이전트가 정한 것·위험: <있으면 한 줄씩 3줄까지. 없으면 "없음">
+- 산출물: work/<TASK-ID>/<파일> (커밋 <SHA>) / PR: <URL> (draft)
+
+**Progress**: init → start → **approach(L2·L3) ✓** → test-write → impl → verify → pr → done
+
+**Next**: `/jira-task test-write <TASK-ID>` (L3 intent·spec 단계면 `/jira-task approach <TASK-ID>`로 다음 산출물). 방향을 바꾸려면 지금 알려 주세요.
+---
+```
 
 답을 받지 못하고 멈춘 경우(Step 2.5-3):
 ```

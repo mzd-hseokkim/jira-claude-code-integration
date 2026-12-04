@@ -29,6 +29,11 @@ check 판정 — 아래를 모두 만족하는 코멘트가 하나라도 있으�
        승인은 산출물 내용에 대한 것이라, stacked 재정렬이나 base 충돌 해결 rebase로 SHA가 이력에서 빠져도
        내용이 같으면 승인은 유효하다. 내용이 바뀌었으면 재승인이 필요하다.
 
+본인 승인 (v0.86.0): 유효한 승인 코멘트가 없어도, 승인자 목록에 지금 gh 계정(`gh api user`)이 있고
+    worktree context `questions`에 답 없는 질문이 없고 대상 파일이 HEAD에 커밋돼 있으면 통과한다.
+    출력에 `mode: "self"`가 붙는다. 승인자가 작업을 실행하는 본인이면 승인 코멘트는 형식일 뿐이라,
+    사람의 판단은 질문의 답(approach Step 2.5)으로 받는다. 답 없는 질문이 있으면 exit 1과 `openQuestions`.
+
 --level / --risk를 생략하면 worktree-local .jira-context.json의 level / riskSignals를 쓴다.
 
 PR 선택 (check·pr-state): 브랜치의 PR 중 context `supersededPrs`(재오픈 전 PR 번호)를 빼고
@@ -90,6 +95,15 @@ def _gh_json(args: list[str]) -> dict:
 
 def _git(args: list[str]) -> subprocess.CompletedProcess:
     return _run(["git", *args])
+
+
+def current_login() -> str:
+    """지금 gh에 로그인한 계정. 알 수 없으면 빈 문자열."""
+    try:
+        p = _run(["gh", "api", "user", "-q", ".login"])
+    except FileNotFoundError:
+        return ""
+    return p.stdout.strip().lower() if p.returncode == 0 else ""
 
 
 def _repo_root() -> Path:
@@ -295,6 +309,18 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
             return 0, {"ok": True, "artifact": artifact, "level": level, "approver": e["author"],
                        "sha": sha, "at": e["at"], "url": e["url"] or pr.get("url"),
                        "files": files, "warnings": warnings}
+    me = current_login()
+    if me and me in allowed:
+        open_q = [q.get("id") for q in ctx.get("questions") or [] if not q.get("answer")]
+        uncommitted = [f for f in files if _git(["cat-file", "-e", f"HEAD:{f}"]).returncode != 0]
+        if open_q or uncommitted:
+            return 1, {"ok": False, "artifact": artifact, "level": level, "pr": pr.get("url"),
+                       "allowed": sorted(allowed), "files": files, "rejected": rejected,
+                       "openQuestions": open_q, "uncommitted": uncommitted, "warnings": warnings,
+                       "howto": "답 없는 질문에 답하고 산출물을 커밋한다 (/jira-task approach)"}
+        sha = _git(["log", "-1", "--format=%h", "--", *files]).stdout.strip()
+        return 0, {"ok": True, "mode": "self", "artifact": artifact, "level": level, "approver": me,
+                   "sha": sha, "at": None, "url": pr.get("url"), "files": files, "warnings": warnings}
     return 1, {"ok": False, "artifact": artifact, "level": level, "pr": pr.get("url"),
                "allowed": sorted(allowed), "files": files, "rejected": rejected,
                "warnings": warnings, "howto": f"PR에 'APPROVE {artifact} <커밋 SHA>' 코멘트"}

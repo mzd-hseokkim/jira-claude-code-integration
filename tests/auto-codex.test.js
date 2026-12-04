@@ -71,6 +71,14 @@ test('L2 승인 전: approach 뒤 승인 대기로 멈춤', () => {
   assert.match(r.out, /대기/)
 })
 
+test('L2 본인 승인: approach 뒤 멈추지 않고 verify까지', () => {
+  const d = worktree({ level: 'L2', completedSteps: ['start'] })
+  const r = run(d, 'self')
+  assert.equal(r.code, 0, r.out)
+  assert.deepEqual(r.calls.map((c) => c.step), ['approach', 'test-write', 'impl', 'verify'])
+  assert.match(r.out, /리뷰 요청 준비됨/)
+})
+
 test('등급 미확정이면 codex를 부르지 않는다', () => {
   const d = worktree({})
   const r = run(d)

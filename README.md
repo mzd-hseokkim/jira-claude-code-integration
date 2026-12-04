@@ -1,13 +1,13 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.85.1-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.86.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
 
 Jira 이슈 하나를 **등급 판정 → 명세·계획 → 승인 → 테스트 먼저 → 구현 → 검증 → PR**까지 Claude Code가 처리하고, 그 과정을 전부 Jira에 기록하는 플러그인입니다. Codex CLI에도 같은 플러그인을 설치해 단계별로 쓸 수 있습니다(v0.71.0). 흐름은 전사 표준 [AI-native SDLC 프로세스](https://github.com/mzd-hseokkim/mzd-software-development-standard/tree/main/00-ai-native-sdlc-process)(v0.9.0b)를 따릅니다. 에이전트는 사람이 승인해야 하는 지점에서 멈추고, 이슈 여러 건을 돌리면 사람은 마지막에 **할 일 리포트**만 보고 결정합니다.
 
-> **English TL;DR** — A Claude Code plugin that drives a Jira issue through the company AI-native SDLC: level (L1/L2/L3) → spec/plan in `work/<KEY>/` → human approval on the PR (`APPROVE plan <sha>`, checked by script) → failing tests first → implementation in a separate session that cannot edit tests → per-acceptance-criterion verification in a fresh session → draft PR ready for the owner to request review. No local merges; merging is the code owner's. Queue issues with `/jira-task init`, run `/jira-task loop` in passes around human gates. The same plugin also installs into Codex CLI (step commands, plus auto via `scripts/auto-codex.js`; loop and the dashboard are Claude Code only). The rest of this document is in Korean.
+> **English TL;DR** — A Claude Code plugin that drives a Jira issue through the company AI-native SDLC: level (L1/L2/L3) → spec/plan in `work/<KEY>/` → human approval on the PR (`APPROVE plan <sha>`, checked by script; when the approver is the person running the task, answering the agent's questions replaces it) → failing tests first → implementation in a separate session that cannot edit tests → per-acceptance-criterion verification in a fresh session → draft PR ready for the owner to request review. No local merges; merging is the code owner's. Queue issues with `/jira-task init`, run `/jira-task loop` in passes around human gates. The same plugin also installs into Codex CLI (step commands, plus auto via `scripts/auto-codex.js`; loop and the dashboard are Claude Code only). The rest of this document is in Korean.
 
 > **기존 사용자(v0.69 이하)**: 단계 이름과 흐름이 바뀌었습니다. [v0.69 이하에서 올라올 때](#v069-이하에서-올라올-때)를 먼저 보세요.
 
@@ -94,7 +94,7 @@ Codex에서 쓰려면 [Codex에서 쓰기](#codex에서-쓰기)를 보세요.
 
 ```
 L1: start(등급 확정) → test-write* → impl → verify → [사람] draft 해제 → [코드 오너] 머지 → done
-L2: start → approach(spec+plan) → [사람] plan 승인 → test-write → impl → verify → [사람] draft 해제 → [코드 오너] 머지 → done
+L2: start → approach(spec+plan) → [사람] 질문에 답하기(승인자가 다른 사람이면 plan 승인) → test-write → impl → verify → [사람] draft 해제 → [코드 오너] 머지 → done
 L3: start → approach(intent) → [제품 책임자] → approach(spec) → [제품 책임자] → approach(plan) → [작업 담당자] → L2와 같음
 * 동작이 바뀌지 않는 L1(오타·로그 한 줄)은 사유를 남기고 test-write 생략
 ```
@@ -111,7 +111,7 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 
 ### 단계 루프 (`auto`)
 
-한 태스크를 **다음 사람 게이트까지** 진행합니다. L2·L3는 승인 전이면 approach 뒤에서, 승인 뒤면 verify 통과("리뷰 요청 준비됨")에서 멈춥니다. 각 단계는 **새 sub-agent**로 실행되어 test-write·impl·verify가 서로 다른 컨텍스트에서 돕니다 (start: haiku / approach: opus / test-write·impl: sonnet / verify: opus, L1은 sonnet).
+한 태스크를 **다음 사람 게이트까지** 진행합니다. L2·L3는 승인자가 다른 사람이고 승인 전이면 approach 뒤에서, 본인이 승인자거나 승인 뒤면 verify 통과("리뷰 요청 준비됨")에서 멈춥니다. 각 단계는 **새 sub-agent**로 실행되어 test-write·impl·verify가 서로 다른 컨텍스트에서 돕니다 (start: haiku / approach: opus / test-write·impl: sonnet / verify: opus, L1은 sonnet).
 
 - **검증 판정**: 검증 세션은 "증거를 열어보기 전엔 전부 미충족"(Default-FAIL)으로 판정합니다. AC별 판정 수와 Critical 건수가 구조화된 값으로 나오고, 게이트는 이 값을 코드로 판정합니다. 통과 = 미충족 0, 검사 통과, Critical 0, 이슈 해결이 "미해결" 아님.
 - **이슈 해결 판정**: 수용 조건을 모두 충족해도 이슈가 고쳐졌다는 뜻은 아닙니다. 검증 세션이 이슈의 재현 절차·기대 동작과 대조해 해결/미해결/미확인/해당 없음을 따로 냅니다. 재현을 실제로 밟은 증거(e2e·실행 로그·캡처)가 있어야 "해결"이고, 외부 성질을 대역으로 꾸민 테스트는 증거가 아닙니다. "미확인"이면 결과가 "검증 통과 — 이슈 해결 미확인"으로 나오고, 완료 요약 첫 줄에 "이슈 재현은 사람이 확인해야 합니다"가 나옵니다.
@@ -141,12 +141,14 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 | 이슈 작성 / 큐 구성 | 사람 | 무엇을 할지는 사람이 정함 |
 | 등급 확정 | 작업 담당자 | SD-COM-GAT-001·002 |
 | intent·spec(L3) 승인 | 제품 책임자 | 3장 승인 지점 |
-| plan 승인 | 작업 담당자 (위험 신호가 있으면 기술 책임자) | GAT-003·005 |
+| plan 승인 | 작업 담당자 (위험 신호가 있으면 기술 책임자). 승인자가 작업을 실행하는 본인이면 질문의 답으로 갈음 | GAT-003·005 |
 | draft 해제(리뷰 요청) | 작업 담당자 | ROL-005 |
 | 머지 | 코드 오너 | ROL-003, AUT-005 |
 | 격리 태스크 처리 | 사람 | 자동으로 못 메우는 종류의 문제 |
 
 **승인은 PR 코멘트 한 줄**로 남깁니다: `APPROVE plan 3f1b7d5` (L3는 `APPROVE intent …`, `APPROVE spec …`). `scripts/sdlc-gate.py`가 작성자 계정이 승인자인지, 그 SHA 시점의 산출물이 지금(HEAD)과 같은지를 확인합니다. rebase로 SHA가 바뀌어도 내용이 같으면 승인은 유지됩니다. 승인 뒤 산출물을 고치면 다시 승인받아야 합니다. 에이전트는 이 형식의 글을 쓸 수 없습니다(jira-cli·hook이 거부).
+
+**본인이 승인자일 때.** 승인자 목록에 지금 `gh` 계정이 있으면 승인 코멘트를 요구하지 않습니다. 자기 계획을 자기가 승인하는 한 줄은 판단을 담지 못하기 때문입니다. 대신 에이전트가 사람만 정할 수 있는 것을 질문으로 묻고, 답 없는 질문이 남아 있으면 구현으로 넘어가지 않습니다. 질문이 없으면 계획 요약만 보여 주고 이어서 진행합니다. 방향을 바꾸려면 그때 말하면 됩니다. 승인자가 다른 사람이면 지금처럼 승인 코멘트를 기다립니다.
 
 **승인 요청에서 볼 것.** 승인 요청 코멘트는 바뀌는 동작, 에이전트가 정한 것, 위험을 담습니다. 버그 이슈면 "재현 결과"(이슈 재현 절차를 그대로 밟으면 화면에 무엇이 보이는지)가 더해집니다. 사람이 정해야 하는 것(실패했을 때의 동작, 범위 밖으로 빼는 기대 결과, 다른 자료로 대신 확인하는 경우)은 승인 요청에 적지 않고 질문으로 옵니다. 설계가 확인하지 않은 외부 가정(외부 사이트 화면, 실제 데이터)에 기대면 "위험"에 `미확인 가정 / 틀리면`으로 적힙니다. 에이전트가 볼 수 없는데 설계가 그 가정에 달렸으면 승인 대신 관찰을 요청하는 질문이 옵니다.
 
@@ -264,7 +266,7 @@ A가 `discover`·`create`로 요구사항과 티켓을 만들고 B가 `start`/`a
 | 게이트 | 기준 |
 |---|---|
 | 산출물 커밋 (L2·L3) | `sdlc-gate.py lint --key <KEY>` 통과 — 산출물을 올리는 `git commit`마다 훅이 실행한다. 코드 블록 없음. 버그 이슈면 spec "버그" 절의 현재 동작(재현 절차와 실제 결과)과 첫 수용 조건 `AC-01 [재현]: 이슈 재현 절차를 기본 설정 그대로 밟으면 <기대 동작>`. intent 미결 질문마다 spec "결정 사항"에 `결정: @<login>(<코멘트 URL>, 날짜)`. 이슈 캐시(`cachedIssue`)가 없으면 판정할 수 없어 막는다 |
-| 구현 시작 (L2·L3) | `sdlc-gate.py check <KEY> plan` 통과 — 열린 PR, 승인자 계정, 승인 SHA 시점과 HEAD의 산출물 동일, spec 결정 기록의 코멘트 URL이 이 PR에서 그 계정이 남긴 코멘트 |
+| 구현 시작 (L2·L3) | `sdlc-gate.py check <KEY> plan` 통과 — 열린 PR, 승인자 계정, 승인 SHA 시점과 HEAD의 산출물 동일(본인이 승인자면 승인 코멘트 대신 답 없는 질문이 없을 것), spec 결정 기록의 코멘트 URL이 이 PR에서 그 계정이 남긴 코멘트 |
 | 리뷰 요청 준비됨 | 미충족 AC 0, 검사 통과(또는 검사 없음), Critical 0, 이슈 "미해결" 아님. 미확인 AC·이슈 해결 미확인은 사유와 함께 허용 |
 | fix 루프 진입 | 미충족 AC가 1건이거나 30% 이하, Critical < 3, 이슈 "미해결" 아님 (아니면 스코프 누락으로 즉시 중단) |
 | fix 루프 상한 | 바깥 2회, 안쪽 센서 루프 5회 |
@@ -306,7 +308,7 @@ v0.70에서 흐름이 전사 표준에 맞게 바뀌었고, v0.71에서 Codex �
 |---|---|
 | 등급을 issuetype으로 추정 | `start`가 L1·L2·L3를 제안하고 사람이 확정, Jira 라벨 `sdlc-L1`~`L3`로 기록 |
 | 산출물 `docs/approach/<KEY>.md` (gitignore) | `work/<KEY>/`(intent·spec·plan·evidence)를 커밋하고 Jira에도 첨부 |
-| `auto`가 계획부터 구현까지 쉬지 않고 진행 | L2·L3는 `approach` 뒤 draft PR을 열고 멈춤. 승인자가 PR에 `APPROVE plan <SHA>`를 남겨야 구현으로 넘어감 |
+| `auto`가 계획부터 구현까지 쉬지 않고 진행 | L2·L3는 `approach` 뒤 draft PR을 엶. 승인자가 다른 사람이면 PR에 `APPROVE plan <SHA>`가 달려야 구현으로 넘어가고, 본인이면 질문에 답한 뒤 이어서 진행 |
 | `impl` → `test` | `test-write`(실패 테스트를 먼저 커밋) → `impl`(테스트 수정 불가, hook이 막음) |
 | `review` | `verify` — 새 세션이 수용 조건마다 충족·미충족을 판정하고 `evidence/verification.md`를 남김 |
 | `merge`(로컬 병합) | 폐지. 에이전트 코드는 PR로만 들어가고, draft 해제와 머지는 사람이 함 |

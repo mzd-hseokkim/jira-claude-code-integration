@@ -68,7 +68,7 @@ atlassian MCP 서버는 **선택**(`/jira setup --mcp`, 대화 중 ad-hoc 질의
   - 등급은 start가 확정해 context `level` + Jira 라벨 `sdlc-L1|L2|L3`에 기록한다(단일 출처 `skills/_shared/sdlc-level.md`). 이후 단계는 issuetype으로 등급을 추정하지 않는다. create/discover의 분해 형태는 `single`/`story`/`tree`로 등급과 이름을 나눈다.
   - 산출물은 사용자 레포 `work/<KEY>/`(intent·spec·plan·evidence)에 커밋하고 Jira에는 사본을 첨부한다. 양식은 `templates/sdlc/`의 표준 사본 — 고치지 말고 표준이 바뀌면 통째로 교체한다.
   - 역할 분리: test-write(`test-writer`) / impl(`implementer`) / verify(`verifier`)는 서로 다른 세션이고, context `activeRole`을 `hooks/scripts/guard-test-files.js`가 읽어 쓰기를 막는다.
-  - 에이전트는 승인하지 않는다: `APPROVE <artifact> <sha>` 줄은 jira-cli와 `guard-approval.js`가 거부한다. draft 해제·머지는 사람. 로컬 병합 없음. PR 생성·본문 규약은 `skills/_shared/pr-body.md`.
+  - 에이전트는 승인하지 않는다: `APPROVE <artifact> <sha>` 줄은 jira-cli와 `guard-approval.js`가 거부한다. 승인자가 작업을 실행하는 본인이면(`check` 출력 `mode: self` — 승인자 목록에 지금 gh 계정, 답 없는 질문 없음) 승인 코멘트 없이 통과하고, 사람의 판단은 approach Step 2.5 질문의 답으로 받는다(v0.86.0). draft 해제·머지는 사람. 로컬 병합 없음. PR 생성·본문 규약은 `skills/_shared/pr-body.md`.
   - 커밋은 단계가 만든 파일만 명시적으로 add한다. `git add -A`·`git commit -a`·`--no-verify`·`gh pr ready`·`gh pr merge`는 진행 중인 태스크의 worktree에서 `hooks/scripts/guard-task-commands.js`가 거부한다.
 
 - **산출물(spec·plan 등)에 코드 스니펫 금지** (토큰 낭비).

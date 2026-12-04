@@ -1,6 +1,6 @@
 ---
 name: jira-task-auto
-description: "Auto-run a Jira task up to the next human gate — L2/L3 stop at plan approval, then test-write → impl → verify stops at 'ready for review'. Triggers: jira-task auto, auto run; 자동 실행, 전체 워크플로 자동."
+description: "Auto-run a Jira task up to the next human gate — L2/L3 stop at plan approval when the approver is someone else, then test-write → impl → verify stops at 'ready for review'. Triggers: jira-task auto, auto run; 자동 실행, 전체 워크플로 자동."
 user-invocable: false
 argument-hint: "<TASK-ID>"
 allowed-tools:
@@ -28,7 +28,7 @@ node "<scriptsDir>/auto-codex.js" <TASK-ID>
 | 시작 상태 | 스크립트가 하는 일 | 멈추는 곳 |
 |---|---|---|
 | L1 | start → test-write → impl → verify(+fix) | 리뷰 요청 준비됨 |
-| L2·L3, 산출물 전 또는 승인 전 | start → approach | 승인 대기 (draft PR) |
+| L2·L3, 산출물 전 또는 승인 전 | start → approach | 승인자가 다른 사람이면 승인 대기 (draft PR). 본인이면 질문에만 답하고 아래 행으로 이어간다 |
 | L2·L3, plan 승인됨 | test-write(승인 확인) → impl → verify(+fix) | 리뷰 요청 준비됨 |
 
 - 단계마다 새 sub-agent라 test-write / impl / verify는 서로 다른 컨텍스트다. 모델: start haiku / approach opus / test-write·impl·fix sonnet / verify opus(L1 sonnet).

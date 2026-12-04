@@ -57,7 +57,7 @@ const APPROACH_SCHEMA = {
     ...STAGE_SCHEMA.properties,
     awaitingArtifact: { type: ['string', 'null'], enum: ['intent', 'spec', 'plan', 'spec·plan', null] },
     // approval: 승인 요청함 / answers: 미결 질문에 답을 기다림 (승인 요청 전)
-    awaitingKind: { type: 'string', enum: ['approval', 'answers'] },
+    awaitingKind: { type: 'string', enum: ['approval', 'answers', 'none'] },
   },
 }
 
@@ -215,15 +215,16 @@ if (!done.has('start')) {
 
 if (!level) return { status: 'level_unconfirmed', ...base() }
 
-// ---------- 2. approach (L2·L3) — 산출물 커밋 후 항상 승인 대기로 멈춘다 ----------
+// ---------- 2. approach (L2·L3) — 승인이나 답을 기다려야 하면 멈춘다. 본인 승인이면 이어간다 (L3는 intent → spec → plan) ----------
 
-if (level !== 'L1' && !done.has('approach')) {
+for (let i = 0; level !== 'L1' && !done.has('approach'); i++) {
+  if (i >= 3) return abort('approach', 'approach를 3회 실행했지만 plan까지 가지 못함')
   const g = await runStage(
     'approach',
     'opus',
     skillStagePrompt('approach', [
       `3. 이번 실행이 승인을 요청한 산출물을 awaitingArtifact로 반환하라 (L2 "spec·plan", L3 "intent"|"spec"|"plan"). L3에서 직전 산출물이 아직 승인되지 않아 아무것도 쓰지 않았으면 그 산출물 이름.`,
-      `   승인을 요청했으면 awaitingKind="approval", Skill Step 2.5에서 답을 받지 못해 "답변 대기"로 끝냈으면 "answers" (질문은 묻지 말고 --questions로 기록만 한다 — 실패가 아니다).`,
+      `   승인을 요청했으면 awaitingKind="approval", 본인 승인이라 기다릴 것이 없으면(Skill Step 5의 sdlc-gate check가 mode=self) "none", Skill Step 2.5에서 답을 받지 못해 "답변 대기"로 끝냈으면 "answers" (질문은 묻지 말고 --questions로 기록만 한다 — 실패가 아니다).`,
       `4. draft PR URL을 prUrl로 반환하라.`,
     ].join('\n')),
     'Approach',
@@ -232,8 +233,11 @@ if (level !== 'L1' && !done.has('approach')) {
   if (!g.ok) return abort('approach', g.reason)
   prUrl = g.r.prUrl || prUrl
   if (g.r.completedStepsAfter.includes('approach')) done.add('approach')
-  log(`approach — ${g.r.awaitingArtifact} ${g.r.awaitingKind === 'answers' ? '답변' : '승인'} 대기`)
-  return { status: 'awaiting_approval', artifact: g.r.awaitingArtifact, awaitingKind: g.r.awaitingKind, ...base() }
+  if (g.r.awaitingKind !== 'none') {
+    log(`approach — ${g.r.awaitingArtifact} ${g.r.awaitingKind === 'answers' ? '답변' : '승인'} 대기`)
+    return { status: 'awaiting_approval', artifact: g.r.awaitingArtifact, awaitingKind: g.r.awaitingKind, ...base() }
+  }
+  log(`approach — ${g.r.awaitingArtifact} 본인 승인, 이어서 진행`)
 }
 
 // ---------- 3. test-write — L2·L3는 여기서 sdlc-gate로 plan 승인을 확인한다 ----------
