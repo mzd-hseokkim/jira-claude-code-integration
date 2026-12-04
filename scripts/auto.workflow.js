@@ -128,7 +128,7 @@ const guardHeader = [
     : `- 플러그인 스크립트는 Skill 본문의 script-lookup 규약으로 1회만 해석한다.`,
   `- 이 worktree의 .jira-context.json은 "${worktreeCtx}"다 — 경로를 찾기 위한 ls/find 금지.`,
   `- Jira 호출은 전부 \`python3 "${scriptPath('jira-cli.py')}" ...\`로 한다 (규약: skills/_shared/jira-cli.md). mcp__atlassian__* 도구와 그것을 위한 ToolSearch는 사용하지 마라.`,
-  `- 사용자에게 질문할 수 없다. Skill이 사용자 확인을 요구하는 지점에 오면 추정으로 진행하지 말고 result=failed, failureReason에 무엇을 확인받아야 하는지 적어 반환하라.`,
+  `- 사용자에게 질문할 수 없다. Skill이 사용자 확인을 요구하는 지점에 오면 추정으로 진행하지 말고 result=failed, failureReason에 무엇을 확인받아야 하는지 적어 반환하라. approach Step 2.5의 질문은 예외다 — 질문을 줄이거나 건너뛰지 말고 기록한 뒤 "답변 대기"로 끝낸다(launcher가 묻는다).`,
   `- plan이나 약속 장부에 적힌 선택을 바꿔야 하면(skills/_shared/ledger.md "바꾸기") 바꾸지 말고 장부에 status=changed로 기록한 뒤, result=failed, decisionNeeded에 "<D-NN> 무엇을 → 무엇으로, 이유"를 한 줄로 적어 반환하라. 적히지 않은 부분을 정하는 채우기는 진행한다.`,
 ].join('\n')
 

@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.85.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.85.1-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -148,7 +148,7 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 
 **승인은 PR 코멘트 한 줄**로 남깁니다: `APPROVE plan 3f1b7d5` (L3는 `APPROVE intent …`, `APPROVE spec …`). `scripts/sdlc-gate.py`가 작성자 계정이 승인자인지, 그 SHA 시점의 산출물이 지금(HEAD)과 같은지를 확인합니다. rebase로 SHA가 바뀌어도 내용이 같으면 승인은 유지됩니다. 승인 뒤 산출물을 고치면 다시 승인받아야 합니다. 에이전트는 이 형식의 글을 쓸 수 없습니다(jira-cli·hook이 거부).
 
-**승인 요청에서 볼 것.** 승인 요청 코멘트는 바뀌는 동작, 결정할 것, 위험을 담습니다. 버그 이슈면 "재현 결과"(이슈 재현 절차를 그대로 밟으면 화면에 무엇이 보이는지)가 더해집니다. "결정할 것" 맨 앞에는 이슈 기대 동작 중 어느 수용 조건으로도 확인되지 않는 것을 둡니다. 설계가 확인하지 않은 외부 가정(외부 사이트 화면, 실제 데이터)에 기대면 "위험"에 `미확인 가정 / 틀리면`으로 적힙니다. 에이전트가 볼 수 없는데 설계가 그 가정에 달렸으면 승인 대신 관찰을 요청하는 질문이 옵니다.
+**승인 요청에서 볼 것.** 승인 요청 코멘트는 바뀌는 동작, 에이전트가 정한 것, 위험을 담습니다. 버그 이슈면 "재현 결과"(이슈 재현 절차를 그대로 밟으면 화면에 무엇이 보이는지)가 더해집니다. 사람이 정해야 하는 것(실패했을 때의 동작, 범위 밖으로 빼는 기대 결과, 다른 자료로 대신 확인하는 경우)은 승인 요청에 적지 않고 질문으로 옵니다. 설계가 확인하지 않은 외부 가정(외부 사이트 화면, 실제 데이터)에 기대면 "위험"에 `미확인 가정 / 틀리면`으로 적힙니다. 에이전트가 볼 수 없는데 설계가 그 가정에 달렸으면 승인 대신 관찰을 요청하는 질문이 옵니다.
 
 **질문에 답하기.** 수용 조건이나 계획이 답에 따라 달라지는데 저장소를 봐서는 알 수 없는 것은 에이전트가 정하지 않고 묻습니다. 질문은 최대 3건이고, 선택지와 각 선택의 결과가 붙으며 첫 선택지가 제안입니다. 답할 사람이 본인이면 그 세션에서 바로 묻고 이어서 진행합니다(`auto`도 같습니다). 다른 승인자가 답해야 하면 PR 코멘트로 묻고 멈춥니다. 답은 spec "결정 사항"과 PR 코멘트에 남습니다.
 
