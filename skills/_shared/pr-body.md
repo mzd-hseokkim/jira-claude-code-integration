@@ -23,9 +23,9 @@
 
 ```bash
 git push -u origin feature/<KEY>
-gh pr view feature/<KEY> --json number,url,isDraft 2>/dev/null   # 있으면 edit, 없으면 create
+gh pr view feature/<KEY> --json number,url,isDraft,state 2>/dev/null   # state OPEN이면 edit, 없거나 MERGED·CLOSED면 create
 gh pr create --draft --base <base> --head feature/<KEY> --title "<KEY> <summary>" --body-file <본문 파일>
 gh pr edit feature/<KEY> --body-file <본문 파일>
 ```
 
-PR 제목에는 작업 ID를 넣는다(SD-COM-ART-011). 이미 draft가 풀린 PR(`isDraft=false`)도 본문 갱신은 한다.
+PR 제목에는 작업 ID를 넣는다(SD-COM-ART-011). 재오픈된 이슈는 같은 브랜치에 머지된 이전 PR이 있다 — 그 PR을 고치지 않고 새 draft를 만든다. 이미 draft가 풀린 PR(`isDraft=false`)도 본문 갱신은 한다.
