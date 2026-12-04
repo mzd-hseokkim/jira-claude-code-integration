@@ -223,7 +223,7 @@ if (level !== 'L1' && !done.has('approach')) {
     'opus',
     skillStagePrompt('approach', [
       `3. 이번 실행이 승인을 요청한 산출물을 awaitingArtifact로 반환하라 (L2 "spec·plan", L3 "intent"|"spec"|"plan"). L3에서 직전 산출물이 아직 승인되지 않아 아무것도 쓰지 않았으면 그 산출물 이름.`,
-      `   승인을 요청했으면 awaitingKind="approval", Skill Step 5-a로 질문만 하고 멈췄거나 답변 대기면 "answers".`,
+      `   승인을 요청했으면 awaitingKind="approval", Skill Step 2.5에서 답을 받지 못해 "답변 대기"로 끝냈으면 "answers" (질문은 묻지 말고 --questions로 기록만 한다 — 실패가 아니다).`,
       `4. draft PR URL을 prUrl로 반환하라.`,
     ].join('\n')),
     'Approach',

@@ -23,6 +23,12 @@ done 단계는 aggregate에서 해당 태스크 항목을 **제거**한다 (생�
     status는 open|followed|decided|changed|failed|unverified|filled 중 하나(새 항목 기본 open). updatedAt은 자동.
     step "-"와 함께 쓴다. 갱신 후 `ledger=[D-01:open, ...]`를 출력한다. aggregate에는 기록하지 않는다.
 
+--questions '<json>' (v0.85.0, 반복 가능): worktree-local `questions`(사람에게 묻는 질문과 답)에 항목을 넣거나 고친다.
+    객체 하나 또는 배열. `id`가 있으면 같은 id 항목에 필드를 병합하고, 없으면 `Q-NN`을 붙여 새로 넣는다.
+    새 항목은 `text`와 `options`(2~4개, 각 `{label, effect}`)가 필요하다. `via`는 session|pr. 답은 `answer: {choice, note}`.
+    답 없는 질문이 3건을 넘으면 아무것도 쓰지 않고 exit 2. step "-"와 함께 쓴다.
+    갱신 후 `questions=[Q-01:open, Q-02:answered]`를 출력한다. aggregate에는 기록하지 않는다.
+
 --remove-step <step> (v0.70.0, 반복 가능): worktree-local과 aggregate 둘 다에서 completedSteps의 그 단계와 <step>At을 지운다.
     step "-"와 함께 쓴다 (예: base 충돌을 풀고 재검증하기 전에 verify를 지움).
 
@@ -121,7 +127,7 @@ _AGGREGATE_POLLUTION_KEYS = frozenset({
     "status", "completedSteps", "cachedIssue", "parentEpic", "parentStory",
     "implSelfCheck", "fixSelfCheck",
     "level", "riskSignals", "stackedOn", "activeRole", "ledger",
-    "supersededPrs", "reopen",
+    "supersededPrs", "reopen", "questions",
 })
 
 LEDGER_STATUSES = frozenset({"open", "followed", "decided", "changed", "failed", "unverified", "filled"})
@@ -146,6 +152,45 @@ def _apply_ledger(target: dict, entries: list[dict], ts: str) -> None:
 
 def _ledger_summary(ctx: dict) -> str:
     return "ledger=[" + ", ".join(f"{e.get('id')}:{e.get('status')}" for e in ctx.get("ledger") or []) + "]"
+
+
+MAX_OPEN_QUESTIONS = 3
+
+
+class QuestionError(Exception):
+    pass
+
+
+def _apply_questions(target: dict, entries: list[dict]) -> None:
+    """id가 같은 질문은 병합, 없으면 Q-NN을 붙여 추가한다. 규칙에 어긋나면 QuestionError."""
+    questions = [dict(q) for q in target.get("questions") or []]
+    by_id = {q.get("id"): q for q in questions}
+    for entry in entries:
+        if entry.get("via", "session") not in ("session", "pr"):
+            raise QuestionError(f"via는 session|pr: {entry}")
+        qid = entry.get("id")
+        if qid in by_id:
+            by_id[qid].update(entry)
+            continue
+        opts = entry.get("options")
+        valid_opts = (isinstance(opts, list) and 2 <= len(opts) <= 4
+                      and all(isinstance(o, dict) and o.get("label") for o in opts))
+        if not entry.get("text") or not valid_opts:
+            raise QuestionError(f"새 질문은 text와 options(2~4개, 각 label)가 필요하다: {entry}")
+        nums = [int(m.group(1)) for q in questions if (m := re.match(r"^Q-(\d+)$", str(q.get("id", ""))))]
+        new = {**entry, "id": qid or f"Q-{(max(nums, default=0) + 1):02d}"}
+        questions.append(new)
+        by_id[new["id"]] = new
+    unanswered = [q["id"] for q in questions if not q.get("answer")]
+    if len(unanswered) > MAX_OPEN_QUESTIONS:
+        raise QuestionError(f"답 없는 질문은 {MAX_OPEN_QUESTIONS}건까지다 (지금 {len(unanswered)}건). "
+                         "틀렸을 때 가장 비싼 것만 묻고 나머지는 가정으로 적는다")
+    target["questions"] = questions
+
+
+def _questions_summary(ctx: dict) -> str:
+    return "questions=[" + ", ".join(
+        f"{q.get('id')}:{'answered' if q.get('answer') else 'open'}" for q in ctx.get("questions") or []) + "]"
 
 
 def _strip_aggregate_pollution(ctx: dict) -> list[str]:
@@ -181,7 +226,7 @@ def _remove_steps(target: dict, steps: list[str]) -> bool:
 
 def update_context(ctx_file: str, task_id: str, step: str, status: str, ts: str,
                    patch: dict | None = None, remove_steps: list[str] | None = None,
-                   ledger: list[dict] | None = None) -> str:
+                   ledger: list[dict] | None = None, questions: list[dict] | None = None) -> str:
     if not os.path.isfile(ctx_file):
         return f"missing: {ctx_file}"
     with open(ctx_file, "r", encoding="utf-8") as f:
@@ -228,11 +273,15 @@ def update_context(ctx_file: str, task_id: str, step: str, status: str, ts: str,
     _apply_patch(ctx, patch or {}, ts)
     if ledger:
         _apply_ledger(ctx, ledger, ts)
+    if questions:
+        _apply_questions(ctx, questions)
     with open(ctx_file, "w", encoding="utf-8") as f:
         json.dump(ctx, f, indent=2, ensure_ascii=False)
     steps = json.dumps(ctx.get("completedSteps", []), ensure_ascii=False)
     out = f"worktree updated: {ctx_file}\ncompletedSteps={steps}"
-    return f"{out}\n{_ledger_summary(ctx)}" if ledger else out
+    if ledger:
+        out = f"{out}\n{_ledger_summary(ctx)}"
+    return f"{out}\n{_questions_summary(ctx)}" if questions else out
 
 
 def _migrate_target(t: dict) -> bool:
@@ -362,11 +411,25 @@ def main(argv: list[str]) -> int:
             return 2
         ledger.extend(items)
         argv = argv[:i] + argv[i + 2:]
+    questions = []
+    while "--questions" in argv:
+        i = argv.index("--questions")
+        try:
+            val = json.loads(argv[i + 1]) if i + 1 < len(argv) else None
+        except ValueError as e:
+            print(f"error: --questions JSON 파싱 실패: {e}", file=sys.stderr)
+            return 2
+        items = val if isinstance(val, list) else [val]
+        if not all(isinstance(it, dict) for it in items):
+            print(f"error: --questions 항목은 객체여야 한다: {items}", file=sys.stderr)
+            return 2
+        questions.extend(items)
+        argv = argv[:i] + argv[i + 2:]
     if len(argv) < 5:
         print(__doc__, file=sys.stderr)
         return 2
     task_id, step, status = argv[1], argv[2], argv[3]
-    if step == "-" and not patch and not remove_steps and not ledger:
+    if step == "-" and not patch and not remove_steps and not ledger and not questions:
         print("error: step '-' (record-only)는 --patch·--ledger와 함께만 쓸 수 있다", file=sys.stderr)
         return 2
     if step != "-" and step not in VALID_STEPS:
@@ -378,7 +441,11 @@ def main(argv: list[str]) -> int:
     ts = _now_utc_iso()
     rc = 0
     for ctx_file in argv[4:]:
-        out = update_context(ctx_file, task_id, step, status, ts, patch, remove_steps, ledger)
+        try:
+            out = update_context(ctx_file, task_id, step, status, ts, patch, remove_steps, ledger, questions)
+        except QuestionError as e:
+            print(f"error: --questions {e}", file=sys.stderr)
+            return 2
         if out.startswith("missing: "):
             # 경로를 잘못 넘긴 것을 조용히 넘기지 않는다 — 없는 파일은 인자에서 빼고 호출한다
             print(f"error: {out}", file=sys.stderr)

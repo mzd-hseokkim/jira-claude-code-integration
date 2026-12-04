@@ -148,7 +148,7 @@ function render(taskId, r) {
       return `✅ 리뷰 요청 준비됨 — ${taskId}\n${m.issueResolved === 'unverified' ? '- ⚠ 이슈 재현은 사람이 확인해야 합니다 — verification.md "직접 확인할 것" 첫 줄\n' : ''}- 수용 조건: ${m.acMet}/${m.acTotal} 충족 (미확인 ${m.acUnverified})\n- fix loop: ${r.fixAttempts}회\n- PR: ${pr} (draft)\n\ndiff와 검증 결과를 직접 확인한 뒤 \`gh pr ready <번호>\`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.\n머지 뒤: \`$jira-task-done ${taskId}\``
     case 'awaiting_approval':
       if (r.awaitingKind === 'answers') {
-        return `⏸ 답변 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)\n\n승인자가 PR의 질문에 답하면 runner를 다시 실행하세요. spec에 반영하고 승인을 요청합니다.`
+        return `⏸ 답변 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)\n\n본인이 답할 질문이면 Codex 세션에서 \`$jira-task-approach ${taskId}\`로 답하고, PR로 물은 질문이면 승인자가 PR에 답한 뒤 runner를 다시 실행하세요. spec에 반영하고 승인을 요청합니다.`
       }
       return `⏸ 승인 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)${r.gateDetail ? `\n- 승인 확인 결과 — ${r.gateDetail}` : ''}\n\n승인자가 PR에 아래 한 줄을 코멘트로 남기면 runner를 다시 실행해 이어서 진행합니다.\n\n    ${approvalLine(taskId, r.artifact)}`
     case 'awaiting_decision':

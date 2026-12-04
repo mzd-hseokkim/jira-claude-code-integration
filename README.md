@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.84.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.85.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -102,7 +102,7 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 | 단계 | 하는 일 | 세션 역할 |
 |---|---|---|
 | start | worktree, 담당자 지정, **등급 판정 → 사람 확정** (라벨 `sdlc-L1/L2/L3`). 재오픈된 이슈면 재오픈 모드 | — |
-| approach | `work/<KEY>/`에 intent·spec·plan 작성 → 커밋 전 lint → draft PR → 승인 요청(또는 미결 질문) → **정지** | — |
+| approach | `work/<KEY>/`에 intent·spec·plan 작성 → 커밋 전 lint → 답이 필요한 질문은 선택지로 묻기(최대 3건) → draft PR → 승인 요청 → **정지** | — |
 | test-write | plan 승인을 스크립트로 확인 → 수용 조건(AC)마다 테스트 → 올바른 이유로 실패하는지 확인 → 테스트만 커밋 | `test-writer` |
 | impl | 테스트를 통과시키는 구현, 계획과 달라진 점 기록, 지속 지식을 공통 문서로 옮기기 | `implementer` (테스트 수정 불가) |
 | verify | `AGENTS.md` 검사 명령을 먼저 스크립트로 실행(실패하면 LLM 검증 생략), 통과하면 새 컨텍스트에서 AC마다 충족/미충족/미확인 판정하고, 이슈 원문으로 **이슈 해결**을 따로 판정, `evidence/verification.md` | `verifier` (코드 수정 불가) |
@@ -149,6 +149,8 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 **승인은 PR 코멘트 한 줄**로 남깁니다: `APPROVE plan 3f1b7d5` (L3는 `APPROVE intent …`, `APPROVE spec …`). `scripts/sdlc-gate.py`가 작성자 계정이 승인자인지, 그 SHA 시점의 산출물이 지금(HEAD)과 같은지를 확인합니다. rebase로 SHA가 바뀌어도 내용이 같으면 승인은 유지됩니다. 승인 뒤 산출물을 고치면 다시 승인받아야 합니다. 에이전트는 이 형식의 글을 쓸 수 없습니다(jira-cli·hook이 거부).
 
 **승인 요청에서 볼 것.** 승인 요청 코멘트는 바뀌는 동작, 결정할 것, 위험을 담습니다. 버그 이슈면 "재현 결과"(이슈 재현 절차를 그대로 밟으면 화면에 무엇이 보이는지)가 더해집니다. "결정할 것" 맨 앞에는 이슈 기대 동작 중 어느 수용 조건으로도 확인되지 않는 것을 둡니다. 설계가 확인하지 않은 외부 가정(외부 사이트 화면, 실제 데이터)에 기대면 "위험"에 `미확인 가정 / 틀리면`으로 적힙니다. 에이전트가 볼 수 없는데 설계가 그 가정에 달렸으면 승인 대신 관찰을 요청하는 질문이 옵니다.
+
+**질문에 답하기.** 수용 조건이나 계획이 답에 따라 달라지는데 저장소를 봐서는 알 수 없는 것은 에이전트가 정하지 않고 묻습니다. 질문은 최대 3건이고, 선택지와 각 선택의 결과가 붙으며 첫 선택지가 제안입니다. 답할 사람이 본인이면 그 세션에서 바로 묻고 이어서 진행합니다(`auto`도 같습니다). 다른 승인자가 답해야 하면 PR 코멘트로 묻고 멈춥니다. 답은 spec "결정 사항"과 PR 코멘트에 남습니다.
 
 ---
 
@@ -518,7 +520,7 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 | `401 Unauthorized` | 토큰 만료·오타. `/jira setup`으로 재등록 |
 | approach가 "원격 저장소와 gh 로그인을 준비"하라며 멈춤 | 표준은 PR로만 반영합니다. `git remote add origin …`, `gh auth login` 후 재실행 |
 | 승인했는데 test-write가 "승인 대기"로 멈춤 | `sdlc-gate.py check <KEY> plan` 출력의 `rejected` 사유 확인 — 승인자 표에 없는 계정, SHA 오타, 승인 뒤 spec·plan 수정(재승인 필요) |
-| approach가 spec을 커밋하지 않고 lint 결과를 보여 줌 | `sdlc-gate.py lint --key` 규칙 위반. `bug-section`·`repro-ac`는 버그 이슈의 재현 절차가 spec에 없는 것, `open-questions`는 intent 미결 질문에 사람의 결정 기록이 없는 것 — 이 경우 에이전트가 PR에 질문을 남기고 멈추니 답을 코멘트로 주세요 |
+| approach가 spec을 커밋하지 않고 lint 결과를 보여 줌 | `sdlc-gate.py lint --key` 규칙 위반. `bug-section`·`repro-ac`는 버그 이슈의 재현 절차가 spec에 없는 것, `open-questions`는 intent 미결 질문에 사람의 결정 기록이 없는 것 — 이 경우 에이전트가 질문을 합니다. 본인이 답할 질문은 세션에서, 다른 승인자가 답할 질문은 PR 코멘트로 옵니다 |
 | 재오픈된 이슈에서 approach가 이전 산출물로 넘어감 | start를 다시 실행하지 않아 `supersededPrs`가 없음. `/jira-task start <KEY>`로 재오픈 모드를 거칩니다 |
 | 에이전트가 "테스트 파일을 고치지 않는다"며 거부됨 | 구현 세션의 정상 동작. 테스트가 틀렸으면 사유를 남기고 `/jira-task test-write <KEY>` |
 | auto 실행 시 `scriptPath must be a script path this tool returned…` | 플러그인 경로가 워킹 디렉터리에 없음. `python3 <plugin>/scripts/ensure-workflow-dir.py` 후 세션 재시작(또는 `/add-dir <출력된 dir>`) |

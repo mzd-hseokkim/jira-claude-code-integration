@@ -104,7 +104,9 @@ diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰�
     APPROVE <name> <SHA>
 ```
 승인 줄은 실제 값으로 채운다: `<name>`은 `artifact`(`spec·plan`이면 `plan`), `<SHA>`는 `git -C <worktreePath> log -1 --format=%h -- work/<TASK-ID>/<name>.md`. 플레이스홀더를 남기지 않는다.
-`awaitingKind`가 `answers`면 제목을 `⏸ 답변 대기`로 하고 마지막 줄을 "승인자가 PR의 질문에 답하면 `/jira-task auto <TASK-ID>`가 spec에 반영하고 승인을 요청합니다."로 바꾼다.
+`awaitingKind`가 `answers`면 worktree context의 `questions`를 Read한다.
+- `via`가 `session`이고 `answer`가 없는 질문이 있으면 `AskUserQuestion`으로 한 번에 묻는다(질문의 `text`·`options`를 그대로, 첫 선택지가 제안). 답마다 `python3 "<scriptsDir>/jira-context-update.py" <TASK-ID> - - "<worktree ctx>" --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":"<덧붙인 말>"}}'`로 기록하고 Step 4부터 다시 실행한다 — approach가 답을 spec에 반영하고 승인을 요청한다.
+- 남은 질문이 `pr`뿐이면 제목을 `⏸ 답변 대기`로 하고 마지막 줄을 "승인자가 PR의 질문에 답하면 `/jira-task auto <TASK-ID>`가 spec에 반영하고 승인을 요청합니다."로 바꾼다.
 
 **`awaiting_decision`** (바꾸기 — `skills/_shared/ledger.md`):
 ```

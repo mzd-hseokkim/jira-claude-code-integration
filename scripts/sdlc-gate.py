@@ -398,7 +398,7 @@ def lint_spec(spec_path: str, text: str, issuetype: str | None, intent_text: str
             if len(decisions) - len(bad) < len(questions):
                 findings.append({"file": spec_path, "line": _heading_line(text, "결정 사항"), "rule": "open-questions",
                                  "message": f"intent 미결 질문 {len(questions)}건 중 결정 기록이 {len(decisions) - len(bad)}건이다. "
-                                            "에이전트가 정하지 않는다 — 승인 요청 대신 질문(approach Step 5-a)으로 묻고 답을 기록한다"})
+                                            "에이전트가 정하지 않는다 — 승인 요청 대신 질문(approach Step 2.5)으로 묻고 답을 기록한다"})
     return findings
 
 

@@ -9,7 +9,7 @@ const { missingChangelog } = require(path.join(root, '.github', 'scripts', 'chec
 test('V1: plugin.json version = CHANGELOG 최상단 버전 섹션', () => {
   const { version } = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin', 'plugin.json'), 'utf8'));
   const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
-  const top = changelog.match(/^## \[(\d+\.\d+\.\d+)\]/m);
+  const top = changelog.match(/^## \[(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\]/m);
   assert.ok(top, 'CHANGELOG.md에 버전 섹션이 없다');
   assert.equal(top[1], version);
 });

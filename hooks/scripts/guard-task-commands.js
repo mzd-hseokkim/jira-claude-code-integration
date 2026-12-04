@@ -124,7 +124,7 @@ function artifactLint(command, cwd, taskId) {
     if (p.status !== 1 || !out || out.ok !== false) return null;
     const lines = (out.findings || []).slice(0, 5)
       .map((f) => `${f.file}:${f.line}${f.rule ? ` [${f.rule}]` : ''} ${f.message || out.howto || ''}`.trim());
-    return `산출물 lint 위반 — 고친 뒤 다시 커밋한다 (open-questions는 고치지 말고 approach Step 5-a로 묻는다):\n${lines.join('\n')}`;
+    return `산출물 lint 위반 — 고친 뒤 다시 커밋한다 (open-questions는 고치지 말고 approach Step 2.5로 묻는다):\n${lines.join('\n')}`;
   }
   return null; // python이 없으면 막지 않는다
 }

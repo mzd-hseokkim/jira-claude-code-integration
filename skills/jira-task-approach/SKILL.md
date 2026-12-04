@@ -10,6 +10,7 @@ allowed-tools:
   - Bash
   - Glob
   - Grep
+  - AskUserQuestion
 ---
 
 # jira-task-approach: 산출물 작성과 승인 요청
@@ -43,7 +44,7 @@ L2·L3 작업의 산출물을 `work/<TASK-ID>/`에 쓰고 커밋한 뒤 draft PR
    - `intent.md` 없음 → intent
    - intent 미승인 → 사용자가 수정을 요청했으면 intent를 고친다. 아니면 Step 7의 "승인 대기" 요약만 출력하고 종료
    - intent 승인, `spec.md` 없음 → spec (spec도 같은 방식으로 확인) → 그다음 plan
-5. **답변 대기 중인 질문**: context `openQuestions`가 있으면 `gh pr view feature/<TASK-ID> --json comments`에서 그 질문 코멘트(`openQuestions.commentUrl`) 이후에 승인자 계정(Step 5의 승인자)이 남긴 답을 찾는다. 모든 질문에 답이 있으면 Step 3에서 답을 반영하고 진행한다. 하나라도 없으면 Step 7의 "답변 대기" 요약만 출력하고 종료한다.
+5. **답변 대기 중인 질문**: context `questions`에 `answer`가 없는 항목이 있으면 Step 2.5의 "답 받기"부터 한다. 구버전 `openQuestions`가 남아 있으면 그 코멘트(`commentUrl`) 뒤에 승인자가 남긴 답을 PR에서 찾아 반영하고 `--patch '{"openQuestions":null}'`로 지운다.
 6. `docs/approach/<TASK-ID>.approach.md`(구버전 산출물)가 있으면 경고 1줄만 남긴다. 옮기거나 지우지 않는다.
 
 사용자에게 1줄로 알린다 — 예: `📐 L3 — intent 승인 확인(@po-kim, 3f1b7d5) → spec 작성`.
@@ -69,8 +70,34 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ca
 
 1. 요구사항 문서를 `Read skills/_shared/requirements-link.md`의 순서(사용자 지정 → 출처 줄 → 키 역참조 → Glob, 모호하면 채택 안 함)로 확정한다. 노드를 알면 그 노드와 상위 Story 범위만 쓴다. 문서 내용은 복사하지 않고 링크한다(SD-COM-ART-004) — intent의 배경, spec의 참조 절.
 2. 프로젝트 공통 문서를 읽는다. 프로젝트 `AGENTS.md`가 문서 위치·권위 순서를 정했으면 그것을 따른다(`skills/_shared/conventions.md` "프로젝트 표준"). 정하지 않았으면 spec 전에는 `docs/policies/`·`docs/glossary.md`, plan 전에는 `docs/domain/`·`docs/architecture/`·`docs/decisions/`를 읽고 없는 폴더는 건너뛴다. plan은 바꿀 파일이 있는 폴더의 `AGENTS.md`가 정한 설계·코딩 표준에 맞게 쓰고, 표준과 다르게 해야 하면 승인 요청의 "결정할 것"에 적는다.
-3. 남은 Open Questions(P1/P2/[CONFLICT])와 이슈 본문의 결정 요청 절("결정이 필요한 것", "PM 결정", "Open Questions" 등)은 미결 질문으로 옮긴다(Step 3). 에이전트가 답을 정해 spec에 쓰지 않는다 — 제안은 5-a 질문의 "제안:"에만 둔다.
-4. **저장소 밖 가정**: 설계가 기대려는 저장소 밖의 성질(외부 사이트의 화면·응답, 실제 데이터 분포, 사용자 환경, 서드파티 API 동작)을 spec 전에 뽑는다. 이슈 재현 환경(이슈에 적힌 사이트·로컬 실행·개발 서버)에서 볼 수 있으면 보고, 무엇을 어디서 봤는지 spec 참조 절에 한 줄로 남긴다. 로그인·실제 데이터가 필요해 볼 수 없는데 설계가 그 가정에 달렸으면 5-a 질문으로 관찰을 요청한다(예: "로그인 뒤 시작 화면에 계정 ID가 글자로 보이나요?"). 설계가 달리지 않으면 승인 요청 "위험"에 `미확인 가정: <가정> / 틀리면: <결과>`로 적는다.
+3. 남은 Open Questions(P1/P2/[CONFLICT])와 이슈 본문의 결정 요청 절("결정이 필요한 것", "PM 결정", "Open Questions" 등)은 미결 질문으로 옮긴다(Step 3). 에이전트가 답을 정해 spec에 쓰지 않는다 — 제안은 Step 2.5 질문의 권하는 선택지로만 둔다.
+4. **저장소 밖 가정**: 설계가 기대려는 저장소 밖의 성질(외부 사이트의 화면·응답, 실제 데이터 분포, 사용자 환경, 서드파티 API 동작)을 spec 전에 뽑는다. 이슈 재현 환경(이슈에 적힌 사이트·로컬 실행·개발 서버)에서 볼 수 있으면 보고, 무엇을 어디서 봤는지 spec 참조 절에 한 줄로 남긴다. 로그인·실제 데이터가 필요해 볼 수 없는데 설계가 그 가정에 달렸으면 Step 2.5 질문으로 관찰을 요청한다(예: "로그인 뒤 시작 화면에 계정 ID가 글자로 보이나요?"). 설계가 달리지 않으면 승인 요청 "위험"에 `미확인 가정: <가정> / 틀리면: <결과>`로 적는다.
+
+### Step 2.5: 질문
+
+수용 조건이나 계획이 답에 따라 달라지고 저장소·이슈·첨부를 봐서는 알 수 없는 것만 묻는다. 없으면 건너뛴다 — 질문을 만들어 내지 않는다. context `questions`가 이미 있으면 새로 뽑지 않고 3번부터 한다.
+
+1. **고르기**: Step 1.5·2에서 모은 미결 질문, 결정 요청, 설계가 달린 미확인 가정 가운데 틀렸을 때 가장 비싼 것부터 최대 3건. 나머지는 가정으로 두고 승인 요청 "위험"에 `미확인 가정: … / 틀리면: …`로 적는다. 질문마다 선택지 2~4개와 각 선택의 결과를 붙이고, 권하는 선택지를 맨 앞에 둔다.
+2. **기록**: `via`는 답할 사람(Step 5-2의 승인자)이 지금 gh 계정(`gh api user -q .login`)이면 `session`, 아니면 `pr`. 스크립트가 `Q-NN`을 붙이고, 답 없는 질문이 3건을 넘으면 거부한다.
+   ```bash
+   python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --questions '[{"artifact":"<spec|plan>","text":"<질문>","via":"<session|pr>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'
+   ```
+3. **답 받기**
+   - `session`: `skills/_shared/conventions.md`의 "사람에게 묻기"로 한 번에 묻는다. 사용자에게 물을 수 없는 세션(auto의 단계 에이전트)이면 묻지 않고 Step 7 "답변 대기"로 끝낸다 — launcher가 묻고 답을 기록한다.
+   - `pr`: 권하는 선택지로 초안을 써 Step 4·5-1까지 한 뒤 아래 양식의 PR 코멘트로 묻는다. 코멘트 URL을 `--questions '{"id":"Q-01","commentUrl":"<URL>"}'`로 남기고 Jira에 `## Questions Pending`(질문 목록, PR 링크)을 남긴 뒤 "답변 대기"로 끝낸다. 재실행 때 `gh pr view feature/<TASK-ID> --json comments`에서 그 코멘트 뒤에 답할 사람 계정이 남긴 답을 찾는다. 하나라도 없으면 "답변 대기"로 끝낸다.
+   - 받은 답은 `--questions '{"id":"Q-01","answer":{"choice":"<고른 선택지>","note":"<덧붙인 말>"}}'`로 기록한다.
+4. **결정 기록**: 답을 Step 3에 반영하고 spec "결정 사항"에 옮긴다. `session`으로 받은 답은 PR 코멘트 `## 결정 기록`(질문과 고른 답을 한 줄씩)으로 남기고 그 URL을 쓴다. PR이 아직 없으면(L2 첫 실행) 결정 사항 없이 Step 4·5-1까지 한 뒤 코멘트를 남기고, 결정 사항을 넣어 한 번 더 커밋한다 — Step 5-3의 대상 커밋은 이 커밋이다.
+
+```markdown
+## 확인 요청: <spec·plan | spec | plan> 작성 전 질문
+
+- 대상 커밋: <SHA> (초안)
+- Q-01. <질문>
+  1. <선택지> — <결과> (제안)
+  2. <선택지> — <결과>
+
+번호나 답을 코멘트로 남겨 주시면 spec "결정 사항"에 기록하고 승인을 요청하겠습니다.
+```
 
 ### Step 3: 산출물 쓰기
 
@@ -82,14 +109,14 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ca
 
 산출물에 "승인됨" 같은 상태 문구를 쓰지 않는다. 승인은 PR 코멘트로만 기록된다.
 
-**미결 질문**: 수용 조건이나 계획을 정하는 데 답이 필요한 질문은 spec·plan 파일에 두지 않는다(표준 spec 양식에는 미결 질문 절이 없고, 미결 질문이 남은 판을 승인하면 무엇을 승인했는지 흐려진다). 질문 목록으로 따로 모아 Step 5-a에서 묻는다. 답이 오면(Step 0-5) spec "결정 사항"에 위 형식으로 옮기고 그에 맞게 AC·plan을 고친 뒤 커밋한다. intent의 미결 질문은 intent 양식의 "미결 질문" 절에 그대로 둔다(intent는 열린 질문을 담은 채 승인할 수 있다).
+**미결 질문**: 수용 조건이나 계획을 정하는 데 답이 필요한 질문은 spec·plan 파일에 두지 않고 Step 2.5로 묻는다(표준 spec 양식에는 미결 질문 절이 없고, 미결 질문이 남은 판을 승인하면 무엇을 승인했는지 흐려진다). intent의 미결 질문은 intent 양식의 "미결 질문" 절에 그대로 둔다(intent는 열린 질문을 담은 채 승인할 수 있다).
 
 ### Step 4: 커밋
 
 이번에 만든 파일만 add한다.
 
 ```bash
-python3 "<scripts>/sdlc-gate.py" lint --key <TASK-ID> work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md   # exit 1이면 findings의 message대로 고치고 다시 실행. rule open-questions는 고치지 말고 Step 5-a로 묻는다
+python3 "<scripts>/sdlc-gate.py" lint --key <TASK-ID> work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md   # exit 1이면 findings의 message대로 고치고 다시 실행. rule open-questions는 고치지 말고 Step 2.5로 묻는다
 git add work/<TASK-ID>/spec.md work/<TASK-ID>/plan.md        # L3는 그 단계 파일 하나
 git commit -m "docs(<TASK-ID>): spec·plan"                      # L3: "docs(<TASK-ID>): intent" 등
 SHA=$(git rev-parse --short HEAD)
@@ -101,17 +128,7 @@ SHA=$(git rev-parse --short HEAD)
 
 1. `Read skills/_shared/pr-body.md` 후 push, draft PR 생성 또는 본문 갱신.
 
-**5-a. 미결 질문이 있으면(spec·plan) 승인 요청 대신 질문만 한다.** 같은 승인자에게 PR 코멘트로 묻고 멈춘다:
-   ```markdown
-   ## 확인 요청: <spec·plan | spec | plan> 작성 전 질문
-
-   - 대상 커밋: <SHA> (초안)
-   - Q1. <질문> — 제안: <에이전트 제안과 그 이유>
-   - Q2. …
-
-   답을 코멘트로 남겨 주시면 spec "결정 사항"에 기록하고 승인을 요청하겠습니다.
-   ```
-   `python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --patch '{"openQuestions":{"artifact":"<spec|plan>","commentUrl":"<코멘트 URL>","questions":["Q1 …","Q2 …"]}}'` 후 Jira에 `## Questions Pending`(질문 목록, PR 링크)을 남기고 Step 7의 "답변 대기" 요약으로 끝낸다. 답을 반영해 승인을 요청할 때 `--patch '{"openQuestions":null}'`로 지운다.
+**5-a. `via`가 `pr`인 질문에 답이 없으면 승인 요청 대신 질문만 하고 멈춘다**(Step 2.5-3).
 2. 승인자 계정: 프로젝트 `AGENTS.md` "## 승인자" 표의 `@계정`. intent·spec(L3)은 제품 책임자, plan은 작업 담당자(PR 작성자) — 위험 신호가 있으면 기술 책임자. 표가 없으면 PR 작성자·CODEOWNERS로 보고 경고를 코멘트에 넣는다. 승인자가 PR 작성자가 아니면 `gh pr edit feature/<TASK-ID> --add-reviewer <login>`.
 3. PR 코멘트(`gh pr comment feature/<TASK-ID> --body-file <파일>`):
    ```markdown
@@ -132,7 +149,7 @@ SHA=$(git rev-parse --short HEAD)
 
    수정이 필요하면 코멘트로 알려 주세요. 파일을 고치면 새 커밋으로 다시 승인을 요청합니다.
    ```
-   "결정할 것" 맨 앞에는 이슈 기대 동작이나 intent 기대 결과 중 어느 수용 조건으로도 확인되지 않거나 "범위 밖"에 걸린 것을 둔다 — 예: "기대 결과 '세션 저장 때 차이를 안다'가 선택자 없는 기본 설정에서는 성립하지 않습니다". 바뀌는 동작, 재현 결과, 결정할 것, 위험은 합쳐 12줄을 넘지 않는다. 세부는 spec·plan에 맡긴다. L2는 `APPROVE plan`이 spec·plan을 함께 승인한다. **PR 코멘트에는 실제 SHA를 형식 줄과 붙여 쓰지 않는다** — 그 줄은 승인 기록으로 읽히고, hook과 jira-cli가 막는다. 대신 Step 7 완료 요약(사용자에게 보이는 응답)에는 실제 SHA로 채운 줄을 준다. 승인자가 승인 코멘트에 새 질문이나 조건을 달면 그 승인은 쓰지 않는다 — Step 0-5처럼 반영·커밋 후 다시 요청한다.
+   "결정할 것" 맨 앞에는 이슈 기대 동작이나 intent 기대 결과 중 어느 수용 조건으로도 확인되지 않거나 "범위 밖"에 걸린 것을 둔다 — 예: "기대 결과 '세션 저장 때 차이를 안다'가 선택자 없는 기본 설정에서는 성립하지 않습니다". 바뀌는 동작, 재현 결과, 결정할 것, 위험은 합쳐 12줄을 넘지 않는다. 세부는 spec·plan에 맡긴다. L2는 `APPROVE plan`이 spec·plan을 함께 승인한다. **PR 코멘트에는 실제 SHA를 형식 줄과 붙여 쓰지 않는다** — 그 줄은 승인 기록으로 읽히고, hook과 jira-cli가 막는다. 대신 Step 7 완료 요약(사용자에게 보이는 응답)에는 실제 SHA로 채운 줄을 준다. 승인자가 승인 코멘트에 새 질문이나 조건을 달면 그 승인은 쓰지 않는다 — 반영·커밋 후 다시 요청한다.
 
 ### Step 6: Jira 반영
 
@@ -153,7 +170,7 @@ python3 "<scripts>/jira-cli.py" comment <TASK-ID> @<scratchpad md>
 
 ### Step 7: context와 완료 요약
 
-plan의 승인을 요청했을 때만(L2, L3 plan) `approach`를 기록한다. L3 intent·spec 단계와 5-a(질문만 하고 멈춤)에서는 기록하지 않는다 — 다음 실행이 approach로 돌아와 답을 반영해야 하기 때문이다.
+plan의 승인을 요청했을 때만(L2, L3 plan) `approach`를 기록한다. L3 intent·spec 단계와 "답변 대기"로 끝낸 경우에는 기록하지 않는다 — 다음 실행이 approach로 돌아와 답을 반영해야 하기 때문이다.
 
 ```bash
 SCRIPT_NAME="jira-context-update.py" OUT_VAR="JIRA_CTX_UPDATE_PY"
@@ -181,12 +198,12 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> approach "-" \
 
 승인 줄은 **실제 값으로 채운다** — `<plan|intent|spec>`은 이번에 승인을 요청한 산출물(L2는 `plan`), `<SHA>`는 Step 4의 `SHA`. 플레이스홀더를 남기지 않는다. 사용자가 그대로 복사해 쓴다.
 
-질문만 하고 멈춘 경우(5-a):
+답을 받지 못하고 멈춘 경우(Step 2.5-3):
 ```
 ---
 ⏸ **답변 대기** — <TASK-ID> (<L2|L3>)
 
-- 질문 <n>건: <PR 코멘트 URL> — 답할 사람: @<login>
+- 질문 <n>건 — 답할 사람: @<login> (<PR 코멘트 URL | 이 세션에서 답하기>)
 - 답이 오면 `/jira-task approach <TASK-ID>`가 spec에 반영하고 승인을 요청합니다
 ---
 ```
