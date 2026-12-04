@@ -35,6 +35,7 @@ L2·L3 작업의 산출물을 `work/<TASK-ID>/`에 쓰고 커밋한 뒤 draft PR
 1. context `level`을 읽는다. 없으면 멈추고 `/jira-task start <TASK-ID>`(등급 확정)를 안내한다. issuetype으로 추정하지 않는다.
 2. **Epic**이면 산출물을 만들지 않는다. `subtasks` + `issuelinks`(`is blocked by` 포함)로 자식 작업 목록과 순서·병렬 가능 여부를 응답에 표로 보여 주고 "자식 작업마다 start → approach"를 안내한 뒤 종료한다. 자식이 0건이면 `/jira-task create`로 먼저 분해하라고 안내한다.
 3. **L1**이면 종료: `L1은 산출물이 없습니다. /jira-task test-write <TASK-ID> (동작 불변이면 impl)`.
+3-1. **재오픈**: context `reopen`이 있고 `git log --oneline origin/<base>..HEAD -- work/<TASK-ID>/`가 비었으면 `work/<TASK-ID>/`는 머지된 이전 판이다. 승인 확인 없이 처음 산출물(L3 intent, L2 spec·plan)부터 덮어쓴다. 이전 판은 머지된 PR과 git 이력으로 남는다. 새 판의 문제 절(intent, L2는 spec "버그"·요구사항)에 이전 수정이 왜 실패했는지 `reopen.cause`·`note`를 사실로 적는다.
 4. **L3**이면 다음 대상을 고른다. 승인 확인은 스크립트 출력만 믿는다:
    ```bash
    python3 "<scripts>/sdlc-gate.py" check <TASK-ID> intent   # exit 0 승인 / 1 미승인 / 2 오류

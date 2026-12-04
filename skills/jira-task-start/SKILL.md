@@ -55,6 +55,19 @@ Display to the user:
 - **Sub-tasks**: If any
 - **Linked Issues**: If any
 
+### Step 1.1: 재오픈 확인
+
+```bash
+python3 "<scripts>/sdlc-gate.py" prior-prs <TASK-ID>   # {"reopened": bool, "prs": [{number, state, url, at}]}
+```
+
+`reopened: false`면 넘어간다. `true`면 이 이슈는 PR이 머지·닫힌 뒤 다시 열린 것이다. 사용자에게 `🔁 재오픈 모드: 이전 PR #<번호…>`를 알리고 아래를 한다.
+
+1. `git fetch --prune origin` — 머지 뒤 지워진 원격 브랜치의 추적 참조를 정리한다(그대로 두면 같은 이름 push가 stale info로 거부된다). 로컬에 `feature/<TASK-ID>` 브랜치가 남아 있으면 지우지 말고 멈춰 `/jira-task clean <TASK-ID>`를 안내한다.
+2. 재오픈 사유: `python3 "<scripts>/jira-cli.py" get <TASK-ID> --fields comment`에서 마지막 PR의 `at` 이후 코멘트를 읽는다. 원인을 하나로 분류한다: `재현 미검증`(재현 절차를 밟지 않고 통과) / `가정 오류`(설계가 기댄 외부 성질이 틀림) / `범위 누락` / `회귀` / `환경 차이` / `기타`. 근거는 코멘트 문장 한 줄로 적는다. 코멘트에 사유가 없으면 사용자에게 묻는다.
+3. Step 6의 `--patch`에 `"supersededPrs":[<번호…>]`와 `"reopen":{"prs":[<번호…>],"since":"<마지막 PR at>","cause":"<분류>","note":"<근거 한 줄>"}`를 더한다. `sdlc-gate.py`는 `supersededPrs`의 PR을 승인·머지 판정에서 뺀다 — 기록하지 않으면 옛 PR의 승인으로 단계를 건너뛰거나, `loop`가 옛 머지를 보고 이슈를 다시 닫는다.
+4. Step 5 코멘트 앞에 `## Reopened`(이전 PR 링크, 원인 분류, 근거)를 올린다.
+
 ### Step 1.2: 등급 판정·확정 (Jira에 쓰기 전에)
 
 `skills/_shared/sdlc-level.md`를 Read하고 그대로 따른다. labels에 `sdlc-L*`가 이미 있으면 묻지 않는다. **확정 전에는 담당자 지정·상태 전이를 하지 않는다** — 질문에서 멈추거나 중단돼도 Jira와 로컬이 어긋나지 않게. 확정 뒤 라벨·`## SDLC Level` 코멘트를 올리고, context 기록은 Step 6의 `--patch`로 한다.

@@ -6,6 +6,7 @@
 Usage (작업 worktree에서 실행):
     python3 sdlc-gate.py check <KEY> <intent|spec|plan> [--level L1|L2|L3] [--risk|--no-risk]
     python3 sdlc-gate.py pr-state <KEY>         {state, number, url, base, head, mergeable, mergeCommit}
+    python3 sdlc-gate.py prior-prs <KEY>        {reopened, prs:[{number, state, url, at}]} (재오픈 감지)
     python3 sdlc-gate.py scan-token < text      승인 토큰이 있으면 exit 1 (코멘트 작성 경로 차단용)
     python3 sdlc-gate.py lint <파일>...          산출물에 코드 블록이 있으면 exit 1 (커밋 전 확인용)
 
@@ -27,9 +28,12 @@ check 판정 — 아래를 모두 만족하는 코멘트가 하나라도 있으�
 
 --level / --risk를 생략하면 worktree-local .jira-context.json의 level / riskSignals를 쓴다.
 
+PR 선택 (check·pr-state): 브랜치의 PR 중 context `supersededPrs`(재오픈 전 PR 번호)를 빼고
+열린 PR, 없으면 가장 최근 PR. 재오픈된 이슈가 머지된 옛 PR의 승인·머지 상태를 물려받지 않게 한다.
+
 Output: JSON 한 줄.
 Exit:   check — 0 통과 / 1 미통과 / 2 오류(gh·git 실패, 인자, PR 없음)
-        pr-state — 0 / 2
+        pr-state·prior-prs — 0 / 2
         scan-token — 0 토큰 없음 / 1 토큰 있음
         lint — 0 통과 / 1 코드 블록 있음 / 2 오류(파일 없음)
 """
@@ -128,14 +132,33 @@ def parse_codeowners(root: Path) -> list[str]:
     return []
 
 
-def fetch_pr(branch: str) -> dict | None:
-    try:
-        return _gh_json(["pr", "view", branch, "--json",
-                         "number,url,state,isDraft,mergeable,author,headRefName,baseRefName,mergeCommit,comments,reviews"])
-    except GateError as e:
-        if "no pull requests found" in str(e).lower():
-            return None
-        raise
+def list_prs(branch: str) -> list[dict]:
+    """브랜치를 head로 한 PR 전부(열림·머지·닫힘)."""
+    out = _gh_json(["pr", "list", "--head", branch, "--state", "all", "--limit", "50",
+                    "--json", "number,url,state,createdAt,mergedAt,closedAt"])
+    return out if isinstance(out, list) else []
+
+
+def select_pr(prs: list[dict], superseded: list[int] | None = None) -> dict | None:
+    """superseded(재오픈 전 PR 번호)를 빼고 열린 PR, 없으면 가장 최근 PR.
+
+    재오픈된 이슈는 같은 브랜치 이름의 머지된 옛 PR이 남아 있다. 그 PR의 승인·머지 상태를
+    새 작업의 것으로 읽지 않게 start가 번호를 context `supersededPrs`에 기록한다.
+    """
+    skip = {int(n) for n in (superseded or [])}
+    cands = [p for p in prs if int(p.get("number") or 0) not in skip]
+    if not cands:
+        return None
+    open_ = [p for p in cands if (p.get("state") or "").upper() == "OPEN"]
+    return max(open_ or cands, key=lambda p: (p.get("createdAt") or "", int(p.get("number") or 0)))
+
+
+def fetch_pr(branch: str, superseded: list[int] | None = None) -> dict | None:
+    chosen = select_pr(list_prs(branch), superseded)
+    if chosen is None:
+        return None
+    return _gh_json(["pr", "view", str(chosen["number"]), "--json",
+                     "number,url,state,isDraft,mergeable,author,headRefName,baseRefName,mergeCommit,comments,reviews"])
 
 
 # ---------------------------------------------------------------- 판정
@@ -205,9 +228,9 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
     if risk is None:
         risk = bool(ctx.get("riskSignals"))
 
-    pr = fetch_pr(ctx.get("branch") or f"feature/{key}")
+    pr = fetch_pr(ctx.get("branch") or f"feature/{key}", ctx.get("supersededPrs"))
     if pr is None:
-        raise GateError(f"feature/{key} 브랜치의 PR이 없다")
+        raise GateError(f"feature/{key} 브랜치의 PR이 없다 (재오픈 전 PR {ctx.get('supersededPrs') or []}은 제외)")
     pr_author = ((pr.get("author") or {}).get("login") or "").lower()
 
     agents = root / "AGENTS.md"
@@ -237,7 +260,7 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
 
 def pr_state(key: str) -> dict:
     ctx = load_context(_repo_root())
-    pr = fetch_pr(ctx.get("branch") or f"feature/{key}")
+    pr = fetch_pr(ctx.get("branch") or f"feature/{key}", ctx.get("supersededPrs"))
     if pr is None:
         return {"state": "none"}
     st = (pr.get("state") or "").upper()
@@ -247,6 +270,19 @@ def pr_state(key: str) -> dict:
             # MERGEABLE | CONFLICTING | UNKNOWN — 열린 PR이 base와 충돌하는지 (loop sync가 격리 판단에 쓴다)
             "mergeable": pr.get("mergeable"),
             "mergeCommit": (pr.get("mergeCommit") or {}).get("oid")}
+
+
+def prior_prs(key: str) -> dict:
+    """재오픈 감지용: 이 이슈 브랜치의 머지·닫힌 PR. 열린 PR이 있으면 재오픈으로 보지 않는다."""
+    ctx = load_context(_repo_root())
+    prs = list_prs(ctx.get("branch") or f"feature/{key}")
+    if any((p.get("state") or "").upper() == "OPEN" for p in prs):
+        return {"reopened": False, "prs": []}
+    done = sorted((p for p in prs if (p.get("state") or "").upper() in ("MERGED", "CLOSED")),
+                  key=lambda p: int(p.get("number") or 0))
+    return {"reopened": bool(done),
+            "prs": [{"number": p.get("number"), "state": (p.get("state") or "").lower(), "url": p.get("url"),
+                     "at": p.get("mergedAt") or p.get("closedAt")} for p in done]}
 
 
 # 목록·인용 안에 들여 쓴 펜스도 잡는다. 인라인 `백틱`은 대상이 아니다.
@@ -284,6 +320,9 @@ def main(argv: list[str]) -> int:
             return 1 if contains_approval_token(sys.stdin.read()) else 0
         if cmd == "pr-state" and len(rest) == 1:
             print(json.dumps(pr_state(rest[0]), ensure_ascii=False))
+            return 0
+        if cmd == "prior-prs" and len(rest) == 1:
+            print(json.dumps(prior_prs(rest[0]), ensure_ascii=False))
             return 0
         if cmd == "lint" and rest:
             code, out = lint(rest)

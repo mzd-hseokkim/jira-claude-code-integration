@@ -121,6 +121,7 @@ _AGGREGATE_POLLUTION_KEYS = frozenset({
     "status", "completedSteps", "cachedIssue", "parentEpic", "parentStory",
     "implSelfCheck", "fixSelfCheck",
     "level", "riskSignals", "stackedOn", "activeRole", "ledger",
+    "supersededPrs", "reopen",
 })
 
 LEDGER_STATUSES = frozenset({"open", "followed", "decided", "changed", "failed", "unverified", "filled"})

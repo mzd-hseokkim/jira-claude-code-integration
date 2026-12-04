@@ -228,5 +228,44 @@ class CheckTest(unittest.TestCase):
             self.assertEqual(m.pr_state("K-1"), {"state": "none"})
 
 
+class SelectPrTest(unittest.TestCase):
+    PRS = [
+        {"number": 576, "state": "MERGED", "createdAt": "2026-12-03T09:00:00Z"},
+        {"number": 588, "state": "OPEN", "createdAt": "2026-12-04T02:00:00Z"},
+        {"number": 590, "state": "CLOSED", "createdAt": "2026-12-04T05:00:00Z"},
+    ]
+
+    def test_open_pr_wins_over_newer_closed(self):
+        self.assertEqual(m.select_pr(self.PRS)["number"], 588)
+
+    def test_newest_when_none_open(self):
+        prs = [p for p in self.PRS if p["state"] != "OPEN"]
+        self.assertEqual(m.select_pr(prs)["number"], 590)
+
+    def test_superseded_excluded(self):
+        # 재오픈 직후: 머지된 옛 PR만 있고 start가 supersededPrs에 기록했다 → PR 없음
+        self.assertIsNone(m.select_pr(self.PRS[:1], [576]))
+        self.assertIsNone(m.select_pr([], None))
+
+    def test_reopened_merged_pr_not_reported_as_merged(self):
+        # loop sync가 옛 머지 PR을 보고 done을 다시 부르지 않는다
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "init", "-q", "-b", "main")
+            Path(d, ".jira-context.json").write_text(
+                json.dumps({"branch": "feature/K-1", "supersededPrs": [576]}), encoding="utf-8")
+            cwd = os.getcwd()
+            os.chdir(d)
+            try:
+                with mock.patch.object(m, "list_prs", return_value=self.PRS[:1]):
+                    self.assertEqual(m.pr_state("K-1"), {"state": "none"})
+                    with self.assertRaises(m.GateError):
+                        m.check("K-1", "intent", "L3", False)
+                    self.assertEqual(m.prior_prs("K-1")["prs"][0]["number"], 576)
+                with mock.patch.object(m, "list_prs", return_value=self.PRS[:2]):
+                    self.assertFalse(m.prior_prs("K-1")["reopened"])
+            finally:
+                os.chdir(cwd)
+
+
 if __name__ == "__main__":
     unittest.main()
