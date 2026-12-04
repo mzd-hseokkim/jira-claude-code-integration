@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.77.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.83.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -101,11 +101,11 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 
 | 단계 | 하는 일 | 세션 역할 |
 |---|---|---|
-| start | worktree, 담당자 지정, **등급 판정 → 사람 확정** (라벨 `sdlc-L1/L2/L3`) | — |
-| approach | `work/<KEY>/`에 intent·spec·plan 작성 → 커밋 → draft PR → 승인 요청 → **정지** | — |
+| start | worktree, 담당자 지정, **등급 판정 → 사람 확정** (라벨 `sdlc-L1/L2/L3`). 재오픈된 이슈면 재오픈 모드 | — |
+| approach | `work/<KEY>/`에 intent·spec·plan 작성 → 커밋 전 lint → draft PR → 승인 요청(또는 미결 질문) → **정지** | — |
 | test-write | plan 승인을 스크립트로 확인 → 수용 조건(AC)마다 테스트 → 올바른 이유로 실패하는지 확인 → 테스트만 커밋 | `test-writer` |
 | impl | 테스트를 통과시키는 구현, 계획과 달라진 점 기록, 지속 지식을 공통 문서로 옮기기 | `implementer` (테스트 수정 불가) |
-| verify | `AGENTS.md` 검사 명령을 먼저 스크립트로 실행(실패하면 LLM 검증 생략), 통과하면 새 컨텍스트에서 AC마다 충족/미충족/미확인 판정, `evidence/verification.md` | `verifier` (코드 수정 불가) |
+| verify | `AGENTS.md` 검사 명령을 먼저 스크립트로 실행(실패하면 LLM 검증 생략), 통과하면 새 컨텍스트에서 AC마다 충족/미충족/미확인 판정하고, 이슈 원문으로 **이슈 해결**을 따로 판정, `evidence/verification.md` | `verifier` (코드 수정 불가) |
 | pr | PR 본문 재생성. 사람이 draft를 풀면 Jira "검토 중" | — |
 | done | GitHub에서 머지를 확인한 뒤에만 Jira "완료" | — |
 
@@ -113,9 +113,10 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 
 한 태스크를 **다음 사람 게이트까지** 진행합니다. L2·L3는 승인 전이면 approach 뒤에서, 승인 뒤면 verify 통과("리뷰 요청 준비됨")에서 멈춥니다. 각 단계는 **새 sub-agent**로 실행되어 test-write·impl·verify가 서로 다른 컨텍스트에서 돕니다 (start: haiku / approach: opus / test-write·impl: sonnet / verify: opus, L1은 sonnet).
 
-- **검증 판정**: 검증 세션은 "증거를 열어보기 전엔 전부 미충족"(Default-FAIL)으로 판정합니다. AC별 판정 수와 Critical 건수가 구조화된 값으로 나오고, 게이트는 이 값을 코드로 판정합니다. 통과 = 미충족 0, 검사 통과, Critical 0.
+- **검증 판정**: 검증 세션은 "증거를 열어보기 전엔 전부 미충족"(Default-FAIL)으로 판정합니다. AC별 판정 수와 Critical 건수가 구조화된 값으로 나오고, 게이트는 이 값을 코드로 판정합니다. 통과 = 미충족 0, 검사 통과, Critical 0, 이슈 해결이 "미해결" 아님.
+- **이슈 해결 판정**: 수용 조건을 모두 충족해도 이슈가 고쳐졌다는 뜻은 아닙니다. 검증 세션이 이슈의 재현 절차·기대 동작과 대조해 해결/미해결/미확인/해당 없음을 따로 냅니다. 재현을 실제로 밟은 증거(e2e·실행 로그·캡처)가 있어야 "해결"이고, 외부 성질을 대역으로 꾸민 테스트는 증거가 아닙니다. "미확인"이면 완료 요약 첫 줄에 "이슈 재현은 사람이 확인해야 합니다"가 나옵니다.
 - **fix 루프**: 미통과면 구현 역할의 수정 agent가 lint·typecheck·이 작업의 테스트만 도는 싼 센서 루프(최대 5회)로 수렴시킨 뒤 delta 재검증을 1회 돌립니다. 바깥 루프 상한은 2회. 수정 agent도 테스트는 못 고칩니다 — 테스트가 틀렸다고 판단하면 멈추고 사람에게 넘깁니다(`test_dispute`).
-- **중단 조건**: 미충족 AC가 2건 이상이면서 30%를 넘거나 Critical ≥ 3이면 "스코프 누락"으로 보고 fix 루프에 들어가지 않습니다.
+- **중단 조건**: 미충족 AC가 2건 이상이면서 30%를 넘거나 Critical ≥ 3이거나 이슈가 "미해결"이면 "스코프 누락"으로 보고 fix 루프에 들어가지 않습니다. 설계가 이슈와 어긋난 것은 구현 수정으로 메울 수 없습니다.
 
 제어 흐름 전체는 프롬프트가 아니라 **Workflow 스크립트**(`scripts/auto.workflow.js`)가 결정론적으로 실행합니다.
 
@@ -147,6 +148,8 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 
 **승인은 PR 코멘트 한 줄**로 남깁니다: `APPROVE plan 3f1b7d5` (L3는 `APPROVE intent …`, `APPROVE spec …`). `scripts/sdlc-gate.py`가 작성자 계정이 승인자인지, 그 SHA 시점의 산출물이 지금(HEAD)과 같은지를 확인합니다. rebase로 SHA가 바뀌어도 내용이 같으면 승인은 유지됩니다. 승인 뒤 산출물을 고치면 다시 승인받아야 합니다. 에이전트는 이 형식의 글을 쓸 수 없습니다(jira-cli·hook이 거부).
 
+**승인 요청에서 볼 것.** 승인 요청 코멘트는 바뀌는 동작, 결정할 것, 위험을 담습니다. 버그 이슈면 "재현 결과"(이슈 재현 절차를 그대로 밟으면 화면에 무엇이 보이는지)가 더해집니다. "결정할 것" 맨 앞에는 이슈 기대 동작 중 어느 수용 조건으로도 확인되지 않는 것을 둡니다. 설계가 확인하지 않은 외부 가정(외부 사이트 화면, 실제 데이터)에 기대면 "위험"에 `미확인 가정 / 틀리면`으로 적힙니다. 에이전트가 볼 수 없는데 설계가 그 가정에 달렸으면 승인 대신 관찰을 요청하는 질문이 옵니다.
+
 ---
 
 ## 3. Jira 연계 모델
@@ -174,11 +177,11 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 | 단계 | 상태 전이 | 라벨 | 코멘트 | 첨부 |
 |---|---|---|---|---|
 | `init` | — | — | Worktree Initialized | — |
-| `start` | 할 일 → **진행 중** (+ 담당자를 나로) | `sdlc-Lx` | Start Work, SDLC Level (등급·위험 신호·확정자) | — |
+| `start` | 할 일 → **진행 중** (+ 담당자를 나로) | `sdlc-Lx` | Start Work, SDLC Level (등급·위험 신호·확정자), 재오픈이면 Reopened (이전 PR·원인 분류) | — |
 | `approach` | — | — | Approval Requested (산출물·커밋·PR) | `<KEY>.spec.md`, `<KEY>.plan.md` (L3는 intent) |
 | `test-write` | — | — | Plan Approved (승인자·SHA, 스크립트가 읽은 그대로), Tests Written | — |
 | `impl` | — | — | Implementation Complete | — |
-| `verify` | — | — | Verification (AC 판정 요약·검증 주체 서명) | `<KEY>.verification.md` |
+| `verify` | — | — | Verification (AC 판정 요약·이슈 해결 판정·검증 주체 서명) | `<KEY>.verification.md` |
 | `pr` | 진행 중 → **검토 중** (사람이 draft를 푼 뒤) | — | Review Requested | — |
 | `done` | 검토 중 → **완료** (머지 확인 뒤) | — | Task Completed (머지 커밋 SHA) | — |
 
@@ -249,7 +252,7 @@ A가 `discover`·`create`로 요구사항과 티켓을 만들고 B가 `start`/`a
 
 - test-write가 실패 테스트를 **구현보다 먼저, 따로** 커밋합니다(`test(<KEY>): …`).
 - impl 세션은 테스트 파일을 고칠 수 없고(`guard-test-files.js` hook), 억제 주석·분석 제외 설정도 넣지 않습니다.
-- verify 세션은 새 컨텍스트에서 spec과 diff만 보고 판정하며 코드를 고치지 않습니다.
+- verify 세션은 새 컨텍스트에서 spec, diff, 이슈 원문만 보고 판정하며 코드를 고치지 않습니다.
 - 현재 역할은 worktree `.jira-context.json`의 `activeRole`로 표시되고 hook이 읽습니다. 표준 03의 `AGENT_ROLE` 환경변수가 있으면 그쪽이 우선합니다.
 
 커밋 단위: `docs(<KEY>)` spec·plan → `test(<KEY>)` → `feat|fix(<KEY>)` → `docs(<KEY>)` 지속 지식 옮기기 → `docs(<KEY>)` verification. 각 단계는 자기가 만든 파일만 add합니다.
@@ -258,9 +261,10 @@ A가 `discover`·`create`로 요구사항과 티켓을 만들고 B가 `start`/`a
 
 | 게이트 | 기준 |
 |---|---|
+| 산출물 커밋 (L2·L3) | `sdlc-gate.py lint --key <KEY>` 통과 — 코드 블록 없음. 버그 이슈면 spec "버그" 절의 현재 동작(재현 절차와 실제 결과)과 첫 수용 조건 `AC-01 [재현]: 이슈 재현 절차를 기본 설정 그대로 밟으면 <기대 동작>`. intent 미결 질문마다 spec "결정 사항"에 `결정: @<login>(<코멘트 URL>, 날짜)` |
 | 구현 시작 (L2·L3) | `sdlc-gate.py check <KEY> plan` 통과 — 승인자 계정, 승인 SHA 시점과 HEAD의 산출물 동일 |
-| 리뷰 요청 준비됨 | 미충족 AC 0, 검사 통과(또는 검사 없음), Critical 0. 미확인 AC는 사유와 함께 허용 |
-| fix 루프 진입 | 미충족 AC가 1건이거나 30% 이하, 그리고 Critical < 3 (아니면 스코프 누락으로 즉시 중단) |
+| 리뷰 요청 준비됨 | 미충족 AC 0, 검사 통과(또는 검사 없음), Critical 0, 이슈 "미해결" 아님. 미확인 AC·이슈 해결 미확인은 사유와 함께 허용 |
+| fix 루프 진입 | 미충족 AC가 1건이거나 30% 이하, Critical < 3, 이슈 "미해결" 아님 (아니면 스코프 누락으로 즉시 중단) |
 | fix 루프 상한 | 바깥 2회, 안쪽 센서 루프 5회 |
 | done | PR이 GitHub에서 MERGED |
 
@@ -268,7 +272,7 @@ A가 `discover`·`create`로 요구사항과 티켓을 만들고 B가 `start`/`a
 
 | `deferredKind` | 뜻 | 권장 조치 |
 |---|---|---|
-| `scope-shortfall` | 미충족 AC가 많음 | 계획 수정 후 재승인, 직접 보완 후 `verify`, 또는 미충족 범위를 새 이슈로 |
+| `scope-shortfall` | 미충족 AC가 많거나 이슈가 "미해결" | 계획 수정 후 재승인, 직접 보완 후 `verify`, 또는 미충족 범위를 새 이슈로 |
 | `gate-exhausted` | fix 루프로 수렴 실패 | `work/<KEY>/evidence/verification.md` 확인 → worktree에서 수정 → `verify` |
 | `stage-failed` | 어떤 단계가 실패 | 실패 단계부터 직접: `/jira-task <단계> <KEY>` |
 | `test-dispute` | 구현 세션이 테스트가 틀렸다고 판단 | 테스트를 고칠지 결정 → `test-write` 또는 `impl` |
@@ -281,6 +285,16 @@ A가 `discover`·`create`로 요구사항과 티켓을 만들고 B가 `start`/`a
 ### 중단 후 재개
 
 모든 단계는 `.jira-context.json`의 `completedSteps`에 기록됩니다. `auto`나 `loop`를 다시 실행하면 끝난 단계는 건너뛰고, 승인 대기였던 태스크는 승인부터 다시 확인합니다.
+
+### 재오픈된 이슈
+
+PR이 머지된 뒤 테스트에서 다시 열린 이슈는 `start`부터 다시 실행합니다(이전 worktree가 남아 있으면 먼저 `clean`). `start`가 같은 브랜치의 머지·닫힌 PR을 찾아 재오픈 모드로 들어갑니다.
+
+- 지워진 원격 브랜치의 추적 참조를 정리합니다(`git fetch --prune`).
+- 재오픈 코멘트를 읽어 원인을 분류합니다. 분류는 재현 미검증, 가정 오류, 범위 누락, 회귀, 환경 차이, 기타입니다. 결과는 Jira `Reopened` 코멘트에 남습니다.
+- 이전 PR 번호를 context `supersededPrs`에 기록합니다. 승인 확인과 PR 상태 판정은 이 PR을 뺍니다. 그래서 옛 승인으로 단계를 건너뛰거나, `loop`가 옛 머지를 보고 이슈를 다시 완료로 옮기지 않습니다.
+- `approach`는 이전 산출물을 승인된 것으로 보지 않고 처음부터 다시 씁니다. 새 판의 문제 절에 이전 수정이 실패한 이유가 들어갑니다. PR은 새 draft로 엽니다.
+- 재검증 결과는 review-log에 원인과 함께 남습니다. `python3 scripts/analyze-review-log.py --input docs/review-log/_index.jsonl`이 "검증 통과 뒤 재오픈" 건수와 원인 분포를 보여 줍니다.
 
 ### v0.69 이하에서 올라올 때
 
@@ -504,6 +518,8 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 | `401 Unauthorized` | 토큰 만료·오타. `/jira setup`으로 재등록 |
 | approach가 "원격 저장소와 gh 로그인을 준비"하라며 멈춤 | 표준은 PR로만 반영합니다. `git remote add origin …`, `gh auth login` 후 재실행 |
 | 승인했는데 test-write가 "승인 대기"로 멈춤 | `sdlc-gate.py check <KEY> plan` 출력의 `rejected` 사유 확인 — 승인자 표에 없는 계정, SHA 오타, 승인 뒤 spec·plan 수정(재승인 필요) |
+| approach가 spec을 커밋하지 않고 lint 결과를 보여 줌 | `sdlc-gate.py lint --key` 규칙 위반. `bug-section`·`repro-ac`는 버그 이슈의 재현 절차가 spec에 없는 것, `open-questions`는 intent 미결 질문에 사람의 결정 기록이 없는 것 — 이 경우 에이전트가 PR에 질문을 남기고 멈추니 답을 코멘트로 주세요 |
+| 재오픈된 이슈에서 approach가 이전 산출물로 넘어감 | start를 다시 실행하지 않아 `supersededPrs`가 없음. `/jira-task start <KEY>`로 재오픈 모드를 거칩니다 |
 | 에이전트가 "테스트 파일을 고치지 않는다"며 거부됨 | 구현 세션의 정상 동작. 테스트가 틀렸으면 사유를 남기고 `/jira-task test-write <KEY>` |
 | auto 실행 시 `scriptPath must be a script path this tool returned…` | 플러그인 경로가 워킹 디렉터리에 없음. `python3 <plugin>/scripts/ensure-workflow-dir.py` 후 세션 재시작(또는 `/add-dir <출력된 dir>`) |
 | auto가 "cwd 불일치"로 중단 | worktree가 아닌 곳에서 실행. 해당 worktree로 이동해 재실행 (`loop`는 자동 처리) |
