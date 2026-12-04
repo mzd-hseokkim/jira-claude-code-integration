@@ -145,7 +145,7 @@ function render(taskId, r) {
   const m = r.metrics || {}
   switch (r.status) {
     case 'completed':
-      return `✅ 리뷰 요청 준비됨 — ${taskId}\n- 수용 조건: ${m.acMet}/${m.acTotal} 충족 (미확인 ${m.acUnverified})\n- fix loop: ${r.fixAttempts}회\n- PR: ${pr} (draft)\n\ndiff와 검증 결과를 직접 확인한 뒤 \`gh pr ready <번호>\`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.\n머지 뒤: \`$jira-task-done ${taskId}\``
+      return `✅ 리뷰 요청 준비됨 — ${taskId}\n${m.issueResolved === 'unverified' ? '- ⚠ 이슈 재현은 사람이 확인해야 합니다 — verification.md "직접 확인할 것" 첫 줄\n' : ''}- 수용 조건: ${m.acMet}/${m.acTotal} 충족 (미확인 ${m.acUnverified})\n- fix loop: ${r.fixAttempts}회\n- PR: ${pr} (draft)\n\ndiff와 검증 결과를 직접 확인한 뒤 \`gh pr ready <번호>\`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.\n머지 뒤: \`$jira-task-done ${taskId}\``
     case 'awaiting_approval':
       if (r.awaitingKind === 'answers') {
         return `⏸ 답변 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)\n\n승인자가 PR의 질문에 답하면 runner를 다시 실행하세요. spec에 반영하고 승인을 요청합니다.`
@@ -158,7 +158,7 @@ function render(taskId, r) {
     case 'aborted':
       return `❌ Auto 모드 중단: ${r.failedStage} 단계 실패\n원인: ${r.reason}\n현재 진행: ${steps}\n해결 후 다시 실행하거나 해당 단계를 직접 실행하세요: \`$jira-task-${r.failedStage === 'verify-fix' ? 'impl' : r.failedStage} ${taskId}\``
     case 'scope_shortfall':
-      return `❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 ${m.acUnmet}/${m.acTotal}, Critical ${m.criticalCount}건 (기준: 미충족 2건 이상이면서 30% 초과, 또는 Critical 3건 이상)\n${unmet}\n단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. plan.md·spec.md를 고쳐 재승인받거나, 직접 보완한 뒤 \`$jira-task-verify ${taskId}\`, 또는 미충족 범위를 새 이슈로 나누세요.`
+      return `❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 ${m.acUnmet}/${m.acTotal}, Critical ${m.criticalCount}건${m.issueResolved === 'unresolved' ? ', 이슈 미해결' : ''} (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)\n${unmet}\n단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. plan.md·spec.md를 고쳐 재승인받거나, 직접 보완한 뒤 \`$jira-task-verify ${taskId}\`, 또는 미충족 범위를 새 이슈로 나누세요.`
     case 'fix_unconverged':
       return `❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트로 수렴하지 않았습니다 (inner loop ${r.innerLoopIterations}회)\n마지막 센서 출력: ${r.sensorSummary || '-'}\nworktree에서 직접 고친 뒤: \`$jira-task-verify ${taskId}\``
     case 'fix_exhausted':

@@ -34,10 +34,11 @@ Scripts: <플러그인 scripts 절대경로>
 <L1이면 이슈 AC 또는 PR 본문 "변경 내용"을 여기에 붙인다>
 test 커밋: <context testWrite.commit | 없음(사유: testWriteSkipped)>
 껍데기 커밋: <context testWrite.stubCommit | 없음>
+이슈 원문: <scratchpad>/<TASK-ID>.issue.md (재현 절차·기대 동작, 재오픈 사유)
 약속 장부: <D-01 [user:approach] src/order/ 밖 수정 금지 … 한 줄씩 | 없음>
 검사 결과: <통과 — `<command>` (<durationSec>초, verify-checks.py) | 명령 없음 — 직접 찾는다>
 
-agents/jira-reviewer.md의 절차(변경 확인 → 수용 조건별 판정 → 검사 실행 → 독립 검증)와 출력 형식을 그대로 따른다.
+agents/jira-reviewer.md의 절차(변경 확인 → 수용 조건별 판정 → 이슈 해결 판정 → 검사 실행 → 독립 검증)와 출력 형식을 그대로 따른다.
 구현 세션의 설명·Jira 코멘트는 근거로 쓰지 않는다. 파일을 고치지 않는다. 승인 어휘를 쓰지 않는다.
 ```
 

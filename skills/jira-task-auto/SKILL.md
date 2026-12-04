@@ -84,6 +84,7 @@ settings.json에 등록했습니다 — 새 세션부터 자동 적용됩니다.
 **`completed`** — 리뷰 요청 준비됨:
 ```
 ✅ 리뷰 요청 준비됨 — <TASK-ID>
+- ⚠ 이슈 재현은 사람이 확인해야 합니다 — verification.md "직접 확인할 것" 첫 줄   ← metrics.issueResolved가 unverified일 때만
 - 수용 조건: <metrics.acMet>/<metrics.acTotal> 충족 (미확인 <acUnverified>)
 - fix loop: <fixAttempts>회
 - PR: <prUrl> (draft)
@@ -127,7 +128,7 @@ plan이나 약속에 적힌 선택을 바꿔야 해서 멈췄습니다. 바꿀�
 
 **`scope_shortfall`**:
 ```
-❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 <acUnmet>/<acTotal>, Critical <criticalCount>건 (기준: 미충족 2건 이상이면서 30% 초과, 또는 Critical 3건 이상)
+❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 <acUnmet>/<acTotal>, Critical <criticalCount>건<issueResolved가 unresolved면 ", 이슈 미해결"> (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)
 <unmet 목록>
 단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. 선택지:
 1. 계획을 고친다 — plan.md·spec.md 수정 후 재승인 (수용 조건을 바꾸면 spec도 다시 승인받습니다)

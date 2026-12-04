@@ -36,6 +36,7 @@ allowed-tools:
 - 등급: context `level`. base: context `stackedOn.branch` 또는 `baseBranch`.
 - 수용 조건: L2·L3는 `work/<TASK-ID>/spec.md`. L1은 `cachedIssue`의 AC(없으면 PR 본문 "변경 내용"의 바뀌는 동작).
 - test 커밋: context `testWrite.commit`(rebase 뒤라면 검증 세션이 커밋 메시지로 다시 찾는다), 생략 사유 `testWriteSkipped`. 껍데기 커밋: `testWrite.stubCommit`(없으면 "없음").
+- 이슈 원문: `cachedIssue`의 summary·issuetype·description을 `<scratchpad>/<TASK-ID>.issue.md`에 그대로 쓴다(요약·편집하지 않는다). context `reopen`이 있으면 `reopen.cause`·`note`와, `jira-cli.py get <TASK-ID> --fields comment`에서 `reopen.since` 이후 코멘트 본문을 덧붙인다. 검증 세션이 이 파일로 "이슈 해결"을 판정한다.
 - 약속 장부: context `ledger`의 항목마다 `id`·`source`·`criterion`(없으면 `text`) 한 줄. 구현 세션이 적은 `status`·`evidence`는 넘기지 않는다. 없으면 "없음".
 
 ### Step 1.5: 검사 실행 (스크립트 판정, LLM 검증 전)
@@ -49,7 +50,7 @@ python3 "<scripts>/verify-checks.py" "<worktree>" > "<scratchpad>/verify-checks.
 - **exit 1** (`fail`): Step 2를 하지 않는다. `outputTail`을 읽어 원인을 나눈다.
   - **실행 환경 문제**(Docker 미실행, JDK·런타임·bash 없음, 의존성 내려받기·네트워크 실패처럼 코드를 고쳐도 풀리지 않는 것. Bash 도구가 시간 초과로 끊겨 `exit=` 줄이 없을 때도 여기에 넣고 원인을 "검사 시간 초과"로 적는다): 검증이 일어나지 않았으므로 Step 3~5(review-log 포함)를 하지 않고 역할 표시만 지운 뒤(`--patch '{"activeRole":null}'`) 원인 한 줄과 명령을 알리고 멈춘다. "환경을 고친 뒤 `/jira-task verify <TASK-ID>`를 다시 실행하세요". auto wrapper면 result=failed, failureReason="검사 환경 문제: <원인>".
   - **코드 문제**: 아래를 검증 결과로 삼아 Step 3부터 진행한다(결과: 검증 미통과).
-    - `verify-metrics`: acTotal=<AC 수>, acMet 0, acUnmet 0, acUnverified=<AC 수>, checksPassed false, criticalCount 1, warningCount 0, infoCount 0. `verify-timings`: checksSec=`durationSec`, 나머지 null.
+    - `verify-metrics`: acTotal=<AC 수>, acMet 0, acUnmet 0, acUnverified=<AC 수>, checksPassed false, criticalCount 1, warningCount 0, infoCount 0, issueResolved unverified. `verify-timings`: checksSec=`durationSec`, 나머지 null.
     - 수용 조건별 판정: 모두 "미확인 — 검사 실패로 판정하지 않음". 실행한 검사: 명령, exit code, 실패한 task·테스트 이름과 메시지(5줄 이내). 독립 검증 Critical 1건: "검사 실패: <요약>". 직접 확인할 것: "검사 실패 — 수용 조건 판정 전".
     - auto `unmet`: 실패한 task·테스트마다 한 줄씩 `검사 실패: <task·테스트 이름> — <메시지>` (수정 agent가 이것만 보고 고친다).
     - review-log findings: `[{"severity":"Critical","file":"<실패 위치 | 빈 값>","line":0,"category":"checks","message":"검사 실패: <요약>"}]`.
@@ -61,7 +62,7 @@ Step 1.5가 `pass`·`none`일 때만 한다. `refs/verifier-mode.md`대로 분�
 
 ### Step 3: 증거 저장
 
-- **L2·L3**: 플러그인 `templates/sdlc/verification.md`를 Read해 `work/<TASK-ID>/evidence/verification.md`를 쓴다(표준 사본 표시·안내 주석은 지운다). "수용 조건별 판정" 표, "실행한 검사"(명령과 결과 요약), "독립 검증"(양식대로 목록 한 줄씩: `- [Critical|Warning] <파일:라인> — <요약>. 처리: <작업 담당자 판단 대기 | 수정함 | 후속 이슈>`)에 결과를 옮긴다. 검증 결과에 "약속 판정"이 있으면 "수용 조건별 판정" 표 바로 아래에 같은 형식의 표로 옮긴다. `verify-metrics`·`verify-timings` 블록은 파일 맨 위에 그대로 두고, 제목 바로 아래에 "결과"와 "직접 확인할 것"을 둔다. 화면 캡처 등은 같은 `evidence/`에 둔다.
+- **L2·L3**: 플러그인 `templates/sdlc/verification.md`를 Read해 `work/<TASK-ID>/evidence/verification.md`를 쓴다(표준 사본 표시·안내 주석은 지운다). "수용 조건별 판정" 표, "실행한 검사"(명령과 결과 요약), "독립 검증"(양식대로 목록 한 줄씩: `- [Critical|Warning] <파일:라인> — <요약>. 처리: <작업 담당자 판단 대기 | 수정함 | 후속 이슈>`)에 결과를 옮긴다. 검증 결과에 "약속 판정"이 있으면 "수용 조건별 판정" 표 바로 아래에 같은 형식의 표로 옮긴다. `verify-metrics`·`verify-timings` 블록은 파일 맨 위에 그대로 두고, 제목 바로 아래에 "결과", "이슈 해결", "직접 확인할 것"을 둔다. 화면 캡처 등은 같은 `evidence/`에 둔다.
   ```bash
   # 재검증(fix 루프, base 충돌 해결 뒤)이면 기존 verification.md를 새 결과로 덮어쓰고 새 커밋으로 남긴다
   git add work/<TASK-ID>/evidence/
@@ -75,7 +76,7 @@ Step 1.5가 `pass`·`none`일 때만 한다. `refs/verifier-mode.md`대로 분�
 ```bash
 date +%s   # VERIFY_END
 set +e
-SUBAGENT_RESULT_JSON='{"result":"<검증 통과|검증 미통과>","findings":[{"severity","file","line","category","message"}...],"timings":{"acSec":..,"checksSec":..,"qualitySec":..,"totalSec":<END-START>}}' \
+SUBAGENT_RESULT_JSON='{"result":"<검증 통과|검증 미통과>","issueResolved":"<resolved|unresolved|unverified|n/a>","reopenCause":<context reopen.cause 문자열 | null>,"findings":[{"severity","file","line","category","message"}...],"timings":{"acSec":..,"checksSec":..,"qualitySec":..,"totalSec":<END-START>}}' \
   bash "<scripts>/append-review-log-wrapper.sh" "<TASK-ID>"
 set -e
 ```
@@ -92,6 +93,7 @@ set -e
    ```markdown
    ## Verification
    - 결과: 검증 통과 | 검증 미통과
+   - 이슈 해결: 해결 | 미해결 | 미확인 | 해당 없음 — <근거 한 줄>
    - 직접 확인할 것: <머지 판단에 영향이 큰 1~3건 | 없음>
    - 수용 조건: 충족 <n> / 미충족 <n> / 미확인 <n>
    - 검사: <명령> <통과 | 실패 n건>
@@ -110,7 +112,7 @@ set -e
 ```bash
 python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> verify "-" \
     "<worktree>/.jira-context.json" "<repoRoot>/.jira-context.json" \
-    --patch '{"activeRole":null,"verifyResult":{"result":"검증 통과","acMet":<n>,"acTotal":<n>,"acUnverified":<n>}}'
+    --patch '{"activeRole":null,"verifyResult":{"result":"검증 통과","acMet":<n>,"acTotal":<n>,"acUnverified":<n>,"issueResolved":"<resolved|unresolved|unverified|n/a>"}}'
 # 미통과: step 자리에 "-"를 주고 같은 patch(result만 "검증 미통과")
 ```
 
@@ -119,6 +121,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> verify "-" \
 ---
 ✅ **리뷰 요청 준비됨** — <TASK-ID>
 
+- 이슈 해결: <해결 | 해당 없음 | 미확인 — 이슈 재현 절차는 사람이 밟아 확인해야 합니다>
 - 직접 확인할 것: <머지 판단에 영향이 큰 1~3건 | 없음>
 - 수용 조건: <n>/<n> 충족 (미확인 <n> — 사유는 verification.md)
 - 검사: <명령> 통과

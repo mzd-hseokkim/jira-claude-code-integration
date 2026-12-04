@@ -79,7 +79,7 @@ const VERIFY_SCHEMA = {
     ...STAGE_SCHEMA.properties,
     metrics: {
       type: 'object',
-      required: ['acTotal', 'acMet', 'acUnmet', 'acUnverified', 'checksPassed', 'criticalCount', 'warningCount', 'infoCount'],
+      required: ['acTotal', 'acMet', 'acUnmet', 'acUnverified', 'checksPassed', 'criticalCount', 'warningCount', 'infoCount', 'issueResolved'],
       properties: {
         acTotal: { type: 'integer' },
         acMet: { type: 'integer' },
@@ -89,6 +89,8 @@ const VERIFY_SCHEMA = {
         criticalCount: { type: 'integer' },
         warningCount: { type: 'integer' },
         infoCount: { type: 'integer' },
+        // 수용 조건과 별개로 이슈 재현 절차가 해결됐는지 (agents/jira-reviewer.md 2.6)
+        issueResolved: { type: 'string', enum: ['resolved', 'unresolved', 'unverified', 'n/a'] },
       },
     },
     // fix agent 입력 — 미충족 AC·Critical·실패 검사를 한 줄씩 (본문 전체 금지)
@@ -356,7 +358,8 @@ while (!done.has('verify')) {
   // 미충족 AC 2건 이상이면서 30% 초과, 또는 Critical ≥ 3 → 단일 fix agent로 못 메우는 scope 누락 → 사용자 위임.
   // (비율만 보면 AC가 1~2개인 작업은 하나만 빠져도 50~100%라 fix loop에 들어가지 못한다 — 드라이런 DEMO-4)
   const unmetRatio = m.acTotal > 0 ? m.acUnmet / m.acTotal : 0
-  if ((m.acUnmet >= 2 && unmetRatio > 0.3) || m.criticalCount >= 3) {
+  // issueResolved=unresolved는 설계가 이슈 기대 동작과 어긋난 것 — 구현 수정으로 못 메우므로 사용자에게 넘긴다.
+  if ((m.acUnmet >= 2 && unmetRatio > 0.3) || m.criticalCount >= 3 || m.issueResolved === 'unresolved') {
     return { status: 'scope_shortfall', metrics: m, unmet: g.r.unmet, fixAttempts, innerLoopIterations, ...base() }
   }
 

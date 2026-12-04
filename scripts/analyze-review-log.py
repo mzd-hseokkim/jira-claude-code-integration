@@ -26,6 +26,8 @@ _index.jsonl 을 입력으로 받아 누적 review 통계를 출력합니다.
     2. severity별 finding 분포 (severityCounts 합산)
     3. outcome 빈도 (pass/fail/warn)
     4. FP 비율 (현 단계: 0.0% — 스키마 확장 시 자동 반영)
+    5. 이슈 해결 판정 분포 (issueResolved가 있는 엔트리)
+    6. 재오픈 태스크 수와 원인 분포 (reopenCause가 있는 엔트리)
 
 ## 주의
 
@@ -53,6 +55,11 @@ class AggregateResult(NamedTuple):
     findings_total: int
     fp_total: int
     skipped: int
+    # v0.82.0 — 이슈 해결 판정과 재오픈 (구 로그에는 없음)
+    issue_resolved_freq: Counter = Counter()
+    passed_tasks: int = 0          # 검증 통과가 한 번이라도 있는 태스크 수
+    reopened_tasks: int = 0        # 재오픈 뒤 다시 검증한 태스크 수 (reopenCause가 있는 엔트리)
+    reopen_causes: Counter = Counter()
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +201,9 @@ def aggregate(
     outcome_freq: Counter = Counter()
     findings_total = 0
     fp_total = 0
+    issue_resolved_freq: Counter = Counter()
+    passed: set = set()
+    reopen_cause_by_task: dict = {}
 
     SEVERITY_KEYS = ("critical", "high", "medium", "low", "info")
 
@@ -231,6 +241,13 @@ def aggregate(
         if fp is True:
             fp_total += 1
 
+        if isinstance(entry.get("issueResolved"), str):
+            issue_resolved_freq[entry["issueResolved"]] += 1
+        if outcome == "pass":
+            passed.add(entry.get("taskId"))
+        if isinstance(entry.get("reopenCause"), str):
+            reopen_cause_by_task.setdefault(entry.get("taskId"), entry["reopenCause"])
+
     return AggregateResult(
         cumulative_review_count=cumulative,
         severity_dist=severity_dist,
@@ -238,6 +255,10 @@ def aggregate(
         findings_total=findings_total,
         fp_total=fp_total,
         skipped=0,  # skipped는 외부에서 주입 (iter_entries의 skipped_out)
+        issue_resolved_freq=issue_resolved_freq,
+        passed_tasks=len(passed),
+        reopened_tasks=len(reopen_cause_by_task),
+        reopen_causes=Counter(reopen_cause_by_task.values()),
     )
 
 
@@ -288,6 +309,19 @@ def format_report(result: AggregateResult, top: int, skipped: int) -> str:
         )
     else:
         lines.append("    0.0%  (0/0 findings)")
+
+    # 5. 이슈 해결 판정 (v0.82.0+ 엔트리만)
+    if result.issue_resolved_freq:
+        lines.append("\n[5] 이슈 해결 판정")
+        for k, count in result.issue_resolved_freq.most_common():
+            lines.append(f"    {k:<10}: {count:>6}건")
+
+    # 6. 검증 통과 뒤 재오픈 — 재현 수용 조건·이슈 해결 판정이 효과를 내는지 보는 지표
+    if result.reopened_tasks:
+        rate = result.reopened_tasks / result.passed_tasks * 100 if result.passed_tasks else 0.0
+        lines.append(f"\n[6] 재오픈: {result.reopened_tasks}건 / 검증 통과 태스크 {result.passed_tasks}건 ({rate:.1f}%)")
+        for cause, count in result.reopen_causes.most_common():
+            lines.append(f"    {cause}: {count}건")
 
     # 풋터
     lines.append("\n" + "-" * 50)

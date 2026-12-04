@@ -15,6 +15,7 @@ Exit codes:
 
 Subagent JSON shape:
     { "result": "검증 통과"|"검증 미통과" (구버전: "Approve"|"Request Changes"|"Needs Discussion"),
+      "issueResolved": "resolved"|"unresolved"|"unverified"|"n/a" (선택), "reopenCause": "<분류>" (선택, 재오픈 이슈),
       "findings": [{"severity", "file", "line", "category", "message"}, ...], ... }
 """
 
@@ -109,6 +110,10 @@ def main():
     }
     if isinstance(raw.get("timings"), dict):
         entry["timings"] = raw["timings"]
+    if raw.get("issueResolved") in ("resolved", "unresolved", "unverified", "n/a"):
+        entry["issueResolved"] = raw["issueResolved"]  # 수용 조건과 별개로 이슈 재현이 해결됐는지 (v0.82.0)
+    if isinstance(raw.get("reopenCause"), str) and raw["reopenCause"]:
+        entry["reopenCause"] = raw["reopenCause"]  # 재오픈된 이슈의 검증 — 원인 분류는 start가 정한다
     if raw.get("deltaReview") is True:
         entry["deltaReview"] = True  # fix loop 재리뷰(delta 모드) — retro에서 full/delta 판정 품질 분리 추적
     if not redact_import_ok:
@@ -153,6 +158,7 @@ def main():
         "timestamp": timestamp,
         "outcome": outcome,
         "severityCounts": sev_counts,
+        **{k: entry[k] for k in ("issueResolved", "reopenCause") if k in entry},
     }, ensure_ascii=False)
     with open(index_path, "a", encoding="utf-8") as f:
         f.write(index_line + "\n")

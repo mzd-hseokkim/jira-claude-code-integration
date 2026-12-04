@@ -292,5 +292,28 @@ class TestMissingTimestampSkipped(unittest.TestCase):
 
 import argparse  # noqa: E402 (필요 시 모듈 내 참조)
 
+
+class TestIssueResolutionAndReopen(unittest.TestCase):
+    def test_counts_issue_resolved_and_reopened_tasks(self):
+        entries = [
+            make_entry("K-1", outcome="pass", issueResolved="unverified"),
+            make_entry("K-2", outcome="pass", issueResolved="resolved"),
+            make_entry("K-1", outcome="pass", issueResolved="resolved", reopenCause="가정 오류"),
+            make_entry("K-3", outcome="fail"),  # 구 엔트리: issueResolved 없음
+        ]
+        r = aggregate(iter(entries), since=None)
+        self.assertEqual(r.issue_resolved_freq, {"unverified": 1, "resolved": 2})
+        self.assertEqual((r.passed_tasks, r.reopened_tasks), (2, 1))
+        self.assertEqual(r.reopen_causes, {"가정 오류": 1})
+        report = format_report(r, top=10, skipped=0)
+        self.assertIn("[6] 재오픈: 1건 / 검증 통과 태스크 2건 (50.0%)", report)
+
+    def test_old_logs_have_no_new_sections(self):
+        r = aggregate(iter([make_entry()]), since=None)
+        report = format_report(r, top=10, skipped=0)
+        self.assertNotIn("[5]", report)
+        self.assertNotIn("[6]", report)
+
+
 if __name__ == "__main__":
     unittest.main()
