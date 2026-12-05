@@ -63,6 +63,16 @@ test('verify 미통과 → fix(implementer) → delta 재검증 → 통과', () 
   assert.match(r.calls[2].prompt, /\[verify-delta-mode\]/)
 })
 
+test('검증 뒤 수정 요청(--fix): 검증 기록을 무효로 하고 fix → 재검증', () => {
+  const d = worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl', 'verify'] })
+  const r = run(d, 'pass', ['--fix', '실패 알림이 남는다 — src/a.ts:10'])
+  assert.equal(r.code, 0, r.out)
+  assert.deepEqual(r.calls.map((c) => c.step), ['verify-fix', 'verify'])
+  assert.match(r.calls[0].prompt, /실패 알림이 남는다/)
+  assert.match(r.calls[0].prompt, /--remove-step verify/)
+  assert.match(r.calls[1].prompt, /\[verify-delta-mode\]/)
+})
+
 test('L2 승인 전: approach 뒤 승인 대기로 멈춤', () => {
   const d = worktree({ level: 'L2', completedSteps: ['start'] })
   const r = run(d)

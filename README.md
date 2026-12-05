@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.86.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.87.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -256,6 +256,7 @@ A가 `discover`·`create`로 요구사항과 티켓을 만들고 B가 `start`/`a
 
 - test-write가 실패 테스트를 **구현보다 먼저, 따로** 커밋합니다(`test(<KEY>): …`).
 - impl 세션은 테스트 파일을 고칠 수 없고(`guard-test-files.js` hook), 억제 주석·분석 제외 설정도 넣지 않습니다.
+- 검증이 끝난 뒤 코드를 더 고치면 검증 기록을 지우고 다시 검증해야 합니다(커밋 훅이 막습니다). auto가 끝난 세션에서 고칠 것을 말하면 수정 sub-agent → 재검증으로 돌립니다.
 - verify 세션은 새 컨텍스트에서 spec, diff, 이슈 원문만 보고 판정하며 코드를 고치지 않습니다.
 - 현재 역할은 worktree `.jira-context.json`의 `activeRole`로 표시되고 hook이 읽습니다. 표준 03의 `AGENT_ROLE` 환경변수가 있으면 그쪽이 우선합니다.
 
@@ -456,8 +457,8 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 | hook | 막는 것 |
 |---|---|
 | `guard-approval.js` | `gh pr review --approve`, gh·curl·jira-cli로 `APPROVE <artifact> <sha>` 글 쓰기 |
-| `guard-test-files.js` | `activeRole=implementer`의 테스트 파일 쓰기·삭제·이동, `verifier`의 `work/<KEY>/evidence/` 밖 쓰기·삭제 |
-| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge`. `work/<KEY>/`의 intent·spec·plan을 올리는 커밋은 `sdlc-gate.py lint --key`를 통과해야 한다 |
+| `guard-test-files.js` | `activeRole=implementer`(역할 표시가 없어도 test-write가 끝난 태스크면 같음)의 테스트 파일 쓰기·삭제·이동, `verifier`의 `work/<KEY>/evidence/` 밖 쓰기·삭제 |
+| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge`. `work/<KEY>/`의 intent·spec·plan을 올리는 커밋은 `sdlc-gate.py lint --key`를 통과해야 한다. `verify`가 기록된 뒤 `work/<KEY>/` 밖 파일을 올리는 커밋(검증 기록을 먼저 지워야 한다) |
 | `guard-worktree-remove.js` | `git worktree remove` 직접 실행 (`clean-worktree.py`만 사용) |
 
 에이전트가 같은 계정으로 GitHub API를 직접 부르는 경로까지 막지는 못합니다. 최종 강제는 CI와 리뷰 점검표입니다.

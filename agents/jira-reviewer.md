@@ -73,6 +73,8 @@ git diff --name-only <base>..HEAD
 - 억제 주석·분석 제외 설정 추가는 Critical(CQ-COM-AGT-001). 단 프로젝트 `AGENTS.md`가 허용한 형식(예: 사유를 단 한 줄 억제)이고 PR 본문에 적혀 있으면 Info
 - 특정 테스트 값만 통과시키는 분기·하드코딩은 Critical
 - 껍데기 커밋(`git log --format=%h --grep='^chore(<KEY>): 인터페이스 껍데기' <base>..HEAD`)이 있으면 `git show <그 커밋>`을 본다. 시그니처와 미구현 예외 외의 것(로직, 상수·기본값 반환, 기존 코드·기존 시그니처 변경)이 있으면 Critical — 테스트 작성 세션은 구현하지 않는다. HEAD의 그 심볼에 미구현 예외가 남아 있으면 Critical
+- Warning은 동작이 spec·plan대로이고 고치지 않아도 머지할 수 있는 것에만 쓴다. 동작이 spec·plan에 적힌 것과 다르면 그 AC를 미충족으로, 해당 AC가 없으면 Critical로 올린다(`category: spec-mismatch`)
+- plan이나 `AGENTS.md`가 이 변경에 요구한 확인(화면 캡처 비교, 수동 절차 등)이 빠졌으면 실행할 수 있는 것은 직접 실행해 그 결과로 판정한다. 구현이 남겼어야 할 것이 없어 실행할 수 없으면 Critical(`category: required-check`), 사람만 할 수 있으면 해당 AC를 미확인으로 두고 "직접 확인할 것"에 적는다
 - findings는 diff 라인에만. 기존 코드 지적은 Info로 분리하거나 뺀다.
 
 단계별 소요는 어차피 실행하는 bash 명령에 `date +%s`를 붙여 근사 측정한다(별도 호출 금지). 측정 못 한 단계는 `null`.

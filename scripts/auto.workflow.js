@@ -25,11 +25,13 @@ const {
   ctxFiles = [],
   scriptsDir = null,            // 플러그인 scripts/ 절대 경로 — launcher가 lookup을 1회 끝내고 넘긴다
   harness = 'claude-code',      // 'codex'면 scripts/auto-codex.js가 agent()를 codex exec로 대신한다
+  fixItems = [],                // 검증 뒤 작업 담당자가 고치라고 한 항목 — launcher가 직접 고치지 않고 fix 단계로 넘긴다
 } = args
 
 const codex = harness === 'codex'
 const worktreeCtx = ctxFiles[0] || `${worktreePath}/.jira-context.json`
 const done = new Set(completedSteps)
+if (fixItems.length) done.delete('verify')   // 고치면 직전 검증은 무효 — fix 단계가 context에서도 지운다
 let level = initialLevel
 
 // ---------- 스키마 ----------
@@ -316,9 +318,10 @@ function fixPrompt(unmet) {
     ``,
     `## A. 시작`,
     `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"implementer"}'`,
-    `수정 대상 (검증 세션이 보고한 것 — 이것만 고친다):`,
+    `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify   # 직전 검증 기록이 있으면 지운다 (남아 있으면 커밋 hook이 막는다)`,
+    `수정 대상 (검증 세션이 보고했거나 작업 담당자가 고치라고 한 것 — 이것만 고친다):`,
     ...unmet.map((u) => `- ${u}`),
-    `테스트 자체가 틀렸다고 판단되면 고치지 말고 testDispute에 어느 테스트가 왜 틀렸는지 적고 result=failed로 반환하라.`,
+    `테스트 자체가 틀렸거나 테스트를 더해야 고칠 수 있으면 고치지 말고 testDispute에 어느 테스트가 왜 그런지 적고 result=failed로 반환하라.`,
     `프로젝트 표준을 따른다 — 루트와 수정 파일 폴더의 AGENTS.md(또는 CLAUDE.md)가 정한 설계·코딩 규칙. 기존 코드가 표준과 다르면 그 방식을 옮기지 않는다.`,
     `억제 주석·분석 제외 설정 추가 금지(프로젝트 AGENTS.md가 허용한 형식이면 그대로 쓰고 PR 본문에 적는다). 특정 테스트 값만 통과시키는 분기 금지.`,
     ``,
@@ -343,38 +346,45 @@ function fixPrompt(unmet) {
 let fixAttempts = 0
 let innerLoopIterations = 0
 let lastMetrics = null
+let fixList = fixItems
+let fixFirst = fixItems.length > 0   // 검증 뒤 수정 요청이면 fix부터 하고 재검증한다
 
 while (!done.has('verify')) {
-  const verifyModel = level === 'L1' ? 'sonnet' : 'opus'
-  const g = await runStage('verify', verifyModel, verifyPrompt(fixAttempts > 0), 'Verify', VERIFY_SCHEMA)
-  if (!g.ok) return abort('verify', g.reason)
-  prUrl = g.r.prUrl || prUrl
+  let m = lastMetrics
+  if (!fixFirst) {
+    const verifyModel = level === 'L1' ? 'sonnet' : 'opus'
+    const g = await runStage('verify', verifyModel, verifyPrompt(fixAttempts > 0), 'Verify', VERIFY_SCHEMA)
+    if (!g.ok) return abort('verify', g.reason)
+    prUrl = g.r.prUrl || prUrl
 
-  const m = g.r.metrics
-  lastMetrics = m
-  if (g.r.completedStepsAfter.includes('verify')) {
-    done.add('verify')
-    log('verify 통과 — 리뷰 요청 준비됨')
-    break
-  }
+    m = g.r.metrics
+    lastMetrics = m
+    fixList = g.r.unmet || []
+    if (g.r.completedStepsAfter.includes('verify')) {
+      done.add('verify')
+      log('verify 통과 — 리뷰 요청 준비됨')
+      break
+    }
 
-  // Scope Shortfall Triage — 근거: skills/jira-task-auto/refs/review-wrapper.md
-  // 미충족 AC 2건 이상이면서 30% 초과, 또는 Critical ≥ 3 → 단일 fix agent로 못 메우는 scope 누락 → 사용자 위임.
-  // (비율만 보면 AC가 1~2개인 작업은 하나만 빠져도 50~100%라 fix loop에 들어가지 못한다 — 드라이런 DEMO-4)
-  const unmetRatio = m.acTotal > 0 ? m.acUnmet / m.acTotal : 0
-  // issueResolved=unresolved는 설계가 이슈 기대 동작과 어긋난 것 — 구현 수정으로 못 메우므로 사용자에게 넘긴다.
-  if ((m.acUnmet >= 2 && unmetRatio > 0.3) || m.criticalCount >= 3 || m.issueResolved === 'unresolved') {
-    return { status: 'scope_shortfall', metrics: m, unmet: g.r.unmet, fixAttempts, innerLoopIterations, ...base() }
-  }
+    // Scope Shortfall Triage — 근거: skills/jira-task-auto/refs/review-wrapper.md
+    // 미충족 AC 2건 이상이면서 30% 초과, 또는 Critical ≥ 3 → 단일 fix agent로 못 메우는 scope 누락 → 사용자 위임.
+    // (비율만 보면 AC가 1~2개인 작업은 하나만 빠져도 50~100%라 fix loop에 들어가지 못한다 — 드라이런 DEMO-4)
+    const unmetRatio = m.acTotal > 0 ? m.acUnmet / m.acTotal : 0
+    // issueResolved=unresolved는 설계가 이슈 기대 동작과 어긋난 것 — 구현 수정으로 못 메우므로 사용자에게 넘긴다.
+    if ((m.acUnmet >= 2 && unmetRatio > 0.3) || m.criticalCount >= 3 || m.issueResolved === 'unresolved') {
+      return { status: 'scope_shortfall', metrics: m, unmet: g.r.unmet, fixAttempts, innerLoopIterations, ...base() }
+    }
 
-  if (fixAttempts >= 2) {
-    return { status: 'fix_exhausted', metrics: m, unmet: g.r.unmet, fixAttempts, innerLoopIterations, ...base() }
+    if (fixAttempts >= 2) {
+      return { status: 'fix_exhausted', metrics: m, unmet: g.r.unmet, fixAttempts, innerLoopIterations, ...base() }
+    }
   }
 
   fixAttempts++
-  log(`verify 미통과 (시도 ${fixAttempts}/2) — fix sub-agent 위임`)
+  log(fixFirst ? `검증 뒤 수정 요청 ${fixList.length}건 — fix sub-agent 위임` : `verify 미통과 (시도 ${fixAttempts}/2) — fix sub-agent 위임`)
+  fixFirst = false
 
-  const f = await runStage('verify-fix', 'sonnet', fixPrompt(g.r.unmet || []), 'Fix', FIX_SCHEMA)
+  const f = await runStage('verify-fix', 'sonnet', fixPrompt(fixList), 'Fix', FIX_SCHEMA)
   if (f.decision) return awaitDecision('verify-fix', f.decision)
   if (f.r && f.r.testDispute) {
     return { status: 'test_dispute', testDispute: f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }

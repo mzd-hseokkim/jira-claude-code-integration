@@ -84,7 +84,7 @@ set -e
 
 ### Step 5: PR·Jira 반영
 
-1. `Read skills/_shared/pr-body.md` 후 PR 본문 "검증"을 갱신한다(L1은 검사 명령과 결과, L2·L3는 verification.md 링크와 AC 판정 요약).
+1. `Read skills/_shared/pr-body.md` 후 PR 본문 "검증"을 갱신한다(L1은 검사 명령과 결과, L2·L3는 verification.md 링크와 AC 판정 요약). 다른 절에 "해당 단계 전"이 남아 있으면 같이 채운다.
 2. Jira:
    ```bash
    python3 "<scripts>/jira-cli.py" attach <TASK-ID> work/<TASK-ID>/evidence/verification.md --artifact   # L2·L3
@@ -129,6 +129,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> verify "-" \
 
 diff와 검증 결과를 직접 확인한 뒤 draft를 풀어 리뷰를 요청하세요: `gh pr ready <번호>`
 머지는 코드 오너가 합니다. 머지된 뒤 `/jira-task done <TASK-ID>`(또는 `loop sync`)가 Jira를 완료로 옮깁니다.
+더 고칠 것이 있으면 이 세션에서 고치지 말고 `/jira-task impl <TASK-ID>` → `/jira-task verify <TASK-ID>`로 다시 검증하세요 (auto로 왔으면 고칠 것을 말하면 됩니다).
 
 **Progress**: init → start → approach(L2·L3) → test-write → impl → **verify ✓** → pr → done
 ---

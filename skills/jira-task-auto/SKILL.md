@@ -53,7 +53,8 @@ sub-agent는 사용자에게 물을 수 없으므로 등급은 여기서 정한�
 { taskId, worktreePath, completedSteps,
   level,                 // Step 2에서 확정한 값
   ctxFiles: [<worktree ctx 절대경로>, <repoRoot aggregate 절대경로>],
-  scriptsDir }
+  scriptsDir,
+  fixItems }             // 검증 뒤 수정 요청일 때만 (Step 5 `completed`) — 고칠 것을 한 줄씩
 ```
 
 ## Step 4: 실행
@@ -92,6 +93,7 @@ settings.json에 등록했습니다 — 새 세션부터 자동 적용됩니다.
 diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.
 머지 뒤: `/jira-task done <TASK-ID>` (loop라면 `loop sync`)
 ```
+**검증 뒤 수정 요청**: 사용자가 결과를 보고 무언가를 고치라고 하면(Warning 처리 포함) 이 세션이 코드를 고치지 않는다 — 검증한 코드와 PR의 코드가 달라지고 역할 분리가 깨진다. 고칠 것을 `파일:라인 — 무엇을` 한 줄씩 `fixItems`에 담아 Step 4를 다시 실행한다. 스크립트가 직전 검증 기록을 지우고 수정 sub-agent → 재검증 sub-agent 순서로 돌린다. 테스트를 더하거나 고쳐야 하는 요청이면 `/jira-task test-write <TASK-ID>`부터라고 알린다.
 
 **`awaiting_approval`**:
 ```

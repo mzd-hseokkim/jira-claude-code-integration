@@ -10,7 +10,9 @@
  *
  *   implementer  — writes to test files are denied
  *   verifier     — every write is denied except work/<KEY>/evidence/
- *   test-writer / none — allowed
+ *   test-writer / none — allowed. 단, 역할 표시가 없어도 test-write가 끝난 태스크(completedSteps에
+ *                        test-write, done 전)에서는 테스트 파일 쓰기를 막는다 (v0.87.0) — 단계 사이에
+ *                        launcher 세션이 테스트를 고치거나 옮기는 길을 닫는다
  *
  * apply_patch (Codex): targets come from the patch's file headers.
  * Bash/PowerShell: only explicit write targets are judged (>, >>, tee, sed -i,
@@ -48,7 +50,10 @@ const SHELL_REMOVE = /(?:^|[;&|\n(]\s*)(?:git\s+)?(?:rm|mv|del|Remove-Item|Move-
 function readRole(cwd) {
   if (process.env.AGENT_ROLE) return process.env.AGENT_ROLE;
   try {
-    return JSON.parse(fs.readFileSync(path.join(cwd, '.jira-context.json'), 'utf8')).activeRole || null;
+    const c = JSON.parse(fs.readFileSync(path.join(cwd, '.jira-context.json'), 'utf8'));
+    if (c.activeRole) return c.activeRole;
+    const steps = Array.isArray(c.completedSteps) ? c.completedSteps : [];
+    return typeof c.taskId === 'string' && steps.includes('test-write') && !steps.includes('done') ? 'implementer' : null;
   } catch {
     return null;
   }
@@ -113,7 +118,7 @@ function main() {
 
   const reason = role === 'implementer'
     ? `구현 세션은 테스트 파일을 고치지 않는다 (TA-COM-AGT-005): ${blocked.join(', ')}. ` +
-      '테스트가 틀렸다고 판단되면 멈추고 사유를 보고한다 — test-write 단계로 되돌린다.'
+      '테스트가 틀렸다고 판단되면 멈추고 사유를 보고한다 — 테스트는 test-write 단계(`/jira-task test-write`)만 고친다.'
     : `검증 세션은 코드를 고치지 않는다 (SD-COM-VER-003): ${blocked.join(', ')}. ` +
       'work/<KEY>/evidence/ 아래 증거 파일만 쓴다.';
   process.stdout.write(JSON.stringify({

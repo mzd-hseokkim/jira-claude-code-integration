@@ -9,6 +9,8 @@
  *   - draft 해제와 머지는 사람이 한다 (SD-COM-ROL-003, ROL-005) → `gh pr ready`, `gh pr merge` 거부
  *   - 산출물은 lint를 통과해야 커밋한다 → work/<KEY>/{intent,spec,plan}.md를 올리는 `git commit`에
  *     `sdlc-gate.py lint --key <KEY>`를 돌려 exit 1이면 거부 (v0.84.0)
+ *   - 검증이 끝난 뒤 코드를 바꾸면 검증 기록이 맞지 않는다 → `verify`가 기록된 worktree에서
+ *     `work/<KEY>/` 밖 파일을 올리는 `git commit` 거부. 검증 기록을 먼저 지워야 한다 (v0.87.0)
  *
  * 적용 범위: cwd(또는 상위)의 `.jira-context.json`이 진행 중인 태스크의 context일 때만
  * (`taskId`가 있고 `done`이 기록되지 않음). 플러그인을 설치만 한 저장소의 일반 작업과
@@ -34,7 +36,8 @@ function activeTask(cwd) {
     try {
       const c = JSON.parse(fs.readFileSync(path.join(dir, '.jira-context.json'), 'utf8'));
       const done = Array.isArray(c.completedSteps) && c.completedSteps.includes('done');
-      return typeof c.taskId === 'string' && !done ? c.taskId : null;
+      if (typeof c.taskId !== 'string' || done) return null;
+      return { taskId: c.taskId, verified: Array.isArray(c.completedSteps) && c.completedSteps.includes('verify') };
     } catch {
       // 이 디렉터리에는 context가 없다 — 위로 올라간다
     }
@@ -129,6 +132,32 @@ function artifactLint(command, cwd, taskId) {
   return null; // python이 없으면 막지 않는다
 }
 
+// verify가 기록된 뒤 work/<KEY>/ 밖 파일을 커밋하면 verification.md가 실제 코드와 달라진다.
+// 스테이징된 파일과 같은 명령의 `git add <경로>`를 본다.
+function afterVerify(segs, cwd, taskId) {
+  const git = (...a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
+  const prefix = git('rev-parse', '--show-prefix');
+  if (prefix.status !== 0) return null;
+  const files = (git('diff', '--cached', '--name-only').stdout || '').split('\n').map((f) => f.trim()).filter(Boolean);
+  for (const tokens of segs) {
+    let t = tokens.slice();
+    while (/^[A-Za-z_]\w*=/.test(t[0] || '')) t.shift();
+    if (t[0] !== 'git') continue;
+    t = t.slice(1);
+    while (t[0] && t[0].startsWith('-')) t = t.slice(GIT_GLOBAL_WITH_VALUE.has(t[0]) ? 2 : 1);
+    if (t[0] !== 'add') continue;
+    for (const a of t.slice(1)) {
+      if (a.startsWith('-') || a === 'QUOTED') continue;
+      files.push(path.posix.normalize(prefix.stdout.trim() + a.replace(/\\/g, '/')));
+    }
+  }
+  const outside = files.filter((f) => !f.startsWith(`work/${taskId}/`));
+  if (!outside.length) return null;
+  return `검증(verify)이 끝난 뒤에 코드를 바꾸는 커밋이다: ${outside.slice(0, 5).join(', ')}. 이대로 올리면 검증 결과가 실제 코드와 달라진다. ` +
+    `먼저 검증 기록을 지운다 — \`jira-context-update.py ${taskId} - - <worktree ctx> <aggregate ctx> --remove-step verify\`. ` +
+    `수정은 구현 단계(\`/jira-task impl ${taskId}\`, auto는 fixItems)에 맡기고, 끝나면 \`/jira-task verify ${taskId}\`로 다시 검증한다.`;
+}
+
 function main() {
   let input;
   try {
@@ -141,12 +170,15 @@ function main() {
   const command = (input.tool_input && input.tool_input.command) || '';
   if (!/\b(git|gh)\b/.test(command)) return;
 
-  const taskId = activeTask(input.cwd || process.cwd());
-  if (!taskId) return;
+  const task = activeTask(input.cwd || process.cwd());
+  if (!task) return;
+  const { taskId } = task;
 
   const segs = segments(command);
-  const lintReason = segs.some(isCommit) ? artifactLint(command, input.cwd || process.cwd(), taskId) : null;
-  for (const reason of [...segs.map(judge), lintReason]) {
+  const committing = segs.some(isCommit);
+  const lintReason = committing ? artifactLint(command, input.cwd || process.cwd(), taskId) : null;
+  const verifyReason = committing && task.verified ? afterVerify(segs, input.cwd || process.cwd(), taskId) : null;
+  for (const reason of [...segs.map(judge), lintReason, verifyReason]) {
     if (!reason) continue;
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: {

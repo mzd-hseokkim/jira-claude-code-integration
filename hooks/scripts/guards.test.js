@@ -137,6 +137,18 @@ test('T8: 저장소 밖 임시 파일(PR 본문)은 어떤 도구로든 판정�
   assert.equal(run('guard-test-files.js', edit(path.join(os.tmpdir(), 'tests', 'test_x.py'), i)), 'allow');
 });
 
+test('T11: 역할 표시가 없어도 test-write가 끝난 태스크에서는 테스트 파일 쓰기 → deny', () => {
+  const mk = (ctx) => { const d = workdir(); fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify(ctx)); return d; };
+  const d = mk({ taskId: 'K-1', completedSteps: ['start', 'test-write', 'impl'] });
+  assert.equal(run('guard-test-files.js', edit(path.join(d, 'src/order.test.ts'), d)), 'deny');
+  assert.equal(run('guard-test-files.js', bash('git mv src/a.test.ts src/a.int.test.ts', d)), 'deny');
+  assert.equal(run('guard-test-files.js', edit(path.join(d, 'src/order.ts'), d)), 'allow');
+  // test-write 전, 완료된 태스크, test-writer 역할은 그대로 허용
+  assert.equal(run('guard-test-files.js', edit('src/order.test.ts', mk({ taskId: 'K-1', completedSteps: ['start'] }))), 'allow');
+  assert.equal(run('guard-test-files.js', edit('src/order.test.ts', mk({ taskId: 'K-1', completedSteps: ['test-write', 'done'] }))), 'allow');
+  assert.equal(run('guard-test-files.js', edit('src/order.test.ts', mk({ taskId: 'K-1', completedSteps: ['test-write'], activeRole: 'test-writer' }))), 'allow');
+});
+
 // ─── guard-task-commands ─────────────────────────────────────────────────
 
 function taskdir(ctx = { taskId: 'K-1', completedSteps: ['init', 'start'] }) {
@@ -221,4 +233,27 @@ test('C8: 산출물을 올리는 커밋은 lint --key를 통과해야 함', () =
   assert.equal(cmd('git commit -m "docs(K-1): spec"', d), 'allow');
   // 산출물이 없는 커밋은 lint를 돌리지 않는다
   assert.equal(cmd('git add src/a.ts && git commit -m "feat(K-1): x"', taskdir()), 'allow');
+});
+
+test('C9: verify가 기록된 뒤 work/<KEY>/ 밖 파일을 올리는 커밋 → deny', () => {
+  const d = taskdir({ taskId: 'K-1', completedSteps: ['start', 'test-write', 'impl', 'verify'] });
+  const g = (...a) => spawnSync('git', a, { cwd: d, encoding: 'utf8' });
+  g('init', '-q', '-b', 'main');
+  fs.mkdirSync(path.join(d, 'src'));
+  fs.mkdirSync(path.join(d, 'work', 'K-1', 'evidence'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'src', 'a.ts'), 'x');
+  fs.writeFileSync(path.join(d, 'work', 'K-1', 'evidence', 'verification.md'), 'x');
+  // 같은 명령의 add 경로로 잡는다 (하위 폴더에서 실행해도)
+  assert.equal(cmd('git add src/a.ts && git commit -m "fix(K-1): x"', d), 'deny');
+  assert.equal(cmd('git add a.ts && git commit -m "fix(K-1): x"', path.join(d, 'src')), 'deny');
+  // 증거·산출물 커밋은 허용
+  assert.equal(cmd('git add work/K-1/evidence/ && git commit -m "docs(K-1): verification"', d), 'allow');
+  g('add', 'work/K-1/evidence/verification.md');
+  assert.equal(cmd('git commit -m "docs(K-1): verification"', d), 'allow');
+  // 이미 스테이징된 코드도 잡는다
+  g('add', 'src/a.ts');
+  assert.equal(cmd('git commit -m "fix(K-1): x"', d), 'deny');
+  // 검증 기록을 지우면 커밋할 수 있다
+  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start', 'test-write', 'impl'] }));
+  assert.equal(cmd('git commit -m "fix(K-1): x"', d), 'allow');
 });

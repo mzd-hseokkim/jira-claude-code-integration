@@ -3,7 +3,8 @@
 // auto.workflow.js(제어 흐름 단일 출처)를 그대로 로드하고, Workflow 도구의 agent()를 단계마다
 // 새 `codex exec` 프로세스로 대신한다. 설계: tasks/harness-adapter-design.md §6.
 //
-// Usage (worktree에서): node <scriptsDir>/auto-codex.js [<TASK-ID>] [--model <m>] [--bypass-hook-trust]
+// Usage (worktree에서): node <scriptsDir>/auto-codex.js [<TASK-ID>] [--model <m>] [--bypass-hook-trust] [--fix "<고칠 것>"]…
+//   --fix: 검증 뒤 고칠 것을 fix 단계로 넘긴다 (반복 가능). 직전 검증 기록을 지우고 수정 → 재검증한다.
 // 환경변수: CODEX_BIN(기본 codex, .js면 node로 실행), PYTHON(기본 python3)
 // exit: 0 completed·awaiting_approval·awaiting_decision / 1 그 밖의 status / 2 실행 전 중단
 
@@ -18,11 +19,12 @@ const { spawn, spawnSync } = require('child_process')
 const EFFORT = { haiku: 'low', sonnet: 'medium', opus: 'high' }
 
 function parseArgs(argv) {
-  const opts = { taskId: null, model: null, bypassHookTrust: false }
+  const opts = { taskId: null, model: null, bypassHookTrust: false, fixItems: [] }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--model') opts.model = argv[++i]
     else if (a === '--bypass-hook-trust') opts.bypassHookTrust = true
+    else if (a === '--fix') opts.fixItems.push(argv[++i])
     else if (!a.startsWith('-')) opts.taskId = a
     else throw new Error(`알 수 없는 옵션: ${a}`)
   }
@@ -192,6 +194,7 @@ async function main() {
   const args = {
     taskId, worktreePath: cwd.replace(/\\/g, '/'), completedSteps: ctx.completedSteps || [], level,
     ctxFiles: ctxFiles.map((f) => f.replace(/\\/g, '/')), scriptsDir, harness: 'codex',
+    fixItems: opts.fixItems.filter(Boolean),
   }
 
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `jira-auto-${taskId}-`))
