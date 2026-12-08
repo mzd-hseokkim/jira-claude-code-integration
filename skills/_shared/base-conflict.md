@@ -17,7 +17,7 @@ stacked PR(context `stackedOn`)은 이 문서가 아니라 loop sync의 재정�
    - **운영 코드**: `implementer`로 푼다. 이 작업의 수용 조건과 base에 들어온 변경을 둘 다 살린다. 계획과 달라지면 `plan.md` 결정 기록에 적는다.
    - **`work/<KEY>/`**: 이 작업의 파일이라 충돌하지 않는다. 충돌했다면 다른 작업이 같은 키 폴더를 건드린 것이므로 멈추고 알린다.
    - 의미가 모호한 충돌(양쪽이 같은 동작을 다르게 바꿈)은 풀지 말고 `git rebase --abort` 후 사용자에게 넘긴다.
-3. 충돌을 풀었으면 `git add <파일>` → `git rebase --continue`. 테스트 커밋(`test(<KEY>)`)을 지나는 중간 단계에서는 실패 테스트가 원래 실패하므로, 통과 확인은 rebase가 끝난 HEAD에서 이 작업의 테스트와 검사 명령으로 한다.
+3. 충돌을 풀었으면 `git add <파일>` → `git rebase --continue`. 테스트 커밋(`test(<KEY>)`)을 지나는 중간 단계에서는 실패 테스트가 원래 실패하므로, 통과 확인은 rebase가 끝난 HEAD에서 이 작업의 테스트로만 한다. 전체 검사 명령은 5의 재검증이 돌리므로 여기서 돌리지 않는다.
 4. `git -C "<worktreePath>" push --force-with-lease origin feature/<KEY>` 후 역할 표시를 지운다(`--patch '{"activeRole":null}'`). rebase로 커밋 SHA가 바뀌었으므로 test 커밋도 다시 기록한다: `git log --format=%h --grep='^test(<KEY>)' origin/<base>..HEAD | tail -1`의 값을 `--patch '{"testWrite":{…기존 값, "commit":"<새 SHA>"}}'`로.
 5. **다시 검증한다.** 검증 근거가 옛 base 기준이므로 `verify`를 지우고 새 세션에서 verify를 돌린다.
    ```bash
