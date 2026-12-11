@@ -142,7 +142,7 @@ plan이나 약속에 적힌 선택을 바꿔야 해서 멈췄습니다. 바꿀�
 
 **`fix_unconverged`**:
 ```
-❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트로 수렴하지 않았습니다 (inner loop <innerLoopIterations>회)
+❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트(직전 검증이 검사 실패면 검사 명령까지)로 수렴하지 않았습니다 (inner loop <innerLoopIterations>회)
 마지막 센서 출력: <sensorSummary>
 worktree에서 직접 고친 뒤: /jira-task verify <TASK-ID>
 ```

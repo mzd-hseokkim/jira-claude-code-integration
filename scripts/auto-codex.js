@@ -162,7 +162,7 @@ function render(taskId, r) {
     case 'scope_shortfall':
       return `❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 ${m.acUnmet}/${m.acTotal}, Critical ${m.criticalCount}건${m.issueResolved === 'unresolved' ? ', 이슈 미해결' : ''} (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)\n${unmet}\n단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. plan.md·spec.md를 고쳐 재승인받거나, 직접 보완한 뒤 \`$jira-task-verify ${taskId}\`, 또는 미충족 범위를 새 이슈로 나누세요.`
     case 'fix_unconverged':
-      return `❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트로 수렴하지 않았습니다 (inner loop ${r.innerLoopIterations}회)\n마지막 센서 출력: ${r.sensorSummary || '-'}\nworktree에서 직접 고친 뒤: \`$jira-task-verify ${taskId}\``
+      return `❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트(직전 검증이 검사 실패면 검사 명령까지)로 수렴하지 않았습니다 (inner loop ${r.innerLoopIterations}회)\n마지막 센서 출력: ${r.sensorSummary || '-'}\nworktree에서 직접 고친 뒤: \`$jira-task-verify ${taskId}\``
     case 'fix_exhausted':
       return `❌ Auto 모드 중단: 검증을 2회 수정 후에도 통과하지 못했습니다.\n미해결:\n${unmet}\n검증 결과: work/${taskId}/evidence/verification.md (L1은 PR 본문)`
     case 'test_dispute':

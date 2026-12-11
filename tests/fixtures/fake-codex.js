@@ -1,5 +1,6 @@
 // auto-codex.js 테스트용 가짜 codex. `codex exec ... -o <file> -` 호출을 받아 단계별 결과 JSON을 쓴다.
 // FAKE_CODEX_LOG: 호출 기록(JSONL), FAKE_CODEX_SCENARIO: pass | fix (첫 verify 미통과 → fix → 통과) | self (approach가 본인 승인)
+//   | checks (첫 verify가 검사 명령 실패 → fix가 검사 통과) | checks-open (fix가 검사를 통과시키지 못함)
 const fs = require('fs')
 
 const argv = process.argv.slice(2)
@@ -17,16 +18,19 @@ const steps = [...new Set(calls.map((c) => c.step).filter((s) => s && s !== 'ver
 const verifyCount = calls.filter((c) => c.step === 'verify').length
 const base = { step, result: 'success', cwdVerified: true, level: null, prUrl: 'https://github.com/o/r/pull/1', failureReason: null }
 let out
+const scenario = process.env.FAKE_CODEX_SCENARIO || 'pass'
+const checks = scenario.startsWith('checks')
 if (step === 'verify') {
-  const pass = process.env.FAKE_CODEX_SCENARIO !== 'fix' || verifyCount > 0
+  const pass = !['fix', 'checks', 'checks-open'].includes(scenario) || verifyCount > 0
   out = {
     ...base,
     completedStepsAfter: pass ? [...steps, 'verify'] : steps,
-    metrics: { acTotal: 4, acMet: pass ? 4 : 3, acUnmet: pass ? 0 : 1, acUnverified: 0, checksPassed: true, criticalCount: 0, warningCount: 0, infoCount: 0 },
-    unmet: pass ? [] : ['AC-02 취소 권한 검사 누락 — src/order/cancel.ts:42'],
+    metrics: { acTotal: 4, acMet: pass ? 4 : 3, acUnmet: pass ? 0 : 1, acUnverified: 0, checksPassed: pass || !checks, criticalCount: 0, warningCount: 0, infoCount: 0 },
+    unmet: pass ? [] : [checks ? '검사 실패: format:check — src/a.ts' : 'AC-02 취소 권한 검사 누락 — src/order/cancel.ts:42'],
   }
 } else if (step === 'verify-fix') {
-  out = { ...base, completedStepsAfter: steps, filesEdited: ['src/order/cancel.ts'], converged: true, innerLoopIterations: 2, sensorSummary: null, testDispute: null }
+  const checksExit = checks ? (scenario === 'checks' ? 0 : 1) : null
+  out = { ...base, completedStepsAfter: steps, filesEdited: ['src/order/cancel.ts'], converged: true, innerLoopIterations: 2, sensorSummary: null, checksExit, testDispute: null }
 } else {
   out = { ...base, completedStepsAfter: [...steps, step], gateStatus: 'not_required', gateDetail: null, awaitingArtifact: 'spec·plan', awaitingKind: process.env.FAKE_CODEX_SCENARIO === 'self' ? 'none' : 'approval' }
 }

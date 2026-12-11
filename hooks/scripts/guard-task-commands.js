@@ -11,6 +11,8 @@
  *     `sdlc-gate.py lint --key <KEY>`를 돌려 exit 1이면 거부 (v0.84.0)
  *   - 검증이 끝난 뒤 코드를 바꾸면 검증 기록이 맞지 않는다 → `verify`가 기록된 worktree에서
  *     `work/<KEY>/` 밖 파일을 올리는 `git commit` 거부. 검증 기록을 먼저 지워야 한다 (v0.87.0)
+ *   - 테스트는 올바른 이유로 실패할 때만 커밋한다 → test-writer가 테스트 파일을 올리는 `git commit`은
+ *     `test-failure-check.py`가 남긴 판정 기록의 내용 해시와 파일마다 같아야 한다 (v0.89.0)
  *
  * 적용 범위: cwd(또는 상위)의 `.jira-context.json`이 진행 중인 태스크의 context일 때만
  * (`taskId`가 있고 `done`이 기록되지 않음). 플러그인을 설치만 한 저장소의 일반 작업과
@@ -25,6 +27,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { isTestFile } = require('./guard-test-files');
 
 const MAX_UPWARD_LEVELS = 6;
 const ADD_ALL = new Set(['.', './', ':/', '*', '--all', '--update']);
@@ -37,7 +40,11 @@ function activeTask(cwd) {
       const c = JSON.parse(fs.readFileSync(path.join(dir, '.jira-context.json'), 'utf8'));
       const done = Array.isArray(c.completedSteps) && c.completedSteps.includes('done');
       if (typeof c.taskId !== 'string' || done) return null;
-      return { taskId: c.taskId, verified: Array.isArray(c.completedSteps) && c.completedSteps.includes('verify') };
+      return {
+        taskId: c.taskId,
+        verified: Array.isArray(c.completedSteps) && c.completedSteps.includes('verify'),
+        role: c.activeRole || null,
+      };
     } catch {
       // 이 디렉터리에는 context가 없다 — 위로 올라간다
     }
@@ -132,13 +139,9 @@ function artifactLint(command, cwd, taskId) {
   return null; // python이 없으면 막지 않는다
 }
 
-// verify가 기록된 뒤 work/<KEY>/ 밖 파일을 커밋하면 verification.md가 실제 코드와 달라진다.
-// 스테이징된 파일과 같은 명령의 `git add <경로>`를 본다.
-function afterVerify(segs, cwd, taskId) {
-  const git = (...a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
-  const prefix = git('rev-parse', '--show-prefix');
-  if (prefix.status !== 0) return null;
-  const files = (git('diff', '--cached', '--name-only').stdout || '').split('\n').map((f) => f.trim()).filter(Boolean);
+// 같은 명령의 `git add <경로>` 인자 (옵션·따옴표 제외)
+function addArgs(segs) {
+  const out = [];
   for (const tokens of segs) {
     let t = tokens.slice();
     while (/^[A-Za-z_]\w*=/.test(t[0] || '')) t.shift();
@@ -146,16 +149,53 @@ function afterVerify(segs, cwd, taskId) {
     t = t.slice(1);
     while (t[0] && t[0].startsWith('-')) t = t.slice(GIT_GLOBAL_WITH_VALUE.has(t[0]) ? 2 : 1);
     if (t[0] !== 'add') continue;
-    for (const a of t.slice(1)) {
-      if (a.startsWith('-') || a === 'QUOTED') continue;
-      files.push(path.posix.normalize(prefix.stdout.trim() + a.replace(/\\/g, '/')));
-    }
+    out.push(...t.slice(1).filter((a) => !a.startsWith('-') && a !== 'QUOTED'));
   }
+  return out;
+}
+
+// verify가 기록된 뒤 work/<KEY>/ 밖 파일을 커밋하면 verification.md가 실제 코드와 달라진다.
+// 스테이징된 파일과 같은 명령의 `git add <경로>`를 본다.
+function afterVerify(segs, cwd, taskId) {
+  const git = (...a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
+  const prefix = git('rev-parse', '--show-prefix');
+  if (prefix.status !== 0) return null;
+  const files = (git('diff', '--cached', '--name-only').stdout || '').split('\n').map((f) => f.trim()).filter(Boolean);
+  for (const a of addArgs(segs)) files.push(path.posix.normalize(prefix.stdout.trim() + a.replace(/\\/g, '/')));
   const outside = files.filter((f) => !f.startsWith(`work/${taskId}/`));
   if (!outside.length) return null;
   return `검증(verify)이 끝난 뒤에 코드를 바꾸는 커밋이다: ${outside.slice(0, 5).join(', ')}. 이대로 올리면 검증 결과가 실제 코드와 달라진다. ` +
     `먼저 검증 기록을 지운다 — \`jira-context-update.py ${taskId} - - <worktree ctx> <aggregate ctx> --remove-step verify\`. ` +
     `수정은 구현 단계(\`/jira-task impl ${taskId}\`, auto는 fixItems)에 맡기고, 끝나면 \`/jira-task verify ${taskId}\`로 다시 검증한다.`;
+}
+
+// test-writer가 올리는 테스트 파일(스테이징됨 + 같은 명령의 add 대상)마다 test-failure-check.py가
+// exit 0으로 남긴 내용 해시와 같아야 한다. 판정 뒤 테스트를 고쳤으면 다시 판정해야 한다.
+function testFailureCheck(segs, cwd) {
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel', '--absolute-git-dir'], { cwd, encoding: 'utf8' });
+  if (top.status !== 0) return null;
+  const [root, gitDir] = top.stdout.trim().split('\n');
+  const git = (dir, ...a) => (spawnSync('git', ['-c', 'core.quotepath=off', ...a], { cwd: dir, encoding: 'utf8' }).stdout || '')
+    .split('\n').map((f) => f.trim()).filter(Boolean);
+  const args = addArgs(segs);
+  const files = new Set([
+    ...git(root, 'diff', '--cached', '--name-only', '--diff-filter=d'),
+    ...(args.length ? git(cwd, 'ls-files', '--full-name', '-m', '-o', '--exclude-standard', '--', ...args) : []),
+  ]);
+  const tests = [...files].filter((f) => isTestFile(f) && fs.existsSync(path.join(root, f)));
+  if (!tests.length) return null;
+  let recorded = {};
+  try {
+    recorded = JSON.parse(fs.readFileSync(path.join(gitDir, 'test-failure-check.json'), 'utf8')).files || {};
+  } catch {
+    // 판정 기록이 없다 — 아래에서 전부 미판정으로 거부한다
+  }
+  const hashes = git(root, 'hash-object', '--', ...tests);
+  const unchecked = tests.filter((f, i) => recorded[f] !== hashes[i]);
+  if (!unchecked.length) return null;
+  return `실패 원인을 스크립트로 판정하지 않았거나 판정 뒤 바뀐 테스트 파일이다: ${unchecked.slice(0, 5).join(', ')}. ` +
+    '새로 쓰거나 고친 테스트를 JUnit XML 보고서를 내게 실행하고 `test-failure-check.py <보고서…> --tests <테스트 파일…>`이 ' +
+    'exit 0일 때 커밋한다 (test-write Step 3).';
 }
 
 function main() {
@@ -178,7 +218,8 @@ function main() {
   const committing = segs.some(isCommit);
   const lintReason = committing ? artifactLint(command, input.cwd || process.cwd(), taskId) : null;
   const verifyReason = committing && task.verified ? afterVerify(segs, input.cwd || process.cwd(), taskId) : null;
-  for (const reason of [...segs.map(judge), lintReason, verifyReason]) {
+  const testReason = committing && task.role === 'test-writer' ? testFailureCheck(segs, input.cwd || process.cwd()) : null;
+  for (const reason of [...segs.map(judge), lintReason, verifyReason, testReason]) {
     if (!reason) continue;
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: {

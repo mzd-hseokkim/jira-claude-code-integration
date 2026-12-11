@@ -63,6 +63,24 @@ test('verify 미통과 → fix(implementer) → delta 재검증 → 통과', () 
   assert.match(r.calls[2].prompt, /\[verify-delta-mode\]/)
 })
 
+test('직전 검증이 검사 명령 실패면 fix가 검사 명령을 센서로 돌리고, 통과해야 재검증으로 넘긴다', () => {
+  const d = worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl'] })
+  const r = run(d, 'checks')
+  assert.equal(r.code, 0, r.out)
+  assert.deepEqual(r.calls.map((c) => c.step), ['verify', 'verify-fix', 'verify'])
+  assert.match(r.calls[1].prompt, /검사 명령: 직전 검증이 검사 명령 실패로 끝났다/)
+  assert.match(r.calls[1].prompt, /exit 0이어야 green/)
+
+  const open = run(worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl'] }), 'checks-open')
+  assert.deepEqual(open.calls.map((c) => c.step), ['verify', 'verify-fix'])
+  assert.match(open.out, /검사 명령 미통과 \(verify-checks\.py exit 1\)/)
+})
+
+test('직전 검증이 검사를 통과했으면 fix는 검사 명령을 돌리지 않는다', () => {
+  const r = run(worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl'] }), 'fix')
+  assert.doesNotMatch(r.calls[1].prompt, /검사 명령: 직전 검증이/)
+})
+
 test('검증 뒤 수정 요청(--fix): 검증 기록을 무효로 하고 fix → 재검증', () => {
   const d = worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl', 'verify'] })
   const r = run(d, 'pass', ['--fix', '실패 알림이 남는다 — src/a.ts:10'])

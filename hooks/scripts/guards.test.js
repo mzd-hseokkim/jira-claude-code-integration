@@ -257,3 +257,30 @@ test('C9: verify가 기록된 뒤 work/<KEY>/ 밖 파일을 올리는 커밋 →
   fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start', 'test-write', 'impl'] }));
   assert.equal(cmd('git commit -m "fix(K-1): x"', d), 'allow');
 });
+
+test('C10: test-writer의 테스트 커밋은 test-failure-check.py 판정 기록과 내용이 같아야 함', () => {
+  const d = taskdir({ taskId: 'K-1', completedSteps: ['start'], activeRole: 'test-writer' });
+  const g = (...a) => spawnSync('git', a, { cwd: d, encoding: 'utf8' });
+  g('init', '-q', '-b', 'main');
+  fs.mkdirSync(path.join(d, 'tests'));
+  fs.mkdirSync(path.join(d, 'src'));
+  fs.writeFileSync(path.join(d, 'tests', 'a.test.ts'), 'test("AC-01", () => {})\n');
+  fs.writeFileSync(path.join(d, 'src', 'a.ts'), 'export function a() { throw new Error("not implemented") }\n');
+  const report = path.join(d, 'report.xml');
+  fs.writeFileSync(report, '<testsuite><testcase name="AC-01"><failure type="AssertionError" message="x"/></testcase></testsuite>');
+  // 판정 기록이 없으면 거부 — 같은 명령의 add 대상(폴더 포함)과 이미 스테이징된 파일 모두
+  assert.equal(cmd('git add tests/a.test.ts && git commit -m "test(K-1): AC-01"', d), 'deny');
+  assert.equal(cmd('git add tests/ && git commit -m "test(K-1): AC-01"', d), 'deny');
+  // 껍데기만 올리는 커밋은 판정하지 않는다
+  assert.equal(cmd('git add src/a.ts && git commit -m "chore(K-1): 껍데기"', d), 'allow');
+  const check = spawnSync('python', [path.join(__dirname, '..', '..', 'scripts', 'test-failure-check.py'), report, '--tests', 'tests/a.test.ts'], { cwd: d, encoding: 'utf8' });
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  assert.equal(cmd('git add tests/a.test.ts && git commit -m "test(K-1): AC-01"', d), 'allow');
+  // 판정 뒤 테스트를 고치면 다시 판정해야 한다
+  fs.appendFileSync(path.join(d, 'tests', 'a.test.ts'), 'test("AC-02", () => {})\n');
+  g('add', 'tests/a.test.ts');
+  assert.equal(cmd('git commit -m "test(K-1): AC-01"', d), 'deny');
+  // test-writer가 아니면 판정하지 않는다
+  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start'] }));
+  assert.equal(cmd('git commit -m "test(K-1): AC-01"', d), 'allow');
+});

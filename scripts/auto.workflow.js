@@ -109,6 +109,7 @@ const FIX_SCHEMA = {
     converged: { type: 'boolean' },                 // inner sensor loop이 green으로 끝났는가
     innerLoopIterations: { type: 'integer' },
     sensorSummary: { type: ['string', 'null'] },    // 미수렴 시 마지막 센서 출력 요약
+    checksExit: { type: ['integer', 'null'] },      // 마지막 verify-checks.py exit code, 돌리지 않았으면 null
     testDispute: { type: ['string', 'null'] },      // 테스트 자체가 틀렸다는 판단이면 사유 (테스트는 고치지 않는다)
   },
 }
@@ -126,7 +127,7 @@ const guardHeader = [
     ? `- 즉석 스크립트 작성 금지. 스킬의 명령을 그대로 실행한다.`
     : `- 셸 명령은 Bash 도구만 쓴다. PowerShell 도구·즉석 스크립트 작성 금지.`,
   scriptsDir
-    ? `- 플러그인 스크립트는 전부 "${scriptsDir}/" 아래에 있다 (jira-cli.py, jira-context-update.py, sdlc-gate.py, verify-checks.py, append-review-log-wrapper.sh, detect-lint.sh). Skill 본문의 script-lookup.md Read·lookup 블록·ls 확인을 전부 생략하고 이 절대 경로를 바로 쓴다.`
+    ? `- 플러그인 스크립트는 전부 "${scriptsDir}/" 아래에 있다 (jira-cli.py, jira-context-update.py, sdlc-gate.py, verify-checks.py, test-failure-check.py, append-review-log-wrapper.sh, detect-lint.sh). Skill 본문의 script-lookup.md Read·lookup 블록·ls 확인을 전부 생략하고 이 절대 경로를 바로 쓴다.`
     : `- 플러그인 스크립트는 Skill 본문의 script-lookup 규약으로 1회만 해석한다.`,
   `- 이 worktree의 .jira-context.json은 "${worktreeCtx}"다 — 경로를 찾기 위한 ls/find 금지.`,
   `- Jira 호출은 전부 \`python3 "${scriptPath('jira-cli.py')}" ...\`로 한다 (규약: skills/_shared/jira-cli.md). mcp__atlassian__* 도구와 그것을 위한 ToolSearch는 사용하지 마라.`,
@@ -310,7 +311,7 @@ function verifyPrompt(delta) {
 }
 
 // 설계: tasks/sensor-loop-design.md — 루프 안쪽엔 초 단위 computational sensor, 바깥엔 분 단위 판정(verify).
-function fixPrompt(unmet) {
+function fixPrompt(unmet, checksFailed) {
   return [
     guardHeader,
     ``,
@@ -330,7 +331,9 @@ function fixPrompt(unmet) {
     `- lint: 수정 파일과 가장 가까운 AGENTS.md가 정한 lint 명령. 없으면 패키지 루트(가장 가까운 package.json 등이 있는 폴더)에서 \`bash ${scriptPath('detect-lint.sh')} <패키지 루트>\` 출력의 도구만 그 폴더에서 (NONE이면 skipped), 변경 파일 전체를 배치 1회.`,
     `- typecheck: 프로젝트가 선언한 것만. 없으면 skipped.`,
     `- 이 작업의 테스트(context testWrite.tests)와 관련 테스트만 — 전체 스위트는 재검증이 돈다.`,
-    `- 위 센서가 green이고 수정 대상에 "검사 실패:" 줄이 있었으면 마지막에 \`python3 "${scriptPath('verify-checks.py')}" "${worktreePath}"\`를 1회 실행한다(Bash timeout 600000). exit 1이면 출력의 outputTail로 회차를 이어간다 — verify가 같은 명령으로 판정하고, 통과했으면 같은 작업 트리의 결과를 재사용한다. exit 3(시간 초과)이면 회차를 잇지 말고 converged=false, sensorSummary에 "검사 시간 초과"를 넣어 반환한다.`,
+    checksFailed
+      ? `- 검사 명령: 직전 검증이 검사 명령 실패로 끝났다. 위 센서가 green이면 마지막에 \`python3 "${scriptPath('verify-checks.py')}" "${worktreePath}"\`를 실행한다(Bash timeout 600000). exit 0이어야 green이다 — exit 1이면 출력의 outputTail로 회차를 이어간다. 재검증은 같은 명령으로 판정하고, 같은 작업 트리로 통과한 결과는 다시 돌리지 않는다. exit 3(시간 초과)이면 회차를 잇지 말고 converged=false, sensorSummary에 "검사 시간 초과"를 넣어 반환한다. 마지막 exit code를 checksExit에 넣는다.`
+      : `- checksExit는 null로 반환한다(검사 명령은 재검증이 돈다).`,
     `5회 안에 green이 안 되면 멈추고 converged=false, 마지막 센서 출력을 sensorSummary(3줄 이내)로 반환하라.`,
     ``,
     `## C. 커밋과 기록 (수렴했을 때)`,
@@ -384,17 +387,21 @@ while (!done.has('verify')) {
   log(fixFirst ? `검증 뒤 수정 요청 ${fixList.length}건 — fix sub-agent 위임` : `verify 미통과 (시도 ${fixAttempts}/2) — fix sub-agent 위임`)
   fixFirst = false
 
-  const f = await runStage('verify-fix', 'sonnet', fixPrompt(fixList), 'Fix', FIX_SCHEMA)
+  // 직전 검증이 검사 명령 실패로 끝났으면 수정이 그 명령을 통과시켜야 재검증으로 넘긴다 — 같은 실패로 재검증을 반복하지 않는다
+  const checksFailed = !!(m && m.checksPassed === false)
+  const f = await runStage('verify-fix', 'sonnet', fixPrompt(fixList, checksFailed), 'Fix', FIX_SCHEMA)
   if (f.decision) return awaitDecision('verify-fix', f.decision)
   if (f.r && f.r.testDispute) {
     return { status: 'test_dispute', testDispute: f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }
   }
   if (!f.ok) return abort('verify-fix', f.reason)
   innerLoopIterations += f.r.innerLoopIterations || 0
-  if (!f.r.converged) {
+  const checksOpen = checksFailed && f.r.checksExit !== 0
+  if (!f.r.converged || checksOpen) {
     return {
       status: 'fix_unconverged', metrics: m, fixAttempts, innerLoopIterations,
-      sensorSummary: f.r.sensorSummary || null, ...base(),
+      sensorSummary: f.r.sensorSummary || (checksOpen ? `검사 명령 미통과 (verify-checks.py exit ${f.r.checksExit ?? '미실행'})` : null),
+      ...base(),
     }
   }
 }
