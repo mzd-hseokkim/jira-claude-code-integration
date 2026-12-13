@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.89.1] - 2026-12-13
+
+### Fixed
+- `git worktree remove` 차단 hook(`guard-worktree-remove.js`)이 Windows에서만 동작한다. junction을 따라 들어가 메인 레포를 지우는 문제는 Windows git의 동작이라, macOS·Linux에서는 안전한 명령을 막고 있었다. 대안인 `clean-worktree.py`는 `<TASK-ID>` worktree만 다뤄 다른 worktree는 지울 방법이 없었다. (#2, #3 — @ElfoLiNk 제보·수정안)
+
 ## [0.89.0] - 2026-12-12
 
 ### Changed

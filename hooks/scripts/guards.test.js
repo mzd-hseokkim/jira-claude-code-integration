@@ -23,16 +23,30 @@ const edit = (file_path, cwd) => ({ tool_name: 'Edit', tool_input: { file_path }
 
 // ─── guard-worktree-remove ───────────────────────────────────────────────
 
-test('W1: git worktree remove → deny (Bash·PowerShell, 옵션·체인 포함)', () => {
-  assert.equal(run('guard-worktree-remove.js', bash('git worktree remove ../p_worktree/K-1')), 'deny');
-  assert.equal(run('guard-worktree-remove.js', bash('cd .. && git -C repo worktree remove --force K-1')), 'deny');
-  assert.equal(run('guard-worktree-remove.js', { tool_name: 'PowerShell', tool_input: { command: 'git worktree remove K-1' } }), 'deny');
+// process.platform을 바꿔 hook을 실행한다 (-r preload).
+function runOn(platform, script, input) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-platform-'));
+  const preload = path.join(d, 'platform.js');
+  fs.writeFileSync(preload, `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });\n`);
+  const p = spawnSync(process.execPath, ['-r', preload, path.join(__dirname, script)], { input: JSON.stringify(input), encoding: 'utf8' });
+  return p.stdout ? JSON.parse(p.stdout).hookSpecificOutput.permissionDecision : 'allow';
+}
+
+test('W1: Windows에서 git worktree remove → deny (Bash·PowerShell, 옵션·체인 포함)', () => {
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('git worktree remove ../p_worktree/K-1')), 'deny');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('cd .. && git -C repo worktree remove --force K-1')), 'deny');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', { tool_name: 'PowerShell', tool_input: { command: 'git worktree remove K-1' } }), 'deny');
 });
 
 test('W2: 다른 worktree 명령과 clean-worktree.py → allow', () => {
-  assert.equal(run('guard-worktree-remove.js', bash('git worktree list')), 'allow');
-  assert.equal(run('guard-worktree-remove.js', bash('git worktree add ../p_worktree/K-1 -b feature/K-1')), 'allow');
-  assert.equal(run('guard-worktree-remove.js', bash('python3 scripts/clean-worktree.py K-1')), 'allow');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('git worktree list')), 'allow');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('git worktree add ../p_worktree/K-1 -b feature/K-1')), 'allow');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('python3 scripts/clean-worktree.py K-1')), 'allow');
+});
+
+test('W3: macOS·Linux에서는 git이 링크를 따라가지 않으므로 allow', () => {
+  assert.equal(runOn('darwin', 'guard-worktree-remove.js', bash('git worktree remove ../wt')), 'allow');
+  assert.equal(runOn('linux', 'guard-worktree-remove.js', bash('git worktree remove --force ../wt')), 'allow');
 });
 
 // ─── guard-approval ──────────────────────────────────────────────────────
