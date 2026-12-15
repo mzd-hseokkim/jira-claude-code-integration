@@ -26,6 +26,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { record } = require('./deny-log');
 
 const TEST_FILE = [
   /(^|\/)(test|tests|__tests__)\//,
@@ -121,6 +122,7 @@ function main() {
       '테스트가 틀렸다고 판단되면 멈추고 사유를 보고한다 — 테스트는 test-write 단계(`/jira-task test-write`)만 고친다.'
     : `검증 세션은 코드를 고치지 않는다 (SD-COM-VER-003): ${blocked.join(', ')}. ` +
       'work/<KEY>/evidence/ 아래 증거 파일만 쓴다.';
+  record(input, { guard: 'test-files', rule: role === 'implementer' ? 'implementer-writes-test' : 'verifier-writes-code', files: blocked });
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',

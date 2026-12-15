@@ -17,13 +17,15 @@
 
 const fs = require('fs');
 const path = require('path');
+const { record } = require('./deny-log');
 
 const TOKEN = /\bAPPROVE\s+(intent|spec|plan)\s+[0-9a-f]{7,40}\b/i;
 const CHANNEL = /\b(gh|curl|jira-cli\.py)\b/;
 const GH_APPROVE = /\bgh\s+pr\s+review\b[^\n;&|]*(--approve\b|\s-a\b)/;
 const BODY_FILE = /(?:--body-file|--input|-F)\s+["']?([^\s"';&|]+)/g;
 
-function deny(reason) {
+function deny(input, rule, reason) {
+  record(input, { guard: 'approval', rule });
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -45,7 +47,7 @@ function main() {
   const command = (input.tool_input && input.tool_input.command) || '';
 
   if (GH_APPROVE.test(command)) {
-    return deny('에이전트는 PR을 승인하지 않는다 (SD-COM-ROL-002). 승인은 코드 오너가 직접 한다.');
+    return deny(input, 'gh-pr-approve', '에이전트는 PR을 승인하지 않는다 (SD-COM-ROL-002). 승인은 코드 오너가 직접 한다.');
   }
   if (!CHANNEL.test(command)) return;
 
@@ -62,7 +64,7 @@ function main() {
     }
   }
   if (carries) {
-    deny('승인 토큰(APPROVE <intent|spec|plan> <SHA>)이 든 글은 쓸 수 없다 — 승인은 승인자가 본인 계정으로 남긴다 ' +
+    deny(input, 'approve-token', '승인 토큰(APPROVE <intent|spec|plan> <SHA>)이 든 글은 쓸 수 없다 — 승인은 승인자가 본인 계정으로 남긴다 ' +
       '(SD-COM-GAT-005, ROL-002). 승인 요청에는 `APPROVE plan <SHA>`처럼 SHA 자리를 비운 안내와 SHA를 따로 적는다.');
   }
 }

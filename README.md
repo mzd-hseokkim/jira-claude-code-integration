@@ -458,10 +458,18 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 |---|---|
 | `guard-approval.js` | `gh pr review --approve`, gh·curl·jira-cli로 `APPROVE <artifact> <sha>` 글 쓰기 |
 | `guard-test-files.js` | `activeRole=implementer`(역할 표시가 없어도 test-write가 끝난 태스크면 같음)의 테스트 파일 쓰기·삭제·이동, `verifier`의 `work/<KEY>/evidence/` 밖 쓰기·삭제 |
-| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge`. `work/<KEY>/`의 intent·spec·plan을 올리는 커밋은 `sdlc-gate.py lint --key`를 통과해야 한다. `verify`가 기록된 뒤 `work/<KEY>/` 밖 파일을 올리는 커밋(검증 기록을 먼저 지워야 한다) |
+| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge`. `work/<KEY>/`의 intent·spec·plan을 올리는 커밋은 `sdlc-gate.py lint --key`를 통과해야 한다. `verify`가 기록된 뒤 `work/<KEY>/` 밖 파일을 올리는 커밋(검증 기록을 먼저 지워야 한다). `test-writer`가 테스트 파일을 올리는 커밋은 `test-failure-check.py`가 올바른 실패로 판정한 내용과 파일마다 같아야 한다(판정 뒤 고친 테스트는 다시 판정) |
 | `guard-worktree-remove.js` | `git worktree remove` 직접 실행 (`clean-worktree.py`만 사용) |
 
 에이전트가 같은 계정으로 GitHub API를 직접 부르는 경로까지 막지는 못합니다. 최종 강제는 CI와 리뷰 점검표입니다.
+
+**판정 기록 (v0.90.0).** 보호 hook과 Phase Gate가 막거나(`deny`), L1이라 경고만 하거나(`warn`), 우회된(`bypass`) 판정은 `~/.claude/jira-integration/guard-log.jsonl`에 한 줄씩 남습니다. 규칙 ID, 태스크, 역할, 마지막 단계, 등급, 세션 ID, 막힌 파일을 적고 명령 본문은 적지 않습니다. 스킬에 적힌 규칙 중 어느 것이 자주 깨지는지 보는 자료입니다.
+
+```bash
+node "<플러그인>/hooks/scripts/deny-log.js" --since 2026-12-01   # 규칙별 건수
+```
+
+기록 위치는 `JIRA_GUARD_LOG` 환경변수로 바꾸고, `JIRA_GUARD_LOG=off`면 기록하지 않습니다. 기록에 실패해도 판정은 그대로입니다.
 
 ### MCP 서버 (선택)
 
@@ -498,6 +506,7 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 - 산출물 양식은 플러그인 `templates/sdlc/`의 표준 사본입니다. 프로젝트에 `.github/pull_request_template.md`가 있으면 PR 본문은 그것을 따릅니다.
 - 머지된 `work/` 폴더는 고치지 않습니다. 이전 작업의 결정을 바꾸려면 새 작업으로 처리합니다.
 - `review-log`와 `run-log`는 하니스 자체의 관측 데이터라 PR에 넣지 않고 메인 레포에만 쌓습니다(`init`이 `.gitignore`에 등록). 스키마는 각 디렉터리의 README 참고.
+- hook 판정 기록은 프로젝트가 아닌 사용자 홈 `~/.claude/jira-integration/guard-log.jsonl` 한 곳에 모든 프로젝트 것이 함께 쌓입니다(§6 보호 hook).
 
 ---
 

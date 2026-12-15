@@ -15,6 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { record } = require('./deny-log');
 
 const MAX_UPWARD_LEVELS = 6;
 const SKILL_PATTERN = /^(?:jira-integration:)?jira-task-([a-z-]+)$/;
@@ -309,6 +310,7 @@ function main() {
     } catch {
       // ignore
     }
+    record(payload, { guard: 'phase-gate', rule: `${phase}:${result.reason}`, decision: 'bypass', taskId: context.taskId });
     process.exit(0);
     return;
   }
@@ -317,10 +319,12 @@ function main() {
   const level = detectLevel(context);
   if (level === 'L1') {
     emitAdvisory(formatAdvisoryMessage(phase, result));
+    record(payload, { guard: 'phase-gate', rule: `${phase}:${result.reason}`, decision: 'warn', taskId: context.taskId });
     process.exit(0);
     return;
   }
 
+  record(payload, { guard: 'phase-gate', rule: `${phase}:${result.reason}`, taskId: context.taskId });
   emitDeny(formatBlockMessage(phase, result));
   process.exit(2);
 }
