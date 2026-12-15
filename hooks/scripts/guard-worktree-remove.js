@@ -22,6 +22,7 @@
  */
 
 const fs = require('fs');
+const { record } = require('./deny-log');
 
 const PATTERN = /\bgit\b[^\n;&|]*\bworktree\s+remove\b/i;
 
@@ -50,6 +51,7 @@ function main() {
     'python3 "<plugin>/scripts/clean-worktree.py" <TASK-ID>  ' +
     '(링크를 먼저 끊고 검증한 뒤에만 git을 호출; /jira-task clean <TASK-ID> 와 동일).';
 
+  record(input, { guard: 'worktree-remove', rule: 'git-worktree-remove' });
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',

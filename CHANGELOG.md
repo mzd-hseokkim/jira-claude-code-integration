@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-15
+
+### Added
+- 보호 hook과 Phase Gate가 막거나(deny) 경고하거나(warn, L1) 우회된(bypass) 판정을 `~/.claude/jira-integration/guard-log.jsonl`에 한 줄씩 남긴다. 규칙 ID, 태스크, 역할, 마지막 단계, 등급, 세션 ID, 막힌 파일을 적고 명령 본문은 적지 않는다. `node "<플러그인>/hooks/scripts/deny-log.js" [--since YYYY-MM-DD]`로 규칙별 건수를 본다. 경로는 `JIRA_GUARD_LOG`로 바꾸고, `off`로 두면 기록하지 않는다. 스킬 문장 중 어느 규칙이 자주 깨지는지 보고 문장을 코드로 옮기거나 지울 근거로 쓴다.
+
 ## [0.89.1] - 2026-12-13
 
 ### Fixed

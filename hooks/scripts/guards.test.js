@@ -5,6 +5,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+// 테스트의 hook 실행이 사용자의 guard 기록에 섞이지 않게 한다
+const GUARD_LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-log-')), 'guard-log.jsonl');
+process.env.JIRA_GUARD_LOG = GUARD_LOG;
+
 function run(script, input, env = {}) {
   const e = { ...process.env, ...env };
   if (!('AGENT_ROLE' in env)) delete e.AGENT_ROLE;
@@ -297,4 +301,35 @@ test('C10: test-writer의 테스트 커밋은 test-failure-check.py 판정 기�
   // test-writer가 아니면 판정하지 않는다
   fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start'] }));
   assert.equal(cmd('git commit -m "test(K-1): AC-01"', d), 'allow');
+});
+
+// ─── deny-log ────────────────────────────────────────────────────────────
+
+const logLines = () => (fs.existsSync(GUARD_LOG) ? fs.readFileSync(GUARD_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+test('L1: 거부마다 규칙 ID·태스크·역할을 한 줄 남기고 명령 본문은 남기지 않음', () => {
+  fs.rmSync(GUARD_LOG, { force: true });
+  const d = taskdir({ taskId: 'K-9', completedSteps: ['start', 'test-write'], activeRole: 'implementer' });
+  assert.equal(cmd('git add -A', d), 'deny');
+  assert.equal(run('guard-test-files.js', { ...edit('tests/a.test.ts', d), session_id: 's-1' }), 'deny');
+  assert.equal(run('guard-approval.js', bash('gh pr comment 7 --body "APPROVE plan 3f1b7d5 secret-xyz"', d)), 'deny');
+  const lines = logLines();
+  assert.deepEqual(lines.map((l) => [l.guard, l.rule, l.decision]), [
+    ['task-commands', 'git-add-all', 'deny'],
+    ['test-files', 'implementer-writes-test', 'deny'],
+    ['approval', 'approve-token', 'deny'],
+  ]);
+  assert.equal(lines[1].taskId, 'K-9');
+  assert.equal(lines[1].role, 'implementer');
+  assert.equal(lines[1].session, 's-1');
+  assert.deepEqual(lines[1].files, ['tests/a.test.ts']);
+  assert.ok(!fs.readFileSync(GUARD_LOG, 'utf8').includes('secret-xyz'));
+});
+
+test('L2: 허용은 기록하지 않음, JIRA_GUARD_LOG=off면 기록 안 함', () => {
+  fs.rmSync(GUARD_LOG, { force: true });
+  const d = taskdir();
+  assert.equal(cmd('git add src/a.ts', d), 'allow');
+  assert.equal(run('guard-task-commands.js', bash('git add -A', d), { JIRA_GUARD_LOG: 'off' }), 'deny');
+  assert.deepEqual(logLines(), []);
 });
