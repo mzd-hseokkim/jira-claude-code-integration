@@ -84,7 +84,7 @@ def stale(reports: list[str], tests: list[str]) -> dict | None:
 
 def record(tests: list[str]) -> None:
     def git(*args: str) -> str:
-        return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+        return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout.strip()
 
     top = Path(git("rev-parse", "--show-toplevel"))
     files = {Path(t).resolve().relative_to(top.resolve()).as_posix(): git("hash-object", "--", t) for t in tests}

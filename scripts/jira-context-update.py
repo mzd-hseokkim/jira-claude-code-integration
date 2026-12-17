@@ -14,6 +14,8 @@ done 단계는 aggregate에서 해당 태스크 항목을 **제거**한다 (생�
     aggregate에는 level / riskSignals / stackedOn만 해당 tasks[i]에 반영한다 (v0.70.0; 나머지는 pollution 규칙).
     v0.70.0 필드: level("L1"|"L2"|"L3"), riskSignals(위험 신호 번호 목록), activeRole("test-writer"|"implementer"|"verifier"),
     stackedOn({key, branch, sha} — 앞 태스크 브랜치 위에 쌓은 경우).
+    v0.94.0: refinedAt(값과 관계없이 현재 UTC로 기록), pendingFix(검증 뒤 수정 요청. auto-run.py가 쓰고,
+    수정 커밋 뒤 fix 단계가 null로 지운다. verify를 기록하면 함께 지워진다).
 
 --cache-issue <file|-> (v0.70.0): `jira-cli.py get` 출력(JSON)을 worktree-local `cachedIssue`로 기록하고 fetchedAt을
     현재 UTC로 채운다. step "-"와 함께 쓰면 캐시만 갱신한다. aggregate에는 기록하지 않는다.
@@ -86,6 +88,7 @@ Exit codes:
 from __future__ import annotations
 
 import datetime
+import contextlib
 import importlib.util
 import json
 import os
@@ -93,6 +96,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -139,7 +143,7 @@ _AGGREGATE_POLLUTION_KEYS = frozenset({
     "status", "completedSteps", "cachedIssue", "parentEpic", "parentStory",
     "implSelfCheck", "fixSelfCheck",
     "level", "riskSignals", "stackedOn", "activeRole", "ledger",
-    "supersededPrs", "reopen", "questions",
+    "supersededPrs", "reopen", "questions", "pendingFix",
 })
 
 LEDGER_STATUSES = frozenset({"open", "followed", "decided", "changed", "failed", "unverified", "filled"})
@@ -310,7 +314,7 @@ def _apply_patch(target: dict, patch: dict, ts: str) -> None:
             continue
         if k in ("implSelfCheck", "fixSelfCheck") and isinstance(v, dict) and not v.get("ranAt"):
             v = {**v, "ranAt": ts}
-        target[k] = v
+        target[k] = ts if k == "refinedAt" else v
 
 
 def _remove_steps(target: dict, steps: list[str]) -> bool:
@@ -375,6 +379,8 @@ def update_context(ctx_file: str, task_id: str, step: str, status: str, ts: str,
         _remove_steps(ctx, remove_steps)
     if step != "-":
         _apply_step(ctx, step, status, ts)
+    if step == "verify":
+        ctx.pop("pendingFix", None)
     _apply_patch(ctx, patch or {}, ts)
     if ledger:
         _apply_ledger(ctx, ledger, ts)
@@ -456,7 +462,37 @@ def _native_path(p: str) -> str:
     return f"{m.group(1).upper()}:{m.group(2) or '/'}" if m else p
 
 
+@contextlib.contextmanager
+def file_lock(path: str, timeout: float = 30):
+    """path를 잠금 파일로 쓰는 프로세스 간 잠금. 잡고 있던 프로세스가 죽으면 OS가 푼다. 파일은 지우지 않는다."""
+    with open(path, "a+b") as f:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"{timeout:.0f}초 동안 잠금을 잡지 못했다: {path}")
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def main(argv: list[str]) -> int:
+    for s in (sys.stdout, sys.stderr):   # Windows 기본 인코딩(cp949)이면 거부 사유가 깨져 전달된다
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8")
     argv = [_native_path(a) for a in argv]
     if len(argv) >= 3 and argv[1] == "--prune-done":
         for ctx_file in argv[2:]:

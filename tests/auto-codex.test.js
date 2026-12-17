@@ -167,3 +167,24 @@ test('Ready 확인: 질문에 답이 있으면 그대로 진행', () => {
   assert.equal(r.code, 0, r.out)
   assert.deepEqual(r.calls.map((c) => c.step), ['approach'])
 })
+
+test('실행 중인 runner가 있으면 codex를 띄우지 않고, 끝난 실행의 잠금은 다음 실행을 막지 않는다', () => {
+  const d = worktree({ level: 'L1' })
+  fs.writeFileSync(path.join(d, '.jira-auto.lock'), JSON.stringify({ token: 't', pid: process.pid }))
+  const busy = run(d)
+  assert.equal(busy.code, 1, busy.out)
+  assert.equal(busy.calls.length, 0)
+  assert.match(busy.out, /이미 실행 중/)
+  const forced = run(d, 'pass', ['--force'])
+  assert.equal(forced.code, 0, forced.out)
+  assert.ok(!fs.existsSync(path.join(d, '.jira-auto.lock')))
+})
+
+test('수정 요청은 실행이 끝나지 못해도 남아 다음 실행이 이어 간다', () => {
+  const d = worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl', 'verify'] })
+  run(d, 'checks-open', ['--fix', 'a.ts:10 문구'])
+  fs.rmSync(path.join(d, 'calls.jsonl'), { force: true })
+  const r = run(d)
+  assert.deepEqual(r.calls.map((c) => c.step), ['verify-fix', 'verify'])
+  assert.match(r.calls[0].prompt, /a\.ts:10 문구/)
+})

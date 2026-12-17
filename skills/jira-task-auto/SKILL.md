@@ -14,7 +14,7 @@ allowed-tools:
 
 **공용 규약**: `skills/_shared/conventions.md`를 먼저 Read한다 — 언어, TASK-ID 감지, harness 차이 (한국어 출력, Jira 코멘트 제목은 영어).
 
-**Codex 등 Workflow 도구가 없는 harness**: Step 1~3(등급은 텍스트로 묻는다)까지만 하고 Workflow를 부르지 않는다. 대신 worktree 터미널에서 runner를 실행하라고 안내하고 멈춘다 — runner가 같은 `auto.workflow.js`를 단계마다 새 `codex exec` 세션으로 돌리고 결과 렌더링·run-log까지 한다(설계: `tasks/harness-adapter-design.md` §6):
+**Codex 등 Workflow 도구가 없는 harness**: Step 1~2(등급은 텍스트로 묻는다)까지만 하고 Step 3 이후는 하지 않는다. 대신 worktree 터미널에서 runner를 실행하라고 안내하고 멈춘다 — runner가 같은 `auto-run.py`와 `auto.workflow.js`로 단계마다 새 `codex exec` 세션을 돌리고 결과 렌더링·run-log까지 한다(설계: `tasks/harness-adapter-design.md` §6):
 ```
 cd <worktreePath>
 node "<scriptsDir>/auto-codex.js" <TASK-ID>
@@ -23,7 +23,7 @@ node "<scriptsDir>/auto-codex.js" <TASK-ID>
 
 ## Overview
 
-`scripts/auto.workflow.js`를 Workflow로 실행하는 thin launcher다. 단계 순서·게이트·triage·fix loop는 스크립트가 결정론적으로 정하고, 이 스킬은 등급 확정·args 조립·호출·결과 렌더링만 한다.
+`scripts/auto.workflow.js`를 Workflow로 실행하는 thin launcher다. 단계 순서·게이트·triage·fix loop는 이 스크립트가, 실행 잠금·Jira 답 반영·질문 게시·run-log는 `scripts/auto-run.py`가 정한다. 이 스킬은 등급 확정, 세션에서 묻기, 호출, 결과 렌더링만 한다.
 
 | 시작 상태 | 스크립트가 하는 일 | 멈추는 곳 |
 |---|---|---|
@@ -39,43 +39,32 @@ node "<scriptsDir>/auto-codex.js" <TASK-ID>
 
 > Workflow 도구 호출은 이 스킬의 지시에 의한 것으로, 사용자가 `/jira-task auto`(또는 loop)를 실행한 것이 곧 옵트인이다.
 
-## Step 1: Context 로드
+## Step 1: 스크립트와 실행 방식
 
-cwd(worktree)의 `.jira-context.json`을 Read한다. `worktreePath`가 cwd와 다르면 중단하고 `cd <worktreePath>` 후 재실행을 안내한다.
+`skills/_shared/script-lookup.md`를 Read하고 Batch Lookup으로 `auto.workflow.js auto-run.py`를 찾는다. 같은 Bash에서 `echo "HEADLESS=${JIRA_TASK_HEADLESS:-}"`를 함께 실행한다. `NOT_FOUND`면 중단: `❌ Auto 실행 불가: 플러그인 스크립트를 찾지 못했습니다. 플러그인 설치 상태를 확인하세요.`
 
-**묻지 않는 실행**: 인자에 `--no-ask`가 있거나 환경 변수 `JIRA_TASK_HEADLESS`가 `1`이면(`claude -p`로 외부 실행기가 돌리는 경우 등) 이 스킬은 사람에게 묻지 않는다. `JIRA_TASK_HEADLESS=1`이면 사람이 답해야 하는 것을 "Jira로 묻기"(아래)로 남기고 반환한다. `--no-ask`만 있으면(loop) 남기지 않고 반환한다 — loop가 모아 묻는다. 환경 변수는 처음 필요할 때(Step 2에서 등급을 물어야 할 때, 아니면 Step 3의 lookup Bash) `echo "HEADLESS=${JIRA_TASK_HEADLESS:-}"`로 같이 확인한다.
-
-**Jira로 묻기**: 아래 명령이 답 없는 질문을 이슈 코멘트 하나로 올리고 URL을 기록한다. 이미 올린 질문은 건너뛰므로 다시 실행해도 된다.
-```bash
-python3 "<scriptsDir>/jira-cli.py" answers ask <TASK-ID> --all --ctx "<worktree ctx>"
-```
+**묻지 않는 실행**: 인자에 `--no-ask`가 있거나 `JIRA_TASK_HEADLESS`가 `1`이면 이 스킬은 사람에게 묻지 않는다.
 
 ## Step 2: 등급 확정 (main 세션)
 
-sub-agent는 사용자에게 물을 수 없으므로 등급은 여기서 정한다. context `level`이 있거나 `cachedIssue.labels`에 `sdlc-L*`가 있으면 건너뛴다. 없으면 `skills/_shared/sdlc-level.md`대로 판정·확정·기록(라벨·코멘트·`--patch level/riskSignals`)한다. 사용자가 확정하지 않으면 Workflow를 부르지 않고 멈춘다. 묻지 않는 실행이면 판정하지 않고 `{"status":"level_unconfirmed","stage":"start"}`로 Step 5·6을 한다.
+sub-agent는 사용자에게 물을 수 없으므로 등급은 여기서 정한다. cwd(worktree)의 `.jira-context.json`을 Read해 `level`이 있거나 `cachedIssue.labels`에 `sdlc-L*`가 있으면 건너뛴다. 묻지 않는 실행이어도 건너뛴다(Step 3이 `level_unconfirmed`로 끝낸다). 없으면 `skills/_shared/sdlc-level.md`대로 판정·확정·기록(라벨·코멘트·`--patch level/riskSignals`)한다. 사용자가 확정하지 않으면 멈춘다.
 
-## Step 3: 스크립트 lookup과 args
+## Step 3: 실행 준비
 
-`skills/_shared/script-lookup.md`를 Read하고 `SCRIPT_NAME="auto.workflow.js"`, `OUT_VAR="AUTO_WF_JS"`로 lookup한다. 디렉터리(`dirname`)가 `scriptsDir`다. 빈 값이면 중단: `❌ Auto 실행 불가: auto.workflow.js를 찾지 못했습니다. 플러그인 설치 상태를 확인하세요.`
-
+```bash
+python3 "<scriptsDir>/auto-run.py" begin <TASK-ID> [--no-ask] [--fix "<고칠 것 한 줄>"]...
 ```
-{ taskId, worktreePath, completedSteps,
-  level,                 // Step 2에서 확정한 값
-  ctxFiles: [<worktree ctx 절대경로>, <repoRoot aggregate 절대경로>],
-  scriptsDir,
-  fixItems }             // 검증 뒤 수정 요청일 때만 (Step 5 `completed`) — 고칠 것을 한 줄씩
+`--fix`는 검증 뒤 수정 요청일 때만 붙인다(Step 5 `completed`). 출력의 `notes`는 사용자에게 그대로 보여 준다. exit 2면 오류 메시지를 보여 주고 멈춘다.
+
+| 출력 | 할 일 |
+|---|---|
+| `ready: true` | `args`와 `token`을 들고 Step 4로 |
+| `ask`가 있음 | 그 질문을 `AskUserQuestion`으로 한 번에 묻는다(`text`·`options` 그대로, 첫 선택지가 제안, `class`는 질문 끝에 괄호로). 답마다 아래 명령으로 기록하고 `begin`을 다시 실행한다 |
+| `result`가 있음 | 실행하지 않는다. 기록까지 끝났으므로 Step 5의 렌더링만 한다 |
+
+```bash
+python3 "<scriptsDir>/jira-context-update.py" <TASK-ID> - - ".jira-context.json" --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":"<덧붙인 말>","source":"session"}}'
 ```
-
-## Step 3.5: Ready 확인 (Workflow 전에)
-
-답 없는 질문이 남은 이슈는 sub-agent를 띄우지 않고 여기서 멈춘다 — 띄워도 같은 질문으로 멈춘다. context `questions`에서 `answer`가 없는 항목을 본다. 없으면 Step 4로.
-
-1. `via`가 `jira`이거나 `class`가 `defaultable`인 항목이 있으면 Jira 답과 위임을 먼저 반영한다. 출력의 `open`이 남은 질문이다.
-   ```bash
-   python3 "<scriptsDir>/jira-cli.py" answers pull <TASK-ID> --ctx "<worktree ctx>"
-   ```
-2. 남은 `session` 질문은 대화 세션이면 `AskUserQuestion`으로 한 번에 묻고 답마다 `--questions '{"id":"<Q-NN>","answer":{"choice":"…","note":"…","source":"session"}}'`로 기록한다. 묻지 않는 실행이면 묻지 않는다(`JIRA_TASK_HEADLESS=1`이면 "Jira로 묻기").
-3. 그래도 남으면 Workflow를 부르지 않는다. 반환 객체를 `{"status":"awaiting_answers","stage":"<단계>","awaitingKind":"answers","completedSteps":<context 값>,"level":"<level>","prUrl":null}`로 만들어 Step 5·6을 한다. `<단계>`는 남은 질문의 `artifact`가 `start`·`test-write`·`impl`·`verify`·`verify-fix`면 그 값, 아니면 `approach`.
 
 ## Step 4: 실행
 
@@ -85,9 +74,17 @@ sub-agent는 사용자에게 물을 수 없으므로 등급은 여기서 정한�
 다음 사람 게이트까지 진행합니다.
 ```
 
-`Workflow({ scriptPath: "<AUTO_WF_JS>", args: <Step 3의 객체> })`를 호출하고 완료 notification을 기다린다. 결과를 예단하지 않는다.
+`Workflow({ scriptPath: "<auto.workflow.js 절대 경로>", args: <begin 출력의 args 그대로> })`를 호출하고 완료 notification을 기다린다. 결과를 예단하지 않는다.
 
-`scriptPath must be a script path this tool returned, or a file you can already read …`로 거부되면 플러그인 경로가 워킹 디렉터리에 없는 것이다. 등록 후 중단한다(재시도하지 않는다 — settings는 세션 시작 시 읽힌다):
+끝나면 반환 객체를 그대로 넘겨 마무리한다. 실패·중단이어도 빠뜨리지 않는다 — 잠금이 여기서 풀린다. 반환 객체가 없으면 빈 입력으로 실행한다.
+```bash
+python3 "<scriptsDir>/auto-run.py" end <TASK-ID> --token <token> <<'JSON'
+<Workflow 반환 객체 JSON 그대로>
+JSON
+```
+출력 `result`(테스트 이견과 결정 요청은 질문으로 바뀌어 `awaiting_answers`가 된다), `open`(답 없는 질문), `approveLine`, `notes`로 Step 5를 한다. `runLog`가 `false`면 경고 한 줄만 남긴다(loop가 부른 경우 loop가 대신 기록한다).
+
+`scriptPath must be a script path this tool returned, or a file you can already read …`로 거부되면 플러그인 경로가 워킹 디렉터리에 없는 것이다. 등록하고 `{"status":"aborted","reason":"Workflow 경로 거부"}`로 `end`를 실행한 뒤 중단한다(재시도하지 않는다 — settings는 세션 시작 시 읽힌다):
 
 ```bash
 python3 "<scriptsDir>/ensure-workflow-dir.py"
@@ -100,7 +97,7 @@ settings.json에 등록했습니다 — 새 세션부터 자동 적용됩니다.
 
 ## Step 5: 결과 렌더링
 
-공통: `<completedSteps>`, `<prUrl>`은 반환값.
+공통: 값은 `result`에서 가져온다.
 
 **`completed`** — 리뷰 요청 준비됨:
 ```
@@ -113,7 +110,7 @@ settings.json에 등록했습니다 — 새 세션부터 자동 적용됩니다.
 diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.
 머지 뒤: `/jira-task done <TASK-ID>` (loop라면 `loop sync`)
 ```
-**검증 뒤 수정 요청**: 사용자가 결과를 보고 무언가를 고치라고 하면(Warning 처리 포함) 이 세션이 코드를 고치지 않는다 — 검증한 코드와 PR의 코드가 달라지고 역할 분리가 깨진다. 고칠 것을 `파일:라인 — 무엇을` 한 줄씩 `fixItems`에 담아 Step 4를 다시 실행한다. 스크립트가 직전 검증 기록을 지우고 수정 sub-agent → 재검증 sub-agent 순서로 돌린다. 테스트를 더하거나 고쳐야 하는 요청이면 `/jira-task test-write <TASK-ID>`부터라고 알린다.
+**검증 뒤 수정 요청**: 사용자가 결과를 보고 무언가를 고치라고 하면(Warning 처리 포함) 이 세션이 코드를 고치지 않는다 — 검증한 코드와 PR의 코드가 달라지고 역할 분리가 깨진다. 고칠 것을 `파일:라인 — 무엇을` 한 줄씩 `--fix`로 넘겨 Step 3부터 다시 실행한다. 중간에 멈춰도 요청은 context에 남아 다음 실행이 이어 간다. 스크립트가 직전 검증 기록을 지우고 수정 sub-agent → 재검증 sub-agent 순서로 돌린다. 테스트를 더하거나 고쳐야 하는 요청이면 `/jira-task test-write <TASK-ID>`부터라고 알린다.
 
 **`awaiting_approval`**:
 ```
@@ -123,12 +120,12 @@ diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰�
 
 승인자가 PR에 아래 한 줄을 코멘트로 남기면 `/jira-task auto <TASK-ID>`로 이어서 진행합니다.
 
-    APPROVE <name> <SHA>
+    <approveLine>
 ```
-승인 줄은 실제 값으로 채운다: `<name>`은 `artifact`(`spec·plan`이면 `plan`), `<SHA>`는 `git -C <worktreePath> log -1 --format=%h -- work/<TASK-ID>/<name>.md`. 플레이스홀더를 남기지 않는다.
-**`awaiting_answers`** — `<stage>` 단계에 답 없는 질문이 있다(단계가 질문을 남겼거나 Step 3.5에서 멈춤). worktree context `questions`에서 `answer`가 없는 항목을 Read한다. `via`가 `jira`인데 `commentUrl`이 없으면 먼저 `answers ask <TASK-ID> --ctx "<worktree ctx>"`로 올린다.
-- 대화 세션이고 묻지 않는 실행이 아니면 `session` 질문을 `AskUserQuestion`으로 한 번에 묻는다(`text`·`options` 그대로, 첫 선택지가 제안, `class`는 질문 끝에 괄호로). 답마다 `--questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":"<덧붙인 말>","source":"session"}}'`로 기록하고 Step 4를 다시 실행한다 — 멈춘 단계부터 이어 간다.
-- 남은 질문이 Jira 답을 기다리거나 묻지 않는 실행이면(`JIRA_TASK_HEADLESS=1`이면 "Jira로 묻기"를 한 뒤) 출력한다:
+
+**`awaiting_answers`** — `<stage>` 단계가 사람의 답을 기다린다. 답할 사람이 다른 사람이거나 무인 실행이면 질문은 이미 Jira에 올라가 있다.
+- 대화 세션이고 묻지 않는 실행이 아니며 `open`에 `via`가 `jira`가 아닌 질문이 있으면 Step 3의 `ask`처럼 묻고 기록한 뒤 Step 3부터 다시 실행한다. 멈춘 단계부터 이어 간다.
+- 아니면 출력한다:
 ```
 ⏸ 답변 대기 — <TASK-ID> (<stage> 단계)
 - <Q-NN>. <질문> (<class>) — 1. <선택지>(제안) / 2. <선택지> …
@@ -138,15 +135,12 @@ diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰�
 답이 기록되면 `/jira-task auto <TASK-ID>`가 <stage> 단계부터 이어 갑니다.
 ```
 
-**`awaiting_decision`** (바꾸기 — `skills/_shared/ledger.md`):
+**`already_running`**:
 ```
-⏸ 결정 대기 — <TASK-ID> (<stage> 단계)
-- <decision>
-- PR: <prUrl> (draft)
-
-plan이나 약속에 적힌 선택을 바꿔야 해서 멈췄습니다. 바꿀지, 원래대로 갈지 알려 주세요.
+⏸ 이미 실행 중 — <TASK-ID>
+<reason>
 ```
-사용자가 답하면 이 세션에서 장부 항목을 갱신한다: 바꾸기를 받아들이면 `status: "decided"`(`evidence`에 사용자 답 요지), 거절이면 `status: "open"`과 원래대로 진행하라는 메모. 받아들였으면 plan "결정 기록"에도 옮겨 커밋한다. 그 뒤 `/jira-task auto <TASK-ID>`를 다시 실행하면 멈춘 단계부터 이어간다.
+`sameSession`이 `true`인데 이 세션에 돌고 있는 Workflow가 없으면(직전 실행이 중단됨) `begin`에 `--force`를 붙여 다시 실행한다. `false`면 넘겨받지 않는다. 그 실행이 끝났는지 사용자가 확인한 뒤 요청하면 `--force`를 쓴다.
 
 **`level_unconfirmed`**: `⏸ 등급이 확정되지 않아 멈췄습니다. /jira-task start <TASK-ID>로 등급을 확정하세요.`
 
@@ -181,23 +175,6 @@ worktree에서 직접 고친 뒤: /jira-task verify <TASK-ID>
 미해결: <unmet 목록>
 검증 결과: work/<TASK-ID>/evidence/verification.md (L1은 PR 본문)
 ```
-
-**`test_dispute`**:
-```
-⏸ 테스트 이견 — 구현 세션이 테스트가 틀렸다고 판단했습니다 (테스트는 고치지 않았습니다).
-사유: <testDispute>
-테스트를 고칠지 사용자가 정합니다: 고치려면 사유를 남기고 `/jira-task test-write <TASK-ID>`, 아니면 `/jira-task impl <TASK-ID>`.
-```
-
-## Step 6: run-log 기록 (관측용, non-blocking)
-
-어떤 status든 반환 객체를 run-log에 1줄 기록한다. Bash 1회:
-
-```bash
-printf '%s' '<Workflow 반환 객체 JSON 그대로>' | python3 "<scriptsDir>/append-run-log.py" <TASK-ID> - ".jira-context.json" "<repoRoot>/docs/run-log"
-```
-
-실패해도 결과에는 영향 없음 — 경고 한 줄만. loop가 EnterWorktree 안에서 부른 경우 메인 레포 경로 쓰기가 막힐 수 있는데, 그때는 loop가 main에 돌아와 대신 기록한다.
 
 ## 재개
 

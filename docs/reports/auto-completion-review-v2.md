@@ -124,7 +124,7 @@
 | 0 변경 정리 | 완료 | 없음 |
 | 1 거짓 완료 차단 | 완료 | 없음 |
 | 2 결정의 출처 | 완료 | hook 쪽(H6)은 5단계. H1은 전용 계정을 쓸 때 처리 |
-| 3 질문과 재개 | 일부 완료 | Q3, Q4, Q6, Q13, H11, 실행 잠금(S2), 실행 전후 처리 스크립트 |
+| 3 질문과 재개 | 완료 | 없음. 실제 Jira에서의 확인은 7단계 |
 | 4~7 | 시작 전 | 전부 |
 
 각 단계는 실패하는 테스트를 먼저 쓰고 고친다. 단계가 끝날 때마다 `npm test`를 돌린다. 1~4단계가 끝나기 전에는 배포하지 않는다.
@@ -173,10 +173,10 @@
 | `\r\n`, 코드 서식, 목록, 뒤에 붙은 말을 받는다. 못 읽은 줄은 이유와 함께 `ignored`에 남긴다. 100건이 넘는 코멘트는 페이지를 넘긴다 | `jira-cli.py` | Q1, Q10~Q12 |
 | 실행 전후 처리를 `scripts/auto-run.py begin\|end`로 옮긴다. `begin`은 잠금, 답 반영, Ready 판정을 한다. `end`는 질문 게시, run-log, 잠금 해제를 한다. Claude launcher와 Codex runner가 같이 쓴다 | 신규, auto 스킬, `auto-codex.js` | Q7, Q9, S2 |
 | 모든 단계에서 질문과 결정 요청을 실패보다 먼저 처리한다. 질문 대기는 `awaiting_answers` 하나로 합친다 | `auto.workflow.js` | Q5 |
-| impl에도 `testDispute`를 둔다. 답이 "고친다"면 `test-write`부터 다시 돈다 | `auto.workflow.js`, impl 스킬 | Q4 |
-| 수정 요청을 context `pendingFix`에 남기고 수정 커밋 뒤 지운다 | `auto.workflow.js` | Q6 |
+| impl에도 `testDispute`를 둔다. `end`가 테스트 이견과 결정 요청을 질문으로 바꾼다. 답이 "고친다"면 `test-write`부터 다시 돈다 | `auto.workflow.js`, `auto-run.py`, impl 스킬 | Q4 |
+| 수정 요청을 context `pendingFix`에 남기고 수정 커밋 뒤 지운다 | `auto-run.py`, `auto.workflow.js` | Q6 |
 | approach는 refine이 다루지 않은 질문을 추가로 낼 수 있다 | approach 스킬 | Q3 |
-| 질문의 답이 plan을 바꾸면 `decisionNeeded`로 보낸다 | `conventions.md`, `guardHeader` | H11 |
+| plan을 바꾸는 선택지에는 "plan 변경:"을 표시한다. 표시 없이 고른 답이 plan과 다르면 `decisionNeeded`로 보낸다 | `conventions.md`, `guardHeader` | H11 |
 | refine을 마친 시각을 남기고 대상 조건에 쓴다 | refine·loop 스킬 | Q13 |
 
 완료 기준: 단계마다 "질문 → 멈춤 → 답 → 이어 가기 → 완료" 시나리오가 통과한다. 답이 없으면 sub-agent를 띄우지 않는다.

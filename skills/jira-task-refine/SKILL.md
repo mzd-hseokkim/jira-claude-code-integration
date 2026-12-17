@@ -23,15 +23,15 @@ approach가 산출물을 쓰기 전에 고르던 질문(approach Step 1~2.5-1)�
 | 대상 | 조건 |
 |---|---|
 | 인자로 준 이슈 | worktree가 있고 등급이 L2·L3 |
-| 인자 없음 | aggregate 큐에서 L2·L3이고 `approach`가 기록되지 않았고 worktree context에 `questions`가 없는 태스크 |
+| 인자 없음 | aggregate 큐에서 L2·L3이고 `approach`가 기록되지 않았고 worktree context에 `refinedAt`도 `questions`도 없는 태스크 |
 
 `--pull`이면 새 질문을 뽑지 않고 Step 4(Jira 답 반영)만 한다.
 
-auto는 답 없는 질문이 남은 이슈를 실행하지 않는다(auto Step 3.5 "Ready 확인"). 답이 다 모이면 그 이슈는 approach에서 다시 묻지 않고 답을 spec "결정 사항"에 옮긴다.
+auto는 답 없는 질문이 남은 이슈를 실행하지 않는다(`auto-run.py begin`). 답이 다 모이면 approach는 같은 것을 다시 묻지 않고 답을 spec "결정 사항"에 옮긴다. 산출물을 쓰다가 새로 드러난 것만 더 묻는다.
 
 ## Step 1: 대상과 스크립트
 
-1. 대상 이슈마다 worktree context(`<worktreePath>/.jira-context.json`)를 Read해 `level`·`completedSteps`·`questions`를 본다. 등급이 없으면 빼고 "등급 확정 대기"로 알린다(`/jira-task start` 또는 `loop prep`). L1은 뺀다.
+1. 대상 이슈마다 worktree context(`<worktreePath>/.jira-context.json`)를 Read해 `level`·`completedSteps`·`questions`·`refinedAt`을 본다. 등급이 없으면 빼고 "등급 확정 대기"로 알린다(`/jira-task start` 또는 `loop prep`). L1은 뺀다.
 2. `skills/_shared/script-lookup.md`의 Batch Lookup으로 `jira-cli.py jira-context-update.py`를 해석한다.
 3. 답할 곳(`via`)을 이슈마다 정한다. 답할 사람은 approach Step 5-2의 승인자다(L3 intent·spec은 제품 책임자, 그 밖은 작업 담당자 — 위험 신호가 있으면 기술 책임자). 그 사람이 지금 gh 계정(`gh api user -q .login`)이고 대화 세션이면 `session`, 아니면 `jira`.
 
@@ -42,9 +42,9 @@ auto는 답 없는 질문이 남은 이슈를 실행하지 않는다(auto Step 3
 1. approach Step 1(Cache-First Fetch), Step 1.5(첨부), Step 2(요구사항 문서와 공통 문서)를 그대로 한다 — `skills/jira-task-approach/SKILL.md`를 Read한다. 산출물은 쓰지 않는다.
 2. approach Step 2.5-1 "고르기" 기준으로 질문을 고른다. 이슈당 최대 6건(실행을 막지 않는 사전 질문이라 상한이 넉넉하다). 요구사항 문서에 미결로 올라 있는 질문(P1/P2/[CONFLICT])은 빠짐없이 옮긴다. 없으면 0건이다 — 질문을 만들어 내지 않는다.
 3. 질문마다 `class`·`classReason`을 붙인다(`skills/_shared/question-class.md`).
-4. 기록한다:
+4. 기록한다. 질문이 0건이면 `--questions`를 빼고 `refinedAt`만 남긴다. 이 기록이 있어야 다음 loop가 같은 이슈를 다시 읽지 않는다.
    ```bash
-   python3 "$JIRA_CTX_UPDATE_PY" <KEY> - - "<worktree>/.jira-context.json" --questions '[{"artifact":"<intent|spec|plan>","origin":"refine","class":"<blocking|defaultable>","classReason":"<한 줄>","text":"<질문>","via":"<session|jira>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'
+   python3 "$JIRA_CTX_UPDATE_PY" <KEY> - - "<worktree>/.jira-context.json" --patch '{"refinedAt":true}' --questions '[{"artifact":"<intent|spec|plan>","origin":"refine","class":"<blocking|defaultable>","classReason":"<한 줄>","text":"<질문>","via":"<session|jira>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'
    ```
 
 ## Step 3: 묻기

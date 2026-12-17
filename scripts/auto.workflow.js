@@ -14,6 +14,7 @@ export const meta = {
 // 설계: tasks/sdlc-alignment-design.md §8 (구 설계: tasks/auto-workflow-design.md)
 // launcher(skills/jira-task-auto/SKILL.md)가 등급을 확정하고 args를 조립해 호출한다. 반환 객체로 한국어 요약을 렌더링한다.
 // 이 스크립트는 제어 흐름(순서·게이트·triage·fix loop)만 담당 — 판단 작업은 전부 agent()에 위임.
+// 잠금·답 반영·질문 게시·run-log는 scripts/auto-run.py가 실행 앞뒤에서 한다. awaiting_decision·test_dispute도 거기서 질문이 된다.
 // 멈추는 곳: L2·L3 승인 대기(approach 뒤, 또는 승인 확인 실패) / 답변 대기(단계가 사람 확인이 필요한 질문을 남김) / 리뷰 요청 준비됨(verify 통과). draft 해제와 머지는 사람.
 // 단계마다 새 sub-agent라 test-write / impl / verify는 서로 다른 컨텍스트다 (TA-COM-AGT-001, SD-COM-VER-003).
 
@@ -50,6 +51,15 @@ const STAGE_SCHEMA = {
     failureReason: { type: ['string', 'null'] },
     // 약속 장부의 바꾸기(skills/_shared/ledger.md): "<D-NN> 무엇을 → 무엇으로, 이유" 한 줄. 없으면 null
     decisionNeeded: { type: ['string', 'null'] },
+  },
+}
+
+const IMPL_SCHEMA = {
+  type: 'object',
+  required: STAGE_SCHEMA.required,
+  properties: {
+    ...STAGE_SCHEMA.properties,
+    testDispute: { type: ['string', 'null'] },      // 테스트 자체가 틀렸다는 판단이면 사유 (테스트는 고치지 않는다)
   },
 }
 
@@ -135,8 +145,10 @@ const guardHeader = [
   `- 사용자에게 직접 물을 수 없다. Skill이 사용자 확인을 요구하는 지점(멈추고 묻는다)에 오면 추정으로 진행하지 말고 질문을 기록한 뒤 result=awaiting_answers로 반환하라 — launcher가 묻고, 재실행하면 이 단계부터 다시 돈다. 하던 작업은 되돌리지 않는다.`,
   `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --questions '[{"artifact":"<이 단계 이름>","class":"<blocking|defaultable>","classReason":"<한 줄>","text":"<질문>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'`,
   `  선택지 2~4개, 권하는 것을 맨 앞에. 분류 기준은 skills/_shared/question-class.md. 실행 환경 문제(도구 실패·권한·네트워크)는 질문이 아니라 result=failed다.`,
+  `  고르면 plan에 적힌 선택이 바뀌는 선택지는 effect 맨 앞에 "plan 변경:"을 붙인다. 답한 사람이 그 사실을 알고 고르게 하기 위해서다.`,
   `- approach Step 2.5의 질문은 Skill이 정한 경로를 따른다 — 질문을 줄이거나 건너뛰지 말고 기록한 뒤 "답변 대기"로 끝낸다.`,
   `- plan이나 약속 장부에 적힌 선택을 바꿔야 하면(skills/_shared/ledger.md "바꾸기") 바꾸지 말고 장부에 status=changed로 기록한 뒤, result=failed, decisionNeeded에 "<D-NN> 무엇을 → 무엇으로, 이유"를 한 줄로 적어 반환하라. 적히지 않은 부분을 정하는 채우기는 진행한다.`,
+  `  질문의 답이 plan과 다른데 그 선택지에 "plan 변경:" 표시가 없었으면 같은 방법으로 decisionNeeded를 반환한다.`,
 ].join('\n')
 
 const returnFooter = [
@@ -289,11 +301,16 @@ if (!done.has('impl')) {
   const g = await runStage(
     'impl',
     'sonnet',
-    skillStagePrompt('impl', `3. draft PR URL을 prUrl로 반환하라.`),
-    'Impl'
+    skillStagePrompt('impl', [
+      `3. draft PR URL을 prUrl로 반환하라.`,
+      `4. 테스트가 틀렸다고 판단하면 질문으로 기록하지 말고 어느 테스트가 왜 틀렸는지 testDispute에 적고, activeRole을 null로 지운 뒤 result=failed로 반환하라. 하던 구현은 되돌리지 않는다.`,
+    ].join('\n')),
+    'Impl',
+    IMPL_SCHEMA
   )
   if (g.decision) return awaitDecision('impl', g.decision)
   if (g.awaitingAnswers) return awaitAnswers('impl')
+  if (g.r && g.r.testDispute) return { status: 'test_dispute', stage: 'impl', testDispute: g.r.testDispute, ...base() }
   if (!g.ok) return abort('impl', g.reason)
   const miss = requireStep(g, 'impl')
   if (miss) return abort('impl', miss)
@@ -349,7 +366,7 @@ function fixPrompt(unmet, checksFailed) {
     `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify   # 직전 검증 기록이 있으면 지운다 (남아 있으면 커밋 hook이 막는다)`,
     `수정 대상 (검증 세션이 보고했거나 작업 담당자가 고치라고 한 것 — 이것만 고친다):`,
     ...unmet.map((u) => `- ${u}`),
-    `"${worktreeCtx}"의 questions에 artifact가 "verify-fix"이고 answer가 있는 항목은 사람이 정한 답이다 — 그대로 따른다.`,
+    `"${worktreeCtx}"의 questions에 artifact가 "verify-fix"·"test-dispute"·"decision"이고 answer가 있는 항목은 사람이 정한 답이다 — 그대로 따른다.`,
     `항목이 "커밋하지 않은 파일"이면 이 작업에 필요한 파일은 C에서 커밋하고, 실행 중 생긴 산출물이면 지운다. 어느 쪽인지 모르면 지우지 말고 질문으로 남긴다.`,
     `테스트 자체가 틀렸거나 테스트를 더해야 고칠 수 있으면 고치지 말고 testDispute에 어느 테스트가 왜 그런지 적고 result=failed로 반환하라.`,
     `프로젝트 표준을 따른다 — 루트와 수정 파일 폴더의 AGENTS.md(또는 CLAUDE.md)가 정한 설계·코딩 규칙. 기존 코드가 표준과 다르면 그 방식을 옮기지 않는다.`,
@@ -367,7 +384,7 @@ function fixPrompt(unmet, checksFailed) {
     ``,
     `## C. 커밋과 기록 (수렴했을 때)`,
     `바꾼 파일만 add → \`git commit -m "fix(${taskId}): 검증 지적 수정"\` → \`git push\`. 계획과 달라졌으면 plan.md 결정 기록도 같은 커밋에.`,
-    `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} "-" "-" "${worktreeCtx}" --patch '{"activeRole":null,"fixSelfCheck":{"iterations":<N>,"files":[<수정 파일>],"lint":{"tool":..,"files":..,"errors":..,"warnings":..},"typecheck":"pass|fail|skipped","relatedTests":"pass|fail|skipped"}}'`,
+    `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} "-" "-" "${worktreeCtx}" --patch '{"activeRole":null,"pendingFix":null,"fixSelfCheck":{"iterations":<N>,"files":[<수정 파일>],"lint":{"tool":..,"files":..,"errors":..,"warnings":..},"typecheck":"pass|fail|skipped","relatedTests":"pass|fail|skipped"}}'`,
     `미수렴·testDispute로 끝나도 activeRole은 null로 지운다.`,
     ``,
     returnFooter,
@@ -435,7 +452,7 @@ while (!done.has('verify')) {
   if (f.decision) return awaitDecision('verify-fix', f.decision)
   if (f.awaitingAnswers) return awaitAnswers('verify-fix')
   if (f.r && f.r.testDispute) {
-    return { status: 'test_dispute', testDispute: f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }
+    return { status: 'test_dispute', stage: 'verify-fix', testDispute: f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }
   }
   if (!f.ok) return abort('verify-fix', f.reason)
   innerLoopIterations += f.r.innerLoopIterations || 0

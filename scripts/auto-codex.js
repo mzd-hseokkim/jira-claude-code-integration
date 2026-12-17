@@ -3,10 +3,12 @@
 // auto.workflow.js(제어 흐름 단일 출처)를 그대로 로드하고, Workflow 도구의 agent()를 단계마다
 // 새 `codex exec` 프로세스로 대신한다. 설계: tasks/harness-adapter-design.md §6.
 //
-// Usage (worktree에서): node <scriptsDir>/auto-codex.js [<TASK-ID>] [--model <m>] [--bypass-hook-trust] [--fix "<고칠 것>"]…
+// Usage (worktree에서): node <scriptsDir>/auto-codex.js [<TASK-ID>] [--model <m>] [--bypass-hook-trust] [--fix "<고칠 것>"]… [--force]
 //   --fix: 검증 뒤 고칠 것을 fix 단계로 넘긴다 (반복 가능). 직전 검증 기록을 지우고 수정 → 재검증한다.
+//   --force: 다른 실행이 이 worktree를 잠그고 있어도 넘겨받는다.
+// 잠금·답 반영·질문 게시·run-log는 scripts/auto-run.py가 한다 (Claude launcher와 같다).
 // 환경변수: CODEX_BIN(기본 codex, .js면 node로 실행), PYTHON(기본 python3)
-// exit: 0 completed·awaiting_approval·awaiting_decision / 1 그 밖의 status / 2 실행 전 중단
+// exit: 0 completed·awaiting_approval·awaiting_answers / 1 그 밖의 status / 2 실행 전 중단(인자·worktree·등급)
 
 'use strict'
 
@@ -19,11 +21,12 @@ const { spawn, spawnSync } = require('child_process')
 const EFFORT = { haiku: 'low', sonnet: 'medium', opus: 'high' }
 
 function parseArgs(argv) {
-  const opts = { taskId: null, model: null, bypassHookTrust: false, fixItems: [] }
+  const opts = { taskId: null, model: null, bypassHookTrust: false, fixItems: [], force: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--model') opts.model = argv[++i]
     else if (a === '--bypass-hook-trust') opts.bypassHookTrust = true
+    else if (a === '--force') opts.force = true
     else if (a === '--fix') opts.fixItems.push(argv[++i])
     else if (!a.startsWith('-')) opts.taskId = a
     else throw new Error(`알 수 없는 옵션: ${a}`)
@@ -56,25 +59,8 @@ function strictify(schema) {
   return s
 }
 
-const samePath = (a, b) =>
-  path.resolve(a).replace(/[\\/]+$/, '').toLowerCase() === path.resolve(b).replace(/[\\/]+$/, '').toLowerCase()
-
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null }
-}
-
-function resolveRepoRoot(ctx, cwd) {
-  if (ctx.repoRoot) return ctx.repoRoot
-  const r = spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd, encoding: 'utf8' })
-  const m = r.status === 0 && /^worktree (.+)$/m.exec(r.stdout)
-  return m ? m[1].trim() : null
-}
-
-function levelOf(ctx, taskId) {
-  if (ctx.level) return ctx.level
-  const labels = (ctx.cachedIssue && ctx.cachedIssue.key === taskId && ctx.cachedIssue.labels) || []
-  const hit = labels.map((l) => /^sdlc-(L[123])$/.exec(l)).find(Boolean)
-  return hit ? hit[1] : null
 }
 
 function quoteWin(a) {
@@ -132,55 +118,20 @@ function makeAgent({ worktreePath, runDir, opts, bin }) {
   }
 }
 
-// 승인자가 그대로 복사할 승인 줄. SHA는 그 산출물 파일을 마지막으로 바꾼 커밋 (sdlc-gate는 그 시점 내용 == HEAD 내용을 본다)
-function approvalLine(taskId, artifact) {
-  const name = artifact === 'spec·plan' ? 'plan' : artifact
-  const r = spawnSync('git', ['log', '-1', '--format=%h', '--', `work/${taskId}/${name}.md`], { encoding: 'utf8' })
-  const sha = r.status === 0 && r.stdout.trim()
-  return sha ? `APPROVE ${name} ${sha}` : `APPROVE ${name} <SHA>`
+// scripts/auto-run.py 호출. 실패하면 이유를 던진다
+function autoRun(sub, taskId, extra, input) {
+  const py = spawnSync(process.env.PYTHON || 'python3', [path.join(__dirname, 'auto-run.py'), sub, taskId, ...extra], { input, encoding: 'utf8' })
+  if (py.status !== 0) throw new Error((py.stderr || (py.error && py.error.message) || '').trim().split('\n').pop())
+  return JSON.parse(py.stdout)
 }
 
-function openQuestions(ctx) {
-  return (ctx.questions || []).filter((q) => !q.answer)
+function show(taskId, out) {
+  for (const n of out.notes || []) console.log(`⚠ ${n}`)
+  console.log(`\n${render(taskId, out.result, out.open, out.approveLine)}`)
+  if (!out.runLog) console.log('⚠ run-log 기록 실패 (결과에는 영향 없음)')
 }
 
-const QUESTION_STAGES = ['start', 'test-write', 'impl', 'verify', 'verify-fix']
-
-function answersCli(sub, taskId, ctxFile, ...extra) {
-  const py = spawnSync(process.env.PYTHON || 'python3',
-    [path.join(__dirname, 'jira-cli.py'), 'answers', sub, taskId, '--ctx', ctxFile, ...extra], { encoding: 'utf8' })
-  if (py.status !== 0) console.log(`⚠ Jira ${sub === 'ask' ? '질문 올리기' : '답 반영'} 실패 — ${(py.stderr || '').trim().split('\n').pop()}`)
-}
-
-// 멈춘 뒤 남은 질문을 Jira에 올린다. 사람이 없는 실행이면 session 질문도 올린다 (이미 올린 질문은 명령이 건너뛴다)
-function askOpen(taskId, ctxFile) {
-  const headless = process.env.JIRA_TASK_HEADLESS === '1'
-  const open = openQuestions(readJson(ctxFile) || {}).filter((q) => !q.commentUrl && (headless || q.via === 'jira'))
-  if (open.length) answersCli('ask', taskId, ctxFile, ...(headless ? ['--all'] : []))
-}
-
-// Ready 확인 — 답 없는 질문이 있으면 codex를 띄우지 않고 멈춘다 (auto launcher Step 3.5와 같은 규칙)
-function readyCheck(taskId, ctxFile, ctx, level) {
-  let open = openQuestions(ctx)
-  if (!open.length) return null
-  if (open.some((q) => q.via === 'jira' || q.class === 'defaultable')) {
-    answersCli('pull', taskId, ctxFile)
-    open = openQuestions(readJson(ctxFile) || ctx)
-    if (!open.length) return null
-  }
-  const stage = open.map((q) => q.artifact).find((a) => QUESTION_STAGES.includes(a)) || 'approach'
-  return { status: 'awaiting_answers', stage, awaitingKind: 'answers', completedSteps: ctx.completedSteps || [], level, prUrl: null }
-}
-
-function appendRunLog(taskId, result, ctxFile, repoRoot) {
-  if (!repoRoot) return
-  const py = spawnSync(process.env.PYTHON || 'python3',
-    [path.join(__dirname, 'append-run-log.py'), taskId, '-', ctxFile, path.join(repoRoot, 'docs', 'run-log')],
-    { input: JSON.stringify(result), encoding: 'utf8' })
-  if (py.status !== 0) console.log('⚠ run-log 기록 실패 (결과에는 영향 없음)')
-}
-
-function render(taskId, r) {
+function render(taskId, r, open = [], approveLine = null) {
   const steps = (r.completedSteps || []).join(', ') || '없음'
   const pr = r.prUrl || '-'
   const unmet = (r.unmet || []).map((u) => `  - ${u}`).join('\n')
@@ -189,28 +140,24 @@ function render(taskId, r) {
     case 'completed':
       return `✅ 리뷰 요청 준비됨 — ${taskId}\n${m.issueResolved === 'unverified' ? '- ⚠ 이슈 재현은 사람이 확인해야 합니다 — verification.md "직접 확인할 것" 첫 줄\n' : ''}- 수용 조건: ${m.acMet}/${m.acTotal} 충족 (미확인 ${m.acUnverified})\n- fix loop: ${r.fixAttempts}회\n- PR: ${pr} (draft)\n\ndiff와 검증 결과를 직접 확인한 뒤 \`gh pr ready <번호>\`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.\n머지 뒤: \`$jira-task-done ${taskId}\``
     case 'awaiting_approval':
-      return `⏸ 승인 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)${r.gateDetail ? `\n- 승인 확인 결과 — ${r.gateDetail}` : ''}\n\n승인자가 PR에 아래 한 줄을 코멘트로 남기면 runner를 다시 실행해 이어서 진행합니다.\n\n    ${approvalLine(taskId, r.artifact)}`
+      return `⏸ 승인 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)${r.gateDetail ? `\n- 승인 확인 결과 — ${r.gateDetail}` : ''}\n\n승인자가 PR에 아래 한 줄을 코멘트로 남기면 runner를 다시 실행해 이어서 진행합니다.\n\n    ${approveLine}`
     case 'awaiting_answers': {
-      const ctx = readJson(path.join(process.cwd(), '.jira-context.json')) || {}
-      const open = openQuestions(ctx)
       const inJira = open.filter((q) => q.commentUrl)
       const qs = open.map((q) => `- ${q.id}. ${q.text}\n${(q.options || []).map((o, i) => `    ${i + 1}. ${o.label}${o.effect ? ` — ${o.effect}` : ''}${i === 0 ? ' (제안)' : ''}`).join('\n')}`).join('\n')
       return `⏸ 답변 대기 — ${taskId} (${r.stage} 단계)\n${qs || '- (질문 기록 없음 — .jira-context.json questions 확인)'}\n- PR: ${pr} (draft)\n\n${inJira.length ? `Jira 코멘트에 답하면 runner를 다시 실행할 때 반영합니다: ${inJira[0].commentUrl}` : `답마다 아래처럼 기록한 뒤 runner를 다시 실행하면 ${r.stage} 단계부터 이어 갑니다.\n    python3 "${__dirname.replace(/\\/g, '/')}/jira-context-update.py" ${taskId} - - .jira-context.json --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":""}}'`}`
     }
-    case 'awaiting_decision':
-      return `⏸ 결정 대기 — ${taskId} (${r.stage} 단계)\n- ${r.decision}\n- PR: ${pr} (draft)\n\nplan이나 약속에 적힌 선택을 바꿔야 해서 멈췄습니다. Codex 세션에서 바꿀지 원래대로 갈지 정해 장부(skills/_shared/ledger.md)를 갱신한 뒤 runner를 다시 실행하세요.`
+    case 'already_running':
+      return `⏸ 이미 실행 중 — ${taskId}\n${r.reason}. 그 실행이 끝난 뒤 다시 실행하세요. 끝난 실행이 확실하면 --force를 붙입니다.`
     case 'level_unconfirmed':
       return `⏸ 등급이 확정되지 않아 멈췄습니다. Codex 세션에서 \`$jira-task-start ${taskId}\`로 등급을 확정하세요.`
     case 'aborted':
-      return `❌ Auto 모드 중단: ${r.failedStage} 단계 실패\n원인: ${r.reason}\n현재 진행: ${steps}\n해결 후 다시 실행하거나 해당 단계를 직접 실행하세요: \`$jira-task-${r.failedStage === 'verify-fix' ? 'impl' : r.failedStage} ${taskId}\``
+      return `❌ Auto 모드 중단${r.failedStage ? `: ${r.failedStage} 단계 실패` : ''}\n원인: ${r.reason}\n현재 진행: ${steps}\n해결 후 runner를 다시 실행하세요${r.failedStage ? `. 해당 단계만 직접 실행하려면 \`$jira-task-${r.failedStage === 'verify-fix' ? 'impl' : r.failedStage} ${taskId}\`` : ''}`
     case 'scope_shortfall':
       return `❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 ${m.acUnmet}/${m.acTotal}, Critical ${m.criticalCount}건${m.issueResolved === 'unresolved' ? ', 이슈 미해결' : ''} (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)\n${unmet}\n단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. plan.md·spec.md를 고쳐 재승인받거나, 직접 보완한 뒤 \`$jira-task-verify ${taskId}\`, 또는 미충족 범위를 새 이슈로 나누세요.`
     case 'fix_unconverged':
       return `❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트(직전 검증이 검사 실패면 검사 명령까지)로 수렴하지 않았습니다 (inner loop ${r.innerLoopIterations}회)\n마지막 센서 출력: ${r.sensorSummary || '-'}\nworktree에서 직접 고친 뒤: \`$jira-task-verify ${taskId}\``
     case 'fix_exhausted':
       return `❌ Auto 모드 중단: 검증을 2회 수정 후에도 통과하지 못했습니다.\n미해결:\n${unmet}\n검증 결과: work/${taskId}/evidence/verification.md (L1은 PR 본문)`
-    case 'test_dispute':
-      return `⏸ 테스트 이견 — 구현 세션이 테스트가 틀렸다고 판단했습니다 (테스트는 고치지 않았습니다).\n사유: ${r.testDispute}\n테스트를 고칠지 사용자가 정합니다: 고치려면 사유를 남기고 \`$jira-task-test-write ${taskId}\`, 아니면 \`$jira-task-impl ${taskId}\`.`
     default:
       return `결과: ${JSON.stringify(r)}`
   }
@@ -225,28 +172,19 @@ async function main() {
   if (!ctx) { console.error('❌ 이 디렉터리에 .jira-context.json이 없습니다. 작업 worktree에서 실행하세요.'); return 2 }
   const taskId = opts.taskId || ctx.taskId
   if (!taskId) { console.error('❌ TASK-ID를 찾지 못했습니다. 인자로 넘기세요.'); return 2 }
-  if (ctx.worktreePath && !samePath(ctx.worktreePath, cwd)) {
-    console.error(`❌ worktree가 아닙니다. \`cd ${ctx.worktreePath}\` 후 다시 실행하세요.`); return 2
-  }
-  const level = levelOf(ctx, taskId)
-  if (!level) { console.log(render(taskId, { status: 'level_unconfirmed' })); return 2 }
 
-  const repoRoot = resolveRepoRoot(ctx, cwd)
-  const notReady = readyCheck(taskId, ctxFile, ctx, level)
-  if (notReady) {
-    askOpen(taskId, ctxFile)
-    console.log(render(taskId, notReady))
-    appendRunLog(taskId, notReady, ctxFile, repoRoot)
-    return 0
+  let start
+  try {
+    start = autoRun('begin', taskId, ['--no-ask', '--pid', String(process.pid), ...(opts.force ? ['--force'] : []),
+      ...opts.fixItems.filter(Boolean).flatMap((f) => ['--fix', f])])
+  } catch (e) { console.error(`❌ ${e.message}`); return 2 }
+  if (!start.ready) {
+    show(taskId, start)
+    return { awaiting_answers: 0, level_unconfirmed: 2 }[start.result.status] ?? 1
   }
-  const aggregate = repoRoot && path.join(repoRoot, '.jira-context.json')
-  const ctxFiles = [ctxFile, ...(aggregate && fs.existsSync(aggregate) && !samePath(aggregate, ctxFile) ? [aggregate] : [])]
-  const scriptsDir = __dirname.replace(/\\/g, '/')
-  const args = {
-    taskId, worktreePath: cwd.replace(/\\/g, '/'), completedSteps: ctx.completedSteps || [], level,
-    ctxFiles: ctxFiles.map((f) => f.replace(/\\/g, '/')), scriptsDir, harness: 'codex',
-    fixItems: opts.fixItems.filter(Boolean),
-  }
+  for (const n of start.notes) console.log(`⚠ ${n}`)
+  const args = { ...start.args, harness: 'codex' }
+  const level = args.level
 
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `jira-auto-${taskId}-`))
   console.log(`🚀 Auto 모드 (Codex): ${taskId} (${level})\n완료된 단계: ${args.completedSteps.join(', ') || '없음'}\n다음 사람 게이트까지 진행합니다. 단계 로그: ${runDir}`)
@@ -256,17 +194,19 @@ async function main() {
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
   const workflow = new AsyncFunction('args', 'agent', 'log', src)
   const agent = makeAgent({ worktreePath: args.worktreePath, runDir, opts, bin: process.env.CODEX_BIN || 'codex' })
-  const result = await workflow(args, agent, (msg) => console.log(`· ${msg}`))
-
-  if (result.status === 'awaiting_answers') askOpen(taskId, ctxFile)
-  console.log(`\n${render(taskId, result)}`)
-
-  appendRunLog(taskId, result, ctxFile, repoRoot)
-  return ['completed', 'awaiting_approval', 'awaiting_answers', 'awaiting_decision'].includes(result.status) ? 0 : 1
+  let result
+  try {
+    result = await workflow(args, agent, (msg) => console.log(`· ${msg}`))
+  } catch (e) {
+    result = { status: 'aborted', failedStage: null, reason: `실행기 오류: ${e.message}`, completedSteps: args.completedSteps, level, prUrl: null }
+  }
+  const out = autoRun('end', taskId, ['--token', start.token], JSON.stringify(result))
+  show(taskId, out)
+  return ['completed', 'awaiting_approval', 'awaiting_answers'].includes(out.result.status) ? 0 : 1
 }
 
 if (require.main === module) {
   main().then((code) => process.exit(code), (e) => { console.error(`❌ ${e.stack || e}`); process.exit(1) })
 }
 
-module.exports = { strictify, parseArgs, levelOf }
+module.exports = { strictify, parseArgs }

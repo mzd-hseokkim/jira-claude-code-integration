@@ -93,7 +93,7 @@ worktree가 dirty이거나 rebase가 충돌하면 `git -C "<worktreePath>" rebas
 
 ## Step 3.5: refine — 실행 전 질문
 
-대상: `level`이 L2·L3이고 `completedSteps`에 `approach`가 없고 worktree context에 `questions`가 없는 태스크. 대상 KEY를 모아 `Skill({ skill: "jira-integration:jira-task-refine", args: "<KEY> <KEY> ..." })`를 한 번 부른다. 이미 질문이 있는 태스크 가운데 Jira로 물은 것이 있으면 이어서 `args: "--pull <KEY>..."`로 답을 반영한다. refine의 요약 표는 Step 8 리포트의 "질문 답변 대기"에 합친다.
+대상: `level`이 L2·L3이고 `completedSteps`에 `approach`가 없고 worktree context에 `refinedAt`도 `questions`도 없는 태스크. 대상 KEY를 모아 `Skill({ skill: "jira-integration:jira-task-refine", args: "<KEY> <KEY> ..." })`를 한 번 부른다. 이미 질문이 있는 태스크 가운데 Jira로 물은 것이 있으면 이어서 `args: "--pull <KEY>..."`로 답을 반영한다. refine의 요약 표는 Step 8 리포트의 "질문 답변 대기"에 합친다.
 
 ## Step 4: plan — 산출물과 승인 요청
 
@@ -142,7 +142,7 @@ Step 7의 실행 절차로 auto를 부른다. 기대 결과는 `completed`(리�
 **격리**: EnterWorktree 상태면 먼저 `ExitWorktree({ action: "keep" })`. aggregate 해당 항목에 Edit:
 ```json
 "deferred": true,
-"deferredKind": "<scope-shortfall | gate-exhausted | stage-failed | test-dispute | gate-error | restack-conflict | base-conflict | predecessor-deferred | pr-closed>",
+"deferredKind": "<scope-shortfall | gate-exhausted | stage-failed | gate-error | restack-conflict | base-conflict | predecessor-deferred | pr-closed>",
 "deferredReason": "<한 줄 — auto/git/gh 출력 기반 실제 사유>"
 ```
 worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 재시도하지 않는다. 출력: `⛔ <KEY> 격리 [<kind>]: <사유> — 다음 태스크로 계속합니다.`
@@ -162,18 +162,17 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
 
 1. **세션 cwd를 worktree로**: Bash `cd`가 아니라 `EnterWorktree({ path: "<worktreePath>" })`. auto launcher의 Read와 Workflow stage agent는 세션 cwd를 본다. EnterWorktree 안에서는 auto 호출과 단순 명령만 하고, git 재정렬·aggregate Edit은 `ExitWorktree({ action: "keep" })`로 main에 돌아와서 한다.
 2. `Skill({ skill: "jira-integration:jira-task-auto", args: "<KEY> --no-ask" })` — 등급이 있고 `--no-ask`라 auto는 묻지 않는다. 질문은 Step 8에서 태스크를 모아 한 번에 묻는다.
-3. auto가 렌더링한 Workflow 반환 객체의 `status`/`failedStage`/`reason`으로 결과를 판정한다. EnterWorktree 격리 안에서는 메인 레포 경로에 쓰는 run-log 기록이 막히므로, `<REPO_ROOT>/docs/run-log/_index.jsonl`에 이 taskId의 새 줄이 없으면 4에서 main에 돌아온 뒤 같은 반환 객체로 `append-run-log.py <KEY> - "<worktree ctx>" "<REPO_ROOT>/docs/run-log"`를 대신 실행한다.
+3. `auto-run.py`가 출력한 `result`의 `status`/`failedStage`/`reason`으로 결과를 판정한다. EnterWorktree 격리 안에서는 메인 레포 경로에 쓰는 run-log 기록이 막힐 수 있으므로, 출력의 `runLog`가 `false`면 4에서 main에 돌아온 뒤 같은 `result`로 `append-run-log.py <KEY> - "<worktree ctx>" "<REPO_ROOT>/docs/run-log"`를 대신 실행한다.
 
 | auto status | 처리 |
 |---|---|
 | `awaiting_approval` | 리포트 "plan 승인 대기" |
 | `awaiting_answers` | 리포트 "질문 답변 대기" (격리하지 않는다 — 사람 게이트) |
-| `awaiting_decision` | 리포트 "plan 승인 대기" 칸에 "결정 필요: <decision>"으로 (격리하지 않는다 — 사람 게이트) |
+| `already_running` | 리포트 "실행 중" — 다른 실행이 끝내게 두고 다음 태스크로 간다 (격리하지 않는다) |
 | `completed` | 리포트 "draft 해제 대기" |
 | `level_unconfirmed` | 리포트 "등급 확정 대기" |
 | `scope_shortfall` | 격리 `scope-shortfall` |
 | `fix_exhausted` / `fix_unconverged` | 격리 `gate-exhausted` |
-| `test_dispute` | 격리 `test-dispute` |
 | `aborted` | 시스템 실패 판정 → 아니면 격리 `stage-failed` |
 
 4. `ExitWorktree({ action: "keep" })`로 main에 돌아온다.
@@ -195,7 +194,9 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
    <KEY>  <PR URL> — stacked on <앞 KEY>
 4. 질문 답변 대기
    <KEY>  <Q-NN> <질문 요지> (<stage 또는 산출물>) — <이 세션에서 답하기 | Jira 코멘트 URL>
-5. 격리
+5. 실행 중 (다른 실행이 돌리고 있음)
+   <KEY>
+6. 격리
    <KEY>  [<kind>] <사유> — 권장: <아래 표>
 
 sync 결과: 완료 <KEY...> / 검토 중 <KEY...> / 재정렬 <KEY...>
@@ -209,7 +210,6 @@ sync 결과: 완료 <KEY...> / 검토 중 <KEY...> / 재정렬 <KEY...>
 | scope-shortfall | 계획 수정 후 재승인, 직접 보완 후 `/jira-task verify`, 또는 미충족 범위를 새 이슈로 |
 | gate-exhausted | `work/<KEY>/evidence/verification.md` 확인 → worktree에서 수정 → `/jira-task verify` |
 | stage-failed | 실패 단계부터 직접: `/jira-task <단계> <KEY>` |
-| test-dispute | 테스트를 고칠지 결정 → `/jira-task test-write <KEY>` 또는 `/jira-task impl <KEY>` |
 | gate-error | `sdlc-gate.py check` 오류 확인(AGENTS.md 승인자 표, gh 로그인) |
 | restack-conflict | worktree에서 rebase 충돌 해결(또는 미커밋 정리) 후 loop 재실행 |
 | base-conflict | 앞서 머지된 PR과 충돌 — "충돌 해결해줘"로 `skills/_shared/base-conflict.md` 절차(rebase → 역할별 해결 → 재검증) |

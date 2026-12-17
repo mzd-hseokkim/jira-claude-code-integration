@@ -94,3 +94,26 @@ test('test-write: L1은 승인 확인 없이 진행한다', async () => {
   const r = await run({ level: 'L1', completedSteps: ['start'] }, (step) => (step === 'verify' ? verify({}, true) : ok(step, { gateStatus: 'not_required' })))
   assert.equal(r.result.status, 'completed')
 })
+
+test('impl: 테스트가 틀렸다는 보고는 실패가 아니라 테스트 이견으로 멈춘다', async () => {
+  const r = await run({ level: 'L2', completedSteps: ['start', 'approach', 'test-write'] }, (step) => ({ ...ok(step), result: 'failed', testDispute: 'a.test.ts가 spec과 반대다' }))
+  assert.deepEqual([r.result.status, r.result.stage, r.result.testDispute], ['test_dispute', 'impl', 'a.test.ts가 spec과 반대다'])
+})
+
+test('verify-fix: 테스트 이견에 멈춘 단계를 남긴다', async () => {
+  const r = await run(IMPL_DONE, (step) => (step === 'verify' ? verify({ acMet: 4, acUnmet: 1 }, false, ['AC-02']) : { ...fixed, result: 'failed', testDispute: 'x' }))
+  assert.deepEqual([r.result.status, r.result.stage], ['test_dispute', 'verify-fix'])
+})
+
+test('수정 요청이 있으면 고친 뒤 재검증하고, 수정 커밋과 함께 요청을 지우게 한다', async () => {
+  const r = await run({ level: 'L2', completedSteps: [...IMPL_DONE.completedSteps, 'verify'], fixItems: ['a.ts:1 — 문구'] }, (step) => (step === 'verify' ? verify({}, true) : fixed))
+  assert.deepEqual(r.steps, ['verify-fix', 'verify'])
+  assert.match(r.calls[0].prompt, /"pendingFix":null/)
+})
+
+test('테스트를 다시 쓰기로 했으면 test-write부터 돌고, 남은 수정 요청은 구현 뒤에 이어 간다', async () => {
+  const r = await run({ level: 'L2', completedSteps: ['start', 'approach'], fixItems: ['a.ts:1'] },
+    (step) => (step === 'verify' ? verify({}, true) : step === 'verify-fix' ? fixed : ok(step, { gateStatus: 'approved' })))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['test-write', 'impl', 'verify-fix', 'verify'])
+})

@@ -141,6 +141,12 @@ def build_entry(task_id, result, ctx, kind):
     }
 
 
+def append(log_dir, entry):
+    os.makedirs(log_dir, exist_ok=True)
+    with open(os.path.join(log_dir, "_index.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
 def _load_json(path):
     if path == "-":
         # Windows 콘솔 stdin은 기본 인코딩이 cp949/surrogateescape일 수 있어 한국어 JSON이 깨진다 → UTF-8 강제
@@ -180,9 +186,7 @@ def main():
     entry = build_entry(task_id, result, ctx, kind)
 
     try:
-        os.makedirs(log_dir, exist_ok=True)
-        with open(os.path.join(log_dir, "_index.jsonl"), "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        append(log_dir, entry)
     except OSError as e:
         print(f"append-run-log: 쓰기 실패: {e}", file=sys.stderr)
         return 1

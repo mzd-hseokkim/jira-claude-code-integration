@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""auto-run.py — auto 실행 전후 처리. Claude launcher와 Codex runner가 같이 쓴다 (v0.94.0).
+
+잠금, 답 반영, Ready 판정, 질문 게시, run-log를 스킬 문장에 맡기지 않고 코드로 한다.
+
+Usage (worktree에서):
+    python3 auto-run.py begin <KEY> [--ctx <worktree ctx>] [--no-ask] [--fix "<고칠 것>"]... [--pid <n>] [--force]
+    python3 auto-run.py end <KEY> --token <t> [--ctx <worktree ctx>]      # 실행 결과 JSON은 stdin
+
+begin: 실행 잠금을 잡고 Jira 답을 반영한 뒤 실행할 수 있는지 정한다. 출력은 JSON 한 줄이고 셋 중 하나다.
+    {ready: true, token, args, notes}      그대로 실행한다. args는 auto.workflow.js의 입력, token은 end에 넘긴다
+    {ready: false, ask: [질문], notes}     이 세션에서 답할 질문이 있다. 답을 기록하고 begin을 다시 부른다
+    {ready: false, result, open, notes, runLog}   실행하지 않는다. run-log까지 남겼으므로 result만 보여 준다
+    --no-ask 또는 JIRA_TASK_HEADLESS=1이면 ask를 돌려주지 않는다.
+    --fix는 context `pendingFix`에 남아, 중간에 멈춰도 다음 begin이 수정부터 이어 간다.
+
+end: 테스트 이견(test_dispute)과 결정 요청(awaiting_decision)을 질문으로 바꾸고, 답할 사람이 세션에 없는 질문을
+    Jira에 올리고, run-log를 남기고, 잠금을 푼다. 출력 {result, open, approveLine, notes, runLog}.
+    사람이 "테스트를 고친다"고 답하면 다음 begin이 test-write부터 다시 돌게 단계 기록을 지운다.
+
+잠금: worktree git 디렉터리의 `jira-auto.lock`. 실행한 프로세스(--pid, 없으면 CLAUDE_PID)가 끝났으면 바로 회수하고,
+    프로세스를 모르면 context·커밋이 2시간 동안 그대로일 때 회수한다. --force는 확인 없이 넘겨받는다.
+
+Exit: 0 (실행 여부는 출력으로 판단) / 2 인자·context 오류
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+STALE_SEC = 2 * 60 * 60
+STAGES = ("start", "approach", "test-write", "impl", "verify", "verify-fix")
+
+# 사람이 정해야 이어 갈 수 있는 보고 → 질문. 첫 선택지를 고르면 달라지는 것은 apply_rulings가 처리한다
+RULINGS = {
+    "test_dispute": ("test-dispute", "testDispute", "테스트가 틀렸다는 보고가 올라왔습니다. 테스트를 고칠까요? — ", [
+        {"label": "테스트를 고친다", "effect": "테스트 작성 단계부터 다시 진행한다"},
+        {"label": "테스트가 맞다", "effect": "테스트는 그대로 두고 구현을 맞춘다"}]),
+    "awaiting_decision": ("decision", "decision", "계획이나 약속에 적힌 선택을 바꿀까요? — ", [
+        {"label": "바꾼다", "effect": "plan 결정 기록에 남기고 이어 간다"},
+        {"label": "원래대로 한다", "effect": "적힌 선택을 지켜 진행한다"}]),
+}
+
+
+class RunError(Exception):
+    pass
+
+
+def _load(name: str):
+    path = Path(__file__).resolve().parent / name
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_").removesuffix(".py"), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+upd = _load("jira-context-update.py")
+
+
+def _git(root: Path, *args: str) -> str:
+    try:
+        p = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8")
+    except OSError:
+        return ""
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def headless() -> bool:
+    return os.environ.get("JIRA_TASK_HEADLESS") == "1"
+
+
+def read_ctx(path: Path) -> dict:
+    try:
+        ctx = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise RunError(f"context를 읽지 못함 — {path}: {e}")
+    if not isinstance(ctx, dict) or isinstance(ctx.get("tasks"), list):
+        raise RunError(f"작업 worktree의 context가 아니다: {path}")
+    return ctx
+
+
+def open_questions(ctx: dict) -> list[dict]:
+    return [q for q in ctx.get("questions") or [] if not q.get("answer")]
+
+
+def repo_root(root: Path, ctx: dict) -> Path | None:
+    if ctx.get("repoRoot"):
+        return Path(ctx["repoRoot"])
+    m = re.match(r"worktree (.+)", _git(root, "worktree", "list", "--porcelain"))
+    return Path(m.group(1).strip()) if m else None
+
+
+def ctx_files(root: Path, ctx: dict, ctx_file: Path) -> list[str]:
+    main = repo_root(root, ctx)
+    agg = main / ".jira-context.json" if main else None
+    out = [ctx_file]
+    if agg and agg.is_file() and agg.resolve() != ctx_file.resolve():
+        out.append(agg)
+    return [p.as_posix() for p in out]
+
+
+# ---------------------------------------------------------------- 잠금
+
+def lock_path(root: Path) -> Path:
+    git_dir = _git(root, "rev-parse", "--absolute-git-dir")
+    return Path(git_dir) / "jira-auto.lock" if git_dir else root / ".jira-auto.lock"
+
+
+def pid_alive(pid: int) -> bool:
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    import ctypes   # Windows의 os.kill(pid, 0)은 확인이 아니라 Ctrl+C를 보낸다
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ctypes.get_last_error() == 5   # 권한이 없을 뿐 살아 있다
+    code = ctypes.c_ulong()
+    k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+    k.CloseHandle(ctypes.c_void_p(h))
+    return code.value == 259   # STILL_ACTIVE
+
+
+def read_lock(path: Path) -> dict | None:
+    """없으면 None. 내용이 깨졌으면 시각만 담아 돌려준다."""
+    try:
+        at = path.stat().st_mtime
+        return {**json.loads(path.read_text(encoding="utf-8")), "at": at}
+    except FileNotFoundError:
+        return None
+    except (ValueError, TypeError):
+        return {"at": at}
+
+
+def is_stale(holder: dict, activity: list[Path]) -> bool:
+    if holder.get("pid"):
+        return not pid_alive(int(holder["pid"]))
+    last = max([holder["at"], *(p.stat().st_mtime for p in activity if p.is_file())])
+    return time.time() - last > STALE_SEC
+
+
+def acquire(path: Path, key: str, pid: int | None, force: bool, activity: list[Path]) -> tuple[str | None, dict]:
+    """잠금을 잡는다 → (token, {}) 또는 (None, 지금 주인). 판정과 쓰기를 한 번에 해 둘이 같이 회수하지 못하게 한다."""
+    with upd.file_lock(f"{path}.guard"):
+        holder = read_lock(path)
+        if holder is not None and not force and not is_stale(holder, activity):
+            return None, holder
+        token = uuid.uuid4().hex
+        path.write_text(json.dumps({"token": token, "key": key, "pid": pid, "startedAt": upd._now_utc_iso()}), encoding="utf-8")
+        return token, {}
+
+
+def release(path: Path, token: str | None) -> bool:
+    """내 잠금일 때만 푼다."""
+    with upd.file_lock(f"{path}.guard"):
+        if not token or (read_lock(path) or {}).get("token") != token:
+            return False
+        path.unlink(missing_ok=True)
+        return True
+
+
+# ---------------------------------------------------------------- 질문과 답
+
+def publish(key: str, ctx_file: Path, root: Path, notes: list[str]) -> None:
+    """세션에서 답할 수 없는 질문을 Jira에 올린다. 무인 실행이면 전부 올린다."""
+    ctx = read_ctx(ctx_file)
+    todo = [q for q in open_questions(ctx) if not q.get("commentUrl")]
+    if not todo:
+        return
+    everyone = headless()
+    try:
+        if not everyone:
+            gate = _load("sdlc-gate.py")
+            me = gate.current_login()
+            can = gate.answerers(ctx, gate.base_agents(root, ctx)[0])
+            others = [q["id"] for q in todo if q.get("via") != "jira" and me and me not in can(q)]
+            if others:
+                upd.update_context(str(ctx_file), key, "-", "-", upd._now_utc_iso(),
+                                   questions=[{"id": i, "via": "jira"} for i in others])
+            if not others and not any(q.get("via") == "jira" for q in todo):
+                return
+        cli = _load("jira-cli.py")
+        cli.cmd_answers(cli.Client(cli.load_credentials()), ["ask", key], {"ctx": str(ctx_file), "all": everyone})
+    except (SystemExit, Exception) as e:   # 질문은 context에 남아 있다. 다음 실행이 다시 올린다
+        notes.append(f"Jira에 질문을 올리지 못했다: {e}")
+
+
+def pull(key: str, ctx_file: Path, notes: list[str]) -> None:
+    try:
+        cli = _load("jira-cli.py")
+        out = cli.cmd_answers(cli.Client(cli.load_credentials()), ["pull", key], {"ctx": str(ctx_file)})
+    except (SystemExit, Exception) as e:
+        notes.append(f"Jira 답을 반영하지 못했다: {e}")
+        return
+    notes += [f"반영하지 않은 답: {i['reason']}" + (f" ({i['url']})" if i.get("url") else "") for i in out["ignored"]]
+
+
+def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
+    """테스트 이견·결정 요청의 답을 단계 기록과 약속 장부에 반영한다 (질문마다 한 번)."""
+    for q in ctx.get("questions") or []:
+        a = q.get("answer")
+        if q.get("artifact") not in ("test-dispute", "decision") or not a or q.get("appliedAt"):
+            continue
+        ts = upd._now_utc_iso()
+        first, second = (o["label"] for o in q["options"][:2])
+        remove, ledger = None, None
+        if q["artifact"] == "test-dispute" and a["choice"] == first:
+            remove = ["test-write", "impl", "verify"]
+        if q["artifact"] == "decision" and a["choice"] in (first, second):
+            did = q.get("ledgerId")
+            if any(e.get("id") == did for e in ctx.get("ledger") or []):
+                who = f"{a['choice']} — {a.get('by') or '작업 담당자'}, {a.get('url') or q['id']}"
+                ledger = [{"id": did, "status": "decided" if a["choice"] == first else "open", "evidence": who}]
+        upd.update_context(files[0], key, "-", "-", ts, remove_steps=remove, ledger=ledger,
+                           questions=[{"id": q["id"], "appliedAt": ts}])
+        if remove:
+            for f in files[1:]:
+                upd.update_context(f, key, "-", "-", ts, remove_steps=remove)
+
+
+def to_question(key: str, ctx_file: Path, result: dict, notes: list[str]) -> dict:
+    """사람이 정할 보고를 질문으로 바꿔 답을 받는 길을 하나로 만든다."""
+    if result.get("status") not in RULINGS:
+        return result
+    artifact, field, lead, options = RULINGS[result["status"]]
+    detail = str(result.get(field) or "사유 미보고").strip()
+    stage = result.get("stage") or "verify-fix"
+    q = {"artifact": artifact, "stage": stage, "class": "blocking", "classReason": "답에 따라 다시 할 단계가 달라진다",
+         "text": lead + detail, "options": options}
+    did = re.match(r"\W*(D-\d+)", detail)
+    if artifact == "decision" and did:
+        q["ledgerId"] = did.group(1)
+    if not any(o.get("text") == q["text"] for o in open_questions(read_ctx(ctx_file))):
+        try:
+            upd.update_context(str(ctx_file), key, "-", "-", upd._now_utc_iso(), questions=[q])
+        except upd.QuestionError as e:   # 답 없는 질문이 이미 상한이다. 그 답을 받은 뒤 같은 보고가 다시 올라온다
+            notes.append(f"질문으로 남기지 못했다: {detail} ({e})")
+    return {**result, "status": "awaiting_answers", "awaitingKind": "answers", "stage": stage,
+            "reason": result.get("reason") or detail}
+
+
+def brief(questions: list[dict]) -> list[dict]:
+    keys = ("id", "text", "class", "options", "via", "commentUrl", "artifact", "stage")
+    return [{k: q[k] for k in keys if k in q} for q in questions]
+
+
+def stage_of(questions: list[dict]) -> str:
+    return next((s for q in questions for s in (q.get("stage"), q.get("artifact")) if s in STAGES), "approach")
+
+
+# ---------------------------------------------------------------- 마무리
+
+def write_log(key: str, result: dict, ctx: dict, root: Path) -> bool:
+    main = repo_root(root, ctx)
+    if not main:
+        return False
+    log = _load("append-run-log.py")
+    try:
+        log.append(str(main / "docs" / "run-log"), log.build_entry(key, result, ctx, "auto"))
+    except OSError:
+        return False
+    return True
+
+
+def approve_line(key: str, result: dict, root: Path) -> str | None:
+    """승인자가 그대로 복사할 줄. SHA는 그 산출물을 마지막으로 바꾼 커밋이다."""
+    if result.get("status") != "awaiting_approval":
+        return None
+    name = "plan" if result.get("artifact") in (None, "spec·plan") else result["artifact"]
+    return f"APPROVE {name} {_git(root, 'log', '-1', '--format=%h', '--', f'work/{key}/{name}.md') or '<SHA>'}"
+
+
+def begin(key: str, ctx_file: Path, opt: dict) -> dict:
+    root = ctx_file.parent
+    ctx = read_ctx(ctx_file)
+    where = ctx.get("worktreePath")
+    if where and os.path.normcase(os.path.realpath(where)) != os.path.normcase(os.path.realpath(root)):
+        raise RunError(f"worktree가 아니다. `cd {where}` 후 다시 실행한다")
+    notes: list[str] = []
+    labels = (ctx.get("cachedIssue") or {}).get("labels") or []
+    level = ctx.get("level") or next((x[5:] for x in labels if re.fullmatch(r"sdlc-L[123]", str(x))), None)
+
+    def stop(status: str, **extra) -> dict:
+        now = read_ctx(ctx_file)
+        result = {"status": status, "completedSteps": now.get("completedSteps") or [], "level": level, "prUrl": None, **extra}
+        return {"ready": False, "result": result, "open": brief(open_questions(now)), "notes": notes,
+                "runLog": write_log(key, result, now, root)}
+
+    lock = lock_path(root)
+    pid = opt["pid"] or (int(os.environ["CLAUDE_PID"]) if os.environ.get("CLAUDE_PID", "").isdigit() else None)
+    token, holder = acquire(lock, key, pid, opt["force"], [ctx_file, lock.parent / "logs" / "HEAD"])
+    if not token:
+        same = bool(pid and holder.get("pid") == pid)
+        return {**stop("already_running", reason=f"{holder.get('startedAt') or '방금'}에 시작한 실행이 이 worktree를 쓰고 있다"),
+                "sameSession": same}
+    keep = False
+    try:
+        files = ctx_files(root, ctx, ctx_file)
+        items = list(dict.fromkeys([*((ctx.get("pendingFix") or {}).get("items") or []), *opt["fix"]]))
+        if opt["fix"]:
+            ts = upd._now_utc_iso()
+            upd.update_context(files[0], key, "-", "-", ts, {"pendingFix": {"items": items, "requestedAt": ts}})
+        if not level:
+            return stop("level_unconfirmed", stage="start")
+        waiting = open_questions(ctx)
+        if waiting:
+            if any(q.get("via") == "jira" or q.get("class") == "defaultable" for q in waiting):
+                pull(key, ctx_file, notes)
+            publish(key, ctx_file, root, notes)
+            waiting = open_questions(read_ctx(ctx_file))
+        if waiting:
+            mine = [q for q in waiting if q.get("via") != "jira"]
+            if mine and not opt["no_ask"] and not headless():
+                return {"ready": False, "ask": brief(mine), "open": brief(waiting), "notes": notes}
+            return stop("awaiting_answers", stage=stage_of(waiting), awaitingKind="answers")
+        apply_rulings(key, files, read_ctx(ctx_file))
+        ctx = read_ctx(ctx_file)
+        keep = True
+        return {"ready": True, "token": token, "notes": notes, "args": {
+            "taskId": key, "worktreePath": root.as_posix(), "completedSteps": ctx.get("completedSteps") or [],
+            "level": level, "ctxFiles": files, "scriptsDir": Path(__file__).resolve().parent.as_posix(), "fixItems": items}}
+    finally:
+        if not keep:
+            release(lock, token)
+
+
+def end(key: str, ctx_file: Path, token: str | None, text: str) -> dict:
+    root, notes = ctx_file.parent, []
+    lock = lock_path(root)
+    held = read_lock(lock) or {}
+    try:
+        try:
+            result = json.loads(text)
+            if not isinstance(result, dict) or not result.get("status"):
+                raise ValueError("status가 없다")
+        except ValueError as e:
+            result = {"status": "aborted", "failedStage": None, "reason": f"실행 결과를 읽지 못했다: {e}"}
+        if held.get("token") == token and result.get("durationSec") is None:
+            result["durationSec"] = max(0, int(time.time() - held["at"]))
+        result = to_question(key, ctx_file, result, notes)
+        if result["status"] == "awaiting_answers":
+            publish(key, ctx_file, root, notes)
+        ctx = read_ctx(ctx_file)
+        return {"result": result, "open": brief(open_questions(ctx)), "approveLine": approve_line(key, result, root),
+                "notes": notes, "runLog": write_log(key, result, ctx, root)}
+    finally:
+        if not release(lock, token):
+            notes.append("실행 잠금이 이 실행의 것이 아니어서 풀지 않았다")
+
+
+def main(argv: list[str]) -> int:
+    for s in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    opt = {"ctx": ".jira-context.json", "no_ask": False, "fix": [], "pid": None, "force": False, "token": None}
+    pos, args = [], list(argv)
+    try:
+        while args:
+            a = args.pop(0)
+            if a in ("--no-ask", "--force"):
+                opt[a[2:].replace("-", "_")] = True
+            elif a in ("--ctx", "--token"):
+                opt[a[2:]] = args.pop(0)
+            elif a == "--pid":
+                opt["pid"] = int(args.pop(0))
+            elif a == "--fix":
+                opt["fix"].append(args.pop(0).strip())
+            elif a.startswith("--"):
+                raise RunError(f"알 수 없는 옵션: {a}")
+            else:
+                pos.append(a)
+        if len(pos) != 2 or pos[0] not in ("begin", "end"):
+            raise RunError("사용법: auto-run.py begin|end <KEY> …")
+        opt["fix"] = [f for f in opt["fix"] if f]
+        ctx_file = Path(upd._native_path(opt["ctx"])).resolve()
+        read_ctx(ctx_file)
+        os.chdir(ctx_file.parent)
+        out = begin(pos[1], ctx_file, opt) if pos[0] == "begin" else end(pos[1], ctx_file, opt["token"], sys.stdin.read())
+    except (RunError, IndexError, ValueError, OSError) as e:
+        print(f"auto-run: {e or '옵션 값이 없다'}", file=sys.stderr)
+        return 2
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

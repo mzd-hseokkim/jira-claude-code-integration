@@ -76,7 +76,7 @@ def find_command(agents_md: str) -> tuple[str, str] | None:
 
 def _git(root: Path, *args: str, env: dict | None = None) -> str | None:
     try:
-        p = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, env=env)
+        p = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     except OSError:
         return None
     return p.stdout.strip() if p.returncode == 0 else None

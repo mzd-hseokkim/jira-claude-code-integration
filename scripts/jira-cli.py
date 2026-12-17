@@ -69,7 +69,7 @@ _CRED_KEYS = ("JIRA_URL", "JIRA_USERNAME", "JIRA_API_TOKEN")
 
 def _git_toplevel() -> str | None:
     try:
-        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=5)
+        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
         return out.stdout.strip() or None if out.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None
@@ -86,7 +86,7 @@ def _env_from_mcp_block(obj: dict) -> dict | None:
 def _git_main_root() -> str | None:
     """worktree에서도 메인 레포 루트를 돌려준다 (--git-common-dir의 부모)."""
     try:
-        out = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=5)
+        out = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
         if out.returncode != 0 or not out.stdout.strip():
             return None
         common = out.stdout.strip()
