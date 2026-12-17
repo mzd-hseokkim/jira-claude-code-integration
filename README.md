@@ -471,9 +471,9 @@ JIRA_TASK_HEADLESS=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-tas
 
 | hook | 막는 것 |
 |---|---|
-| `guard-approval.js` | `gh pr review --approve`, gh·curl·jira-cli로 `APPROVE <artifact> <sha>` 글 쓰기 |
-| `guard-test-files.js` | `activeRole=implementer`(역할 표시가 없어도 test-write가 끝난 태스크면 같음)의 테스트 파일 쓰기·삭제·이동, `verifier`의 `work/<KEY>/evidence/` 밖 쓰기·삭제 |
-| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge`. `work/<KEY>/`의 intent·spec·plan을 올리는 커밋은 `sdlc-gate.py lint --key`를 통과해야 한다. `verify`가 기록된 뒤 `work/<KEY>/` 밖 파일을 올리는 커밋(검증 기록을 먼저 지워야 한다) |
+| `guard-approval.js` | `gh pr review --approve`, gh·curl·jira-cli로 `APPROVE <artifact> <sha>` 글 쓰기(SHA 자리에 셸 변수를 넣은 것 포함). PR·이슈에 `ANSWER Q-NN …`, `DELEGATE defaultable`, `FIX …` 줄 쓰기. 본문 파일을 읽지 못하는 호출(파일을 먼저 만들고 변수 없이 실제 경로를 적는다) |
+| `guard-test-files.js` | `activeRole=implementer`(역할 표시가 없어도 test-write가 끝난 태스크면 같음)의 테스트 파일 쓰기·삭제·이동, `verifier`의 `work/<KEY>/evidence/` 밖 쓰기·삭제. worktree의 하위 폴더에서 실행해도 같다. `.jira-context.json`이 깨져 있으면 저장소 안의 쓰기를 모두 막는다 |
+| `guard-task-commands.js` | 진행 중인 태스크의 worktree에서 `git add -A`·`--all`·`-u`·`.`, `git commit -a`, `--no-verify`, `gh pr ready`, `gh pr merge`. `work/<KEY>/`의 intent·spec·plan을 올리는 커밋은 `sdlc-gate.py lint --key`를 통과해야 한다. `verify`가 기록된 뒤 `work/<KEY>/` 밖 파일을 올리는 커밋(검증 기록을 먼저 지워야 한다). test-write가 끝난 뒤 test-writer가 아닌 세션이 테스트 파일을 올리는 커밋. `.jira-context.json`이 깨져 있을 때의 커밋 |
 | `guard-worktree-remove.js` | `git worktree remove` 직접 실행 (`clean-worktree.py`만 사용) |
 
 에이전트가 같은 계정으로 GitHub API를 직접 부르는 경로까지 막지는 못합니다. 최종 강제는 CI와 리뷰 점검표입니다.
