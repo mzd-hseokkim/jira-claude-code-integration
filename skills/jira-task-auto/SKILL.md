@@ -2,7 +2,7 @@
 name: jira-task-auto
 description: "Auto-run a Jira task up to the next human gate — L2/L3 stop at plan approval when the approver is someone else, then test-write → impl → verify stops at 'ready for review'. Triggers: jira-task auto, auto run; 자동 실행, 전체 워크플로 자동."
 user-invocable: false
-argument-hint: "<TASK-ID> [--no-ask]"
+argument-hint: "<TASK-ID> [--no-ask] [--stop-after approach]"
 allowed-tools:
   - Read
   - Bash
@@ -52,9 +52,9 @@ sub-agent는 사용자에게 물을 수 없으므로 등급은 여기서 정한�
 ## Step 3: 실행 준비
 
 ```bash
-python3 "<scriptsDir>/auto-run.py" begin <TASK-ID> [--no-ask] [--fix "<고칠 것 한 줄>"]...
+python3 "<scriptsDir>/auto-run.py" begin <TASK-ID> [--no-ask] [--stop-after approach] [--fix "<고칠 것 한 줄>"]...
 ```
-`--fix`는 검증 뒤 수정 요청일 때만 붙인다(Step 5 `completed`). 출력의 `notes`는 사용자에게 그대로 보여 준다. exit 2면 오류 메시지를 보여 주고 멈춘다.
+`--no-ask`와 `--stop-after`는 이 스킬이 인자로 받았을 때 그대로 넘긴다. `--fix`는 검증 뒤 수정 요청일 때만 붙인다(Step 5 `completed`). 출력의 `notes`는 사용자에게 그대로 보여 준다. exit 2면 오류 메시지를 보여 주고 멈춘다.
 
 | 출력 | 할 일 |
 |---|---|
@@ -107,10 +107,11 @@ settings.json에 등록했습니다 — 새 세션부터 자동 적용됩니다.
 - fix loop: <fixAttempts>회
 - PR: <prUrl> (draft)
 
+고칠 것이 있으면 PR의 해당 코드 줄이나 코멘트에 `FIX <고칠 것>`을 남기고 다시 실행하세요. 여기서 말해도 됩니다.
 diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.
 머지 뒤: `/jira-task done <TASK-ID>` (loop라면 `loop sync`)
 ```
-**검증 뒤 수정 요청**: 사용자가 결과를 보고 무언가를 고치라고 하면(Warning 처리 포함) 이 세션이 코드를 고치지 않는다 — 검증한 코드와 PR의 코드가 달라지고 역할 분리가 깨진다. 고칠 것을 `파일:라인 — 무엇을` 한 줄씩 `--fix`로 넘겨 Step 3부터 다시 실행한다. 중간에 멈춰도 요청은 context에 남아 다음 실행이 이어 간다. 스크립트가 직전 검증 기록을 지우고 수정 sub-agent → 재검증 sub-agent 순서로 돌린다. 테스트를 더하거나 고쳐야 하는 요청이면 `/jira-task test-write <TASK-ID>`부터라고 알린다.
+**검증 뒤 수정 요청**: 사람이 PR에 `FIX <고칠 것>`을 남기면 `begin`이 읽어 온다. 이 세션에서 말해도 된다. 사용자가 결과를 보고 무언가를 고치라고 하면(Warning 처리 포함) 이 세션이 코드를 고치지 않는다 — 검증한 코드와 PR의 코드가 달라지고 역할 분리가 깨진다. 고칠 것을 `파일:라인 — 무엇을` 한 줄씩 `--fix`로 넘겨 Step 3부터 다시 실행한다. 중간에 멈춰도 요청은 context에 남아 다음 실행이 이어 간다. 스크립트가 직전 검증 기록을 지우고 수정 sub-agent → 재검증 sub-agent 순서로 돌린다. 테스트를 더하거나 고쳐야 하는 요청이면 `/jira-task test-write <TASK-ID>`부터라고 알린다.
 
 **`awaiting_approval`**:
 ```
@@ -135,6 +136,8 @@ diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰�
 답이 기록되면 `/jira-task auto <TASK-ID>`가 <stage> 단계부터 이어 갑니다.
 ```
 
+**`plan_ready`** (`--stop-after approach`일 때): `✅ 구현 준비됨 — <TASK-ID>. 계획까지 끝났습니다. /jira-task auto <TASK-ID>(또는 loop build)로 구현을 시작합니다.`
+
 **`already_running`**:
 ```
 ⏸ 이미 실행 중 — <TASK-ID>
@@ -149,6 +152,7 @@ diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰�
 ❌ Auto 모드 중단: <failedStage> 단계 실패
 원인: <reason>
 현재 진행: <completedSteps>
+<retryable이 true면: 일시적인 오류로 보입니다. 잠시 뒤 그대로 다시 실행해도 됩니다.>
 해결 후 재실행하거나 해당 단계를 직접 실행하세요: /jira-task <단계> <TASK-ID>
 ```
 
@@ -174,6 +178,7 @@ worktree에서 직접 고친 뒤: /jira-task verify <TASK-ID>
 ❌ Auto 모드 중단: 검증을 2회 수정 후에도 통과하지 못했습니다.
 미해결: <unmet 목록>
 검증 결과: work/<TASK-ID>/evidence/verification.md (L1은 PR 본문)
+직접 고친 뒤 다시 실행하거나, 고칠 것을 PR에 `FIX <고칠 것>`으로 남기거나 여기서 알려 주시면 수정부터 이어 갑니다. 그냥 다시 실행하면 검증만 한 번 더 합니다.
 ```
 
 ## 재개

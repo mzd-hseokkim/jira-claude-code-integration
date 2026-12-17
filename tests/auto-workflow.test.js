@@ -117,3 +117,31 @@ test('테스트를 다시 쓰기로 했으면 test-write부터 돌고, 남은 �
   assert.equal(r.result.status, 'completed')
   assert.deepEqual(r.steps, ['test-write', 'impl', 'verify-fix', 'verify'])
 })
+
+test('sub-agent가 죽거나 빈 결과를 주면 다시 실행해도 되는 중단으로 끝낸다', async () => {
+  const boom = await run(IMPL_DONE, () => { throw new Error('usage limit reached') })
+  assert.deepEqual([boom.result.status, boom.result.failedStage, boom.result.retryable], ['aborted', 'verify', true])
+  assert.match(boom.result.reason, /usage limit reached/)
+  assert.equal((await run(IMPL_DONE, () => null)).result.retryable, true)
+  const env = await run(IMPL_DONE, () => ({ ...verify({}, false), result: 'failed', failureReason: 'gh 503', retryable: true }))
+  assert.equal(env.result.retryable, true)
+  const real = await run(IMPL_DONE, () => ({ ...verify({}, false), result: 'failed', failureReason: 'Docker 없음' }))
+  assert.equal(real.result.retryable, false)
+})
+
+test('수정 횟수는 끊긴 실행까지 합쳐 센다', async () => {
+  const bad = (step) => (step === 'verify' ? verify({ acMet: 4, acUnmet: 1 }, false, ['AC-02']) : fixed)
+  const one = await run({ ...IMPL_DONE, fixAttempts: 1 }, bad)
+  assert.equal(one.result.status, 'fix_exhausted')
+  assert.deepEqual(one.steps, ['verify', 'verify-fix', 'verify'])
+  assert.doesNotMatch(one.calls[0].prompt, /\[verify-delta-mode\]/)   // 다시 시작한 실행의 첫 검증은 전체를 본다
+  assert.match(one.calls[1].prompt, /"fixAttempts":2/)
+  assert.deepEqual((await run({ ...IMPL_DONE, fixAttempts: 2 }, bad)).steps, ['verify'])
+})
+
+test('stopAfter=approach면 본인 승인이어도 구현으로 넘어가지 않는다', async () => {
+  const r = await run({ level: 'L2', completedSteps: ['start'], stopAfter: 'approach' }, (step) => ok(step, { awaitingArtifact: 'plan', awaitingKind: 'none' }))
+  assert.deepEqual([r.result.status, r.steps], ['plan_ready', ['approach']])
+  const wait = await run({ level: 'L2', completedSteps: ['start'], stopAfter: 'approach' }, (step) => ok(step, { awaitingArtifact: 'plan', awaitingKind: 'approval' }))
+  assert.equal(wait.result.status, 'awaiting_approval')
+})

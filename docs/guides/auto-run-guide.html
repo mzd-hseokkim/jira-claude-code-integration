@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Agent 자동 실행으로 일하는 방식</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: Inner-Process 도식과 같은 문법. 왼쪽에 단계·결정권자 라벨, 오른쪽에 도구 색 테두리 상자의 흐름. 글은 키워드 카드로만. */
+:root{
+  --bg:#ffffff; --band:#eef1f4; --ink:#14181f; --sub:#5d6673; --line:#c9cfd8;
+  --jira:#1d5fd1; --git:#1b1f26; --harness:#0e8a6c; --cicd:#c27a0e; --meet:#6b7380; --doc:#7a4fd0;
+  --on-tag:#ffffff; --pill:#14181f; --on-pill:#ffffff; --outer:#b0305a; --red:#c0392b;
+  --sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --mono:"IBM Plex Mono","SFMono-Regular",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#13161b; --band:#1c2027; --ink:#e9ebef; --sub:#9aa3b0; --line:#39404b;
+  --jira:#6fa4ff; --git:#d6dae1; --harness:#3fc7a4; --cicd:#e6a443; --meet:#8d95a2; --doc:#b59cf5;
+  --on-tag:#13161b; --pill:#e9ebef; --on-pill:#13161b; --outer:#f08aa8; --red:#f07a6f; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#13161b; --band:#1c2027; --ink:#e9ebef; --sub:#9aa3b0; --line:#39404b;
+  --jira:#6fa4ff; --git:#d6dae1; --harness:#3fc7a4; --cicd:#e6a443; --meet:#8d95a2; --doc:#b59cf5;
+  --on-tag:#13161b; --pill:#e9ebef; --on-pill:#13161b; --outer:#f08aa8; --red:#f07a6f; color-scheme:dark }
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;
+  padding-block:28px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.page{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:32px}
+
+/* header */
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px 24px;border-bottom:2px solid var(--ink);padding-bottom:10px}
+.eyebrow{font-family:var(--mono);font-size:13px;letter-spacing:.14em;color:var(--sub);text-transform:uppercase}
+h1{font-size:24px;font-weight:700;margin:2px 0 0;text-wrap:balance}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;list-style:none;margin:0;padding:0}
+.legend li{display:flex;align-items:center;gap:6px}
+.sw{width:11px;height:11px;border:2px solid var(--c);background:var(--bg);flex:none}
+.tag{font-family:var(--mono);background:var(--harness);color:var(--on-tag);font-size:12px;padding:1px 6px}
+
+h2{font-size:18px;font-weight:700;margin:0 0 12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+h2 small{font-family:var(--mono);font-weight:400;font-size:13px;color:var(--sub)}
+
+/* info cards */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.card{background:var(--band);padding:14px 16px;min-width:0}
+.card .k{font-family:var(--mono);font-size:13px;letter-spacing:.1em;color:var(--sub);text-transform:uppercase}
+.card h3{font-size:18px;font-weight:700;margin:2px 0 6px;line-height:1.35}
+.card p{margin:0;color:var(--sub);font-size:15px}
+.card ul{margin:0;padding:0;list-style:none;font-size:15px}
+.card li{padding:4px 0;border-top:1px solid var(--line)}
+.card li:first-child{border-top:0}
+.card li b{font-weight:600}
+.card li span{color:var(--sub)}
+
+/* story */
+.story{display:flex;flex-wrap:wrap;align-items:stretch;row-gap:10px}
+.step{flex:1 1 210px;min-width:0;background:var(--band);padding:16px 18px}
+.step .k{font-family:var(--mono);font-size:13px;letter-spacing:.08em;color:var(--sub)}
+.step h3{font-size:19px;font-weight:700;line-height:1.4;margin:4px 0 8px;text-wrap:balance}
+.step p{margin:0;font-size:16px;line-height:1.6}
+.step.answer{background:var(--bg);border:2px solid var(--ink)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:12px}
+.proc{border-top:2px solid var(--ink);padding-top:10px;min-width:0}
+.proc h3{font-size:18px;font-weight:700;margin:0 0 2px}
+.proc .what{margin:0 0 8px;font-size:16px}
+.proc dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;font-size:15px}
+.proc dt{color:var(--sub)}
+.proc dd{margin:0}
+.bridge{margin:14px 0 0;font-size:16px}
+
+/* [i] tooltip */
+.step,.proc,.card,.band-label{position:relative}
+.i{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;border:1px solid var(--sub);border-radius:50%;background:transparent;
+  font:500 13px/1 var(--mono);color:var(--sub);cursor:help;padding:0;margin-left:6px;vertical-align:2px}
+.i:hover,.i:focus{color:var(--ink);border-color:var(--ink)}
+.i:focus-visible{outline:2px solid var(--jira);outline-offset:2px}
+.tt{position:absolute;left:0;right:0;margin-top:28px;z-index:20;background:var(--ink);color:var(--bg);padding:10px 12px;
+  font:400 15px/1.6 var(--sans);letter-spacing:0;text-align:left;visibility:hidden;opacity:0;transition:opacity .12s}
+.i:hover+.tt,.i:focus+.tt,.tt:hover{visibility:visible;opacity:1}
+.band-label .tt{right:auto;width:min(320px,calc(100vw - 72px))}
+@media (prefers-reduced-motion:reduce){.tt{transition:none}}
+
+/* bands */
+.band{background:var(--band);display:grid;grid-template-columns:190px minmax(0,1fr);gap:8px 20px;padding:16px 20px;align-items:center}
+.band-label h3{font-size:18px;font-weight:700;margin:0;display:flex;gap:6px;align-items:baseline}
+.band-label .who{color:var(--sub);margin:2px 0 0;font-size:15px}
+.band-label .note{font-family:var(--mono);color:var(--sub);font-size:13px;margin:8px 0 0}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;row-gap:10px;min-width:0}
+.box{--c:var(--meet);position:relative;flex:1 1 150px;max-width:240px;min-width:0;border:2px solid var(--c);background:var(--bg);
+  padding:9px 10px 8px;text-align:center;display:flex;flex-direction:column;justify-content:center}
+.box b{font-weight:700;font-size:16px;line-height:1.3}
+.box span{font-family:var(--mono);font-size:13px;color:var(--sub);margin-top:2px}
+.out{display:inline-block;align-self:center;max-width:100%;margin-top:7px;padding:1px 8px;border:1px dashed var(--c,var(--sub));border-radius:3px;background:color-mix(in srgb,var(--c,var(--sub)) 12%,var(--bg));font:600 13px/1.5 var(--sans);color:var(--ink)}
+.legend .out,td .out{margin-top:0}
+table.outs td:nth-child(2),table.outs tbody tr:not(.first) td:first-child{white-space:normal}
+table.outs .name{width:230px}
+table.outs .where{width:230px}
+.jira{--c:var(--jira)} .git{--c:var(--git)} .harness{--c:var(--harness)} .cicd{--c:var(--cicd)} .meet{--c:var(--meet)} .doc{--c:var(--doc)}
+.ai::after{content:"AI";position:absolute;top:-2px;right:-2px;background:var(--harness);color:var(--on-tag);
+  font-family:var(--mono);font-size:12px;font-weight:500;padding:1px 6px;letter-spacing:.04em}
+.arr{flex:0 0 30px;display:grid;place-items:center;font-size:18px}
+.arr::before{content:"→"}
+.down{display:flex;align-items:center;gap:10px;padding-left:230px;height:30px;font-family:var(--mono);font-size:13px;color:var(--sub)}
+.down::before{content:"↓";font-family:var(--sans);font-size:18px;color:var(--ink)}
+
+/* sprint cycle wrapper with feedback rail */
+.cycle{position:relative;padding-right:54px;display:flex;flex-direction:column}
+.rail{position:absolute;top:44px;bottom:44px;right:14px;width:26px;border:2px dashed var(--ink);border-left:0}
+.rail::before{content:"";position:absolute;top:-7px;left:-10px;border:6px solid transparent;border-right-color:var(--ink)}
+.rail span{position:absolute;top:50%;left:100%;transform:translate(-50%,-50%) rotate(90deg);white-space:nowrap;
+  font-family:var(--mono);font-size:13px;color:var(--sub);background:var(--bg);padding:0 8px}
+
+.gcycle{position:relative;padding-right:44px}
+.rail.g{top:40px;bottom:22px;right:6px;border-color:var(--outer)}
+.rail.g::before{border-right-color:var(--outer)}
+.rail.g span{color:var(--outer)}
+@media (max-width:760px){.gcycle{padding-right:26px}.rail.g{right:2px;width:14px}}
+
+/* inner frame */
+.inner{position:relative;background:var(--bg);border:2px solid var(--harness);padding:26px 16px 14px;margin-top:10px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.oframe{position:relative;border:2px solid var(--outer);padding:28px 16px 16px;margin-top:12px}
+.ftab{position:absolute;top:-12px;left:14px;max-width:calc(100% - 28px);background:var(--outer);color:var(--on-tag);
+  font:500 13px/1 var(--mono);letter-spacing:.1em;padding:6px 10px;display:flex;gap:10px}
+.ftab span{letter-spacing:0}
+.ftab.in{background:var(--harness)}
+.inner{margin-right:14px;margin-bottom:14px;
+  box-shadow:7px 7px 0 -2px var(--bg),7px 7px 0 0 var(--harness),14px 14px 0 -2px var(--bg),14px 14px 0 0 var(--harness)}
+.lanes-cap{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:14px;color:var(--sub);margin-bottom:8px}
+.lanes-cap b{color:var(--ink);font-size:15px}
+.lanes-cap i{display:inline-block;width:10px;height:10px;margin-right:4px}
+.lanes{display:grid;grid-template-columns:112px repeat(6,minmax(84px,1fr));gap:4px;min-width:670px;font-size:14px;align-items:center}
+.lanes .hd{font-family:var(--mono);font-size:13px;color:var(--sub);text-align:center}
+.lanes .nm{font-weight:600;white-space:nowrap}
+.lanes .nm small{font-family:var(--mono);font-weight:400;color:var(--sub)}
+.c{height:26px;border:1px solid var(--line);display:grid;place-items:center;font-size:13px;white-space:nowrap}
+.c.d{background:var(--harness);border-color:var(--harness);opacity:.35}
+.c.g{background:var(--harness);border-color:var(--harness);color:var(--on-tag);font-weight:600}
+.c.w{background:var(--outer);border-color:var(--outer);color:var(--on-tag);font-weight:600}
+.c.x{border-style:dashed}
+.oframe .band{border-left:4px solid var(--outer)}
+.down.io{color:var(--harness)}
+.down.io::before{color:var(--harness)}
+.proc.po{border-top-color:var(--outer)} .proc.po h3{color:var(--outer)}
+.proc.pi{border-top-color:var(--harness)} .proc.pi h3{color:var(--harness)}
+.key{display:inline-block;width:10px;height:10px;margin-right:4px}
+@media (max-width:760px){.ftab span{display:none}.oframe{padding-inline:10px}}
+.ip{display:block;width:100%;height:auto}
+@media (max-width:760px){.ip{min-width:760px}}
+.ip text{font-family:var(--sans);fill:var(--ink)}
+.ip .zone{fill:var(--band)}
+.ip .frame{fill:var(--bg);stroke:var(--meet);stroke-width:1.5}
+.ip .b rect{fill:var(--bg);stroke:var(--c);stroke-width:2}
+.ip .t{font-size:18px;font-weight:700;text-anchor:middle}
+.ip .s{font-family:var(--mono);font-size:14.5px;fill:var(--sub);text-anchor:middle}
+.ip .h{font-size:20px;font-weight:700}
+.ip .n{font-size:17px;fill:var(--sub)}
+.ip .p{font-size:17px}
+.ip .l{font-size:15.5px;fill:var(--sub)}
+.ip .lr{font-size:15.5px;fill:var(--red)}
+.ip .a{fill:none;stroke:var(--ink);stroke-width:1.5}
+.ip .a.r{stroke:var(--red)}
+.ip .dash{stroke-dasharray:5 4}
+.ip .sep{stroke:var(--meet);stroke-width:1.5;stroke-dasharray:7 5}
+.ip .tag rect{fill:var(--harness)}
+.ip .tag text{fill:var(--on-tag);font-family:var(--mono);font-size:12.5px;font-weight:500;text-anchor:middle}
+.ip .mk{fill:var(--ink)}
+.ip .mkr{fill:var(--red)}
+.ip .o rect{fill:color-mix(in srgb,var(--c,var(--sub)) 12%,var(--bg));stroke:var(--c,var(--sub));stroke-width:1.2;stroke-dasharray:3 2}
+.ip .o text{font-size:13px;font-weight:600;text-anchor:middle}
+.human{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.human li{border-top:2px solid var(--ink);padding-top:6px;font-size:15px}
+.human b{display:block}
+.human span{color:var(--sub)}
+
+/* matrix */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;min-width:1160px;width:100%;font-size:15px}
+th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}
+thead th{background:var(--band);font-weight:700}
+tbody th{background:var(--band);font-weight:700;width:136px}
+td.chg .was{display:block;color:var(--sub)}
+td.chg .now{display:block;font-weight:600}
+td.chg .now::before{content:"→ "}
+td.no{color:var(--sub)}
+.d{display:inline-block;background:var(--pill);color:var(--on-pill);font-family:var(--mono);font-size:12px;padding:0 5px;margin-right:4px;vertical-align:1px}
+tr.agent th,tr.agent td{border-top:2px solid var(--harness)}
+
+@media (max-width:760px){
+  .band{grid-template-columns:minmax(0,1fr)}
+  .flow{flex-direction:column}
+  .box{flex:none;max-width:none}
+  .arr{flex:0 0 22px}
+  .arr::before{content:"↓"}
+  .down{padding-left:0;justify-content:center}
+  .cycle{padding-right:34px}
+  .rail{right:6px;width:16px}
+}
+.tag.must,.tag.opt{display:inline-block;font-family:var(--mono);font-size:12px;font-weight:600;padding:0 5px;margin:0 2px;vertical-align:1px;white-space:nowrap;line-height:1.6;border:1px solid var(--ink)}
+.tag.must{background:var(--ink);color:var(--bg)}
+.tag.opt{background:var(--bg);color:var(--ink)}
+.cards.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1000px){.cards.c4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card.wide{grid-column:span 2}
+.card.wide ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:16px}
+.card.wide li:nth-child(-n+3){border-top:0}
+@media (max-width:520px){.cards.c4{grid-template-columns:minmax(0,1fr)}.card.wide{grid-column:auto}.card.wide ul{display:block}.card.wide li:nth-child(-n+3){border-top:1px solid var(--line)}.card.wide li:first-child{border-top:0}}
+h3.sub{font-size:16px;font-weight:700;margin:24px 0 8px}
+h3.sub small{font-weight:400;color:var(--sub);margin-left:6px}
+.tree{font-family:var(--mono);font-size:15px;line-height:1.75;background:var(--band);padding:14px 16px;margin:0;white-space:pre;min-width:max-content}
+.tree span{color:var(--sub);font-family:var(--sans)}
+td code{font-family:var(--mono);font-size:14px}
+
+body{margin:0}
+code{font-family:var(--mono);font-size:.92em}
+.scroll table{min-width:820px}
+tbody th{width:170px}
+.band .box{max-width:none}
+.or{flex:0 0 44px;display:grid;place-items:center;font-size:14px;color:var(--sub)}
+</style></head><body><div class="page">
+<header class="head"><div><div class="eyebrow">AI Native SDLC · Inner Process · v0.94.0</div><h1>AI Agent 자동 실행으로 일하는 방식</h1></div>
+<ul class="legend"><li><span class="sw" style="--c:var(--jira)"></span>Jira</li><li><span class="sw" style="--c:var(--git)"></span>GitHub</li><li><span class="sw" style="--c:var(--harness)"></span>Agent Coding Harness</li><li><span class="sw" style="--c:var(--meet)"></span>사람</li><li><span class="sw" style="--c:var(--doc)"></span>문서</li><li><span class="tag">AI</span>AI 수행·초안</li><li><em class="out">산출물</em>단계를 지나려면 나와야 하는 것</li></ul></header>
+<section><h2>일하는 방식의 변화</h2><div class="story"><div class="step"><div class="k">1 · 바뀐 것</div><h3>이슈 하나가<br>끝까지 혼자 간다<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t1">i</button><span role="tooltip" id="t1" class="tt">등급을 정하고 질문에 답하면 계획, 테스트, 구현, 검증, 수정이 이어서 실행된다. 단계마다 새 sub-agent가 맡으므로 앞 단계의 추측이 다음 단계로 넘어가지 않는다.</span></h3><p>질문에 답해 두면 계획부터 검증까지 사람 없이 이어진다. 끝나면 draft PR과 검증 결과가 남는다.</p></div><span class="arr"></span><div class="step"><div class="k">2 · 남은 병목</div><h3>속도는<br>답하는 시간이 정한다<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t2">i</button><span role="tooltip" id="t2" class="tt">agent는 답이 없으면 그 단계에서 멈춘다. 실행이 아무리 빨라도 질문이 하루 동안 남아 있으면 그 이슈는 하루 늦는다.</span></h3><p>질문이 기다리는 시간이 이슈의 리드타임이 된다. 실행을 지켜보는 시간은 결과를 앞당기지 않는다.</p></div><span class="arr"></span><div class="step"><div class="k">3 · 믿는 근거</div><h3>통과는<br>스크립트가 판정한다<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t3">i</button><span role="tooltip" id="t3" class="tt">미충족 수용 조건 0건, 검사 명령 통과, 커밋하지 않은 파일 없음, push 완료가 모두 맞아야 검증이 기록된다. 하나라도 어긋나면 기록 자체가 거부된다.</span></h3><p>agent가 “다 됐다”고 보고해도 수치와 기록이 맞지 않으면 완료로 끝나지 않는다.</p></div><span class="arr"></span><div class="step answer"><div class="k">4 · 쓰는 법</div><h3>결정을 먼저 모으고,<br>실행은 맡기고, 결과를 본다<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t4">i</button><span role="tooltip" id="t4" class="tt">세 가지 시점에만 개입한다. 실행 전 질문, 멈췄을 때의 질문, 끝난 뒤의 PR이다. 중간에 코드를 직접 고치면 검증을 다시 받아야 한다.</span></h3><p>사람의 시간은 질문의 답과 PR 확인에 쓴다. 그 사이는 실행을 맡긴다.</p></div></div></section>
+<section><h2>하루의 흐름</h2><div class="band"><div class="band-label"><h3>① 준비<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t5">i</button><span role="tooltip" id="t5" class="tt">수용 기준이 검증 가능한 문장인지 본다. 이슈가 모호하면 질문이 늘고, 질문이 늘면 실행이 멈춘다. 등급이 애매하면 높은 쪽으로 정한다.</span></h3><p class="who">결정: 나</p><p class="note">하루 한 번 · 메인 레포</p></div><div class="flow"><div class="box jira"><b>이슈 다듬기</b><span>수용 기준 · 재현 절차</span><em class="out">검증 가능한 이슈</em></div><span class="arr"></span><div class="box harness ai"><b>큐 만들기</b><span>/jira-task init 5</span><em class="out">이슈별 worktree</em></div><span class="arr"></span><div class="box harness ai"><b>등급 확정</b><span>/jira-task loop prep</span><em class="out">L1 · L2 · L3</em></div></div></div><div class="down">등급이 정해진 이슈</div><div class="band"><div class="band-label"><h3>② 결정<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t6">i</button><span role="tooltip" id="t6" class="tt">이슈마다 최대 6건을 산출물을 쓰기 전에 묻는다. 선택지마다 결과가 붙고, 첫 번째가 제안이다. 이슈 여러 개의 질문을 한 번에 받으므로 하루 중 집중해서 답할 시간을 정해 두면 좋다.</span></h3><p class="who">결정: 나 · 제품 책임자</p><p class="note">이슈를 모아 한 번에</p></div><div class="flow"><div class="box harness ai"><b>질문 모으기</b><span>/jira-task refine</span><em class="out">선택지가 붙은 질문</em></div><span class="arr"></span><div class="box meet"><b>세션에서 답하기</b><span>본인이 정할 것</span><em class="out">기록된 답</em></div><span class="or">또는</span><div class="box jira"><b>Jira에서 답하기</b><span>다른 사람이 정할 것 · ANSWER Q-01 2</span><em class="out">답 코멘트</em></div></div></div><div class="down">답 없는 질문 0건</div><div class="band"><div class="band-label"><h3>③ 실행<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t7">i</button><span role="tooltip" id="t7" class="tt">loop는 이슈를 하나씩 차례로 돈다. 한 이슈가 막혀도 그 이슈만 보류하고 다음으로 간다. 먼저 계획을 모두 쓰고, 최신 base로 맞춘 뒤 구현한다.</span></h3><p class="who">실행: agent</p><p class="note">사람은 다른 일 · 지켜보지 않음</p></div><div class="flow"><div class="box harness ai"><b>계획</b><span>spec · plan</span><em class="out">work/&lt;KEY&gt;/ · draft PR</em></div><span class="arr"></span><div class="box harness ai"><b>테스트</b><span>수용 조건마다</span><em class="out">실패하는 테스트</em></div><span class="arr"></span><div class="box harness ai"><b>구현</b><span>테스트 수정 불가</span><em class="out">통과하는 코드</em></div><span class="arr"></span><div class="box harness ai"><b>검증</b><span>실패하면 수정 2회까지</span><em class="out">수용 조건별 판정</em></div></div></div><div class="down">리뷰 요청 준비됨</div><div class="band"><div class="band-label"><h3>④ 확인<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t8">i</button><span role="tooltip" id="t8" class="tt">코드를 처음부터 읽기 전에 검증 결과를 먼저 본다. “미확인”으로 남은 조건과 “이슈 해결 미확인”은 사람이 직접 확인해야 하는 항목이다. 고칠 것은 PR의 코드 줄이나 코멘트에 FIX로 시작하는 줄로 남긴다. 다음 실행이 읽어 수정하고 재검증한 뒤 그 자리에 답글을 단다. 무인 실행도 같다.</span></h3><p class="who">결정: 나 · 코드 오너</p><p class="note">PR마다</p></div><div class="flow"><div class="box git"><b>검증 결과 읽기</b><span>미확인 항목부터</span><em class="out">확인한 항목</em></div><span class="arr"></span><div class="box git"><b>고칠 것 남기기</b><span>FIX 빈 목록 안내 없음</span><em class="out">수정 요청 코멘트</em></div><span class="arr"></span><div class="box git"><b>draft 해제</b><span>gh pr ready</span><em class="out">리뷰 요청</em></div><span class="arr"></span><div class="box git"><b>머지</b><span>코드 오너</span><em class="out">머지된 PR</em></div></div></div><div class="down">머지 뒤</div><div class="band"><div class="band-label"><h3>⑤ 정리<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t9">i</button><span role="tooltip" id="t9" class="tt">머지된 PR은 다음 loop가 Jira에서 완료로 옮긴다. 같은 질문이 두 번 나왔다면 답을 공통 문서나 AGENTS.md에 적는다. 다음 이슈의 agent가 읽으므로 질문이 줄어든다.</span></h3><p class="who">결정: 나</p><p class="note">다음 loop와 함께</p></div><div class="flow"><div class="box harness ai"><b>Jira 반영</b><span>/jira-task loop sync</span><em class="out">완료 상태</em></div><span class="arr"></span><div class="box harness ai"><b>작업 폴더 정리</b><span>/jira-task clean</span><em class="out">지워진 worktree</em></div><span class="arr"></span><div class="box doc"><b>반복 질문 옮기기</b><span>AGENTS.md · docs/</span><em class="out">다음 이슈의 기준</em></div></div></div>
+<p class="bridge">①과 ②를 마치면 ③은 <code>/jira-task loop</code> 한 번으로 실행된다. loop가 보여 준 할 일을 처리하고 다시 loop를 실행하는 것이 기본 동작이다.</p></section>
+<section><h2>개선된 점</h2><div class="scroll"><table><thead><tr><th>구분</th><th>이전</th><th>현재</th><th>사용할 때 달라지는 점</th></tr></thead><tbody><tr><th>완료 판정</th><td>검증 agent가 통과했다고 보고하면 완료</td><td>판정 수치, 검사 통과, 커밋, push를 스크립트가 대조</td><td>완료 표시를 확인의 출발점으로 쓴다. 미확인 항목만 직접 본다</td></tr><tr><th>질문</th><td>실행 도중 하나씩 묻거나 실패로 종료</td><td>실행 전에 모아서 묻고, 도중의 질문도 답하면 그 단계부터 계속</td><td>질문에 답하는 시간을 하루 일정에 넣는다</td></tr><tr><th>질문과 답의 위치</th><td>PR과 Jira에 나뉨</td><td>Jira에서 묻고 답함. PR에는 받은 답이 기록됨</td><td>다른 사람에게는 Jira 이슈만 안내한다</td></tr><tr><th>본인 작업의 승인</th><td>자기 계획에 승인 코멘트</td><td>질문의 답으로 대신함</td><td>승인자 표 없이 시작한다. 다른 사람이 정할 일이 있을 때만 표를 만든다</td></tr><tr><th>테스트 이견 · 계획 변경</th><td>중단. 사람이 단계를 직접 실행</td><td>질문으로 올라오고, 답에 맞는 단계부터 계속</td><td>“테스트를 고친다” 또는 계획 변경안을 고르고 다시 실행한다</td></tr><tr><th>수정 요청</th><td>실행한 세션에서 말하기</td><td>PR에 <code>FIX &lt;고칠 것&gt;</code>. 다음 실행이 읽어 수정하고 답글을 남김</td><td>PR을 보면서 바로 적는다. 더 고칠 것은 새 코멘트에 적는다</td></tr><tr><th>중단</th><td>어디서 멈췄는지 찾아 수동 복구</td><td>같은 명령을 다시 실행하면 멈춘 곳부터 계속</td><td>원인을 조사하기 전에 다시 실행해도 되는지 표시를 본다</td></tr><tr><th>동시 작업</th><td>기록이 사라지거나 파일이 깨질 수 있음</td><td>잠금으로 보호. 같은 이슈의 중복 실행은 바로 종료</td><td>이슈가 다르면 세션을 나눠 동시에 돌린다</td></tr></tbody></table></div></section>
+<section><h2>사용 기준</h2><div class="cards c4"><div class="card"><div class="k">맡길 이슈</div><h3>이슈 고르기<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t10">i</button><span role="tooltip" id="t10" class="tt">수용 기준이 문장으로 적히지 않는 일은 질문만 늘어난다. 이런 일은 discover로 요구사항부터 정리하거나 조사 작업으로 따로 다룬다.</span></h3><ul><li><b>적합</b> <span>수용 기준을 테스트로 확인할 수 있음</span></li><li><b>적합</b> <span>며칠 안에 PR 하나로 끝남</span></li><li><b>보류</b> <span>무엇이 맞는지 봐야 아는 화면</span></li><li><b>보류</b> <span>실제 운영 데이터가 있어야 재현됨</span></li></ul></div><div class="card"><div class="k">질문</div><h3>답하는 기준<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t11">i</button><span role="tooltip" id="t11" class="tt">blocking은 업무 규칙, 데이터, 외부 계약, 사용자가 겪는 동작을 정하는 질문이다. defaultable은 틀려도 리뷰에서 고치기 쉬운 질문이다.</span></h3><ul><li><b>blocking</b> <span>직접 읽고 고른다</span></li><li><b>defaultable</b> <span>제안대로 두거나 위임한다</span></li><li><b>선택지가 모두 틀림</b> <span>메모에 원하는 동작을 적는다</span></li><li><b>같은 질문 반복</b> <span>답을 공통 문서로 옮긴다</span></li></ul></div><div class="card"><div class="k">위임</div><h3>사전 위임<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t12">i</button><span role="tooltip" id="t12" class="tt">질문이 올라온 뒤 이슈 코멘트에 DELEGATE defaultable 한 줄을 적는다. 위임으로 정한 답은 spec과 PR 본문에 표시된다.</span></h3><ul><li><b>적용</b> <span>그때까지 물은 defaultable 질문</span></li><li><b>제외</b> <span>나중에 물은 질문</span></li><li><b>제외</b> <span>위험 신호가 있는 이슈</span></li><li><b>확인</b> <span>PR 본문 “에이전트가 정한 것”</span></li></ul></div><div class="card"><div class="k">분량</div><h3>동시에 돌릴 양<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t13">i</button><span role="tooltip" id="t13" class="tt">아래 값은 처음 시작할 때의 권장값이다. 리뷰를 기다리는 PR이 쌓이면 줄이고, 대기가 없으면 늘린다.</span></h3><ul><li><b>큐</b> <span>이슈 3~5개</span></li><li><b>세션</b> <span>1개로 시작, 익숙해지면 2개</span></li><li><b>늘리는 신호</b> <span>리뷰 대기 PR 없음</span></li><li><b>줄이는 신호</b> <span>리뷰 대기 PR 3개 이상</span></li></ul></div></div></section>
+<section><h2>실행 방법</h2><div class="scroll"><table><thead><tr><th>상황</th><th>명령</th><th>설명</th></tr></thead><tbody><tr><th>여러 이슈 처리 (기본)</th><td><code>/jira-task loop</code></td><td>메인 레포에서 실행한다. 끝나면 사람이 할 일을 목록으로 보여 준다. 할 일을 마치고 같은 명령을 다시 실행한다</td></tr><tr><th>이슈 하나 처리</th><td><code>/jira-task auto &lt;KEY&gt;</code></td><td>그 이슈의 worktree에서 실행한다. 질문은 그 자리에서 답한다</td></tr><tr><th>계획만 먼저 보기</th><td><code>/jira-task loop plan</code></td><td>계획까지만 쓰고 멈춘다. PR에서 계획을 읽은 뒤 <code>loop build</code>로 이어 간다</td></tr><tr><th>자리를 비운 동안 실행</th><td><code>JIRA_TASK_HEADLESS=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"</code></td><td>묻지 않고 질문을 Jira에 남긴다. 등급은 미리 확정해 둔다. 두 번째 변수는 10분 뒤 실행이 끊기는 것을 막는다</td></tr><tr><th>Codex로 실행</th><td><code>node &lt;plugin&gt;/scripts/auto-codex.js &lt;KEY&gt;</code></td><td>이슈 하나를 터미널에서 실행한다. 한 단계가 90분을 넘으면 멈춘다</td></tr></tbody></table></div></section>
+<section><h2>수정 요청 작성법</h2><div class="scroll"><table><thead><tr><th>항목</th><th>규칙</th><th>예</th></tr></thead><tbody><tr><th>쓰는 곳</th><td>PR의 코드 줄 코멘트, PR 코멘트, 리뷰 본문</td><td>코드 줄에 남기면 agent가 그 파일과 줄부터 본다</td></tr><tr><th>형식</th><td>줄 첫머리에 <code>FIX</code>와 고칠 내용. 한 코멘트에 여러 줄을 적을 수 있다</td><td><code>FIX 빈 목록일 때 안내 문구가 없음</code></td></tr><tr><th>인정되는 사람</th><td>작업 담당자, 승인자 표에 있는 사람, 코드 오너로 등록된 개인 계정</td><td>팀 이름으로만 등록된 코드 오너의 요청은 반영되지 않고 실행 결과에 표시된다</td></tr><tr><th>처리 시점</th><td>다음 <code>loop</code>나 <code>auto</code> 실행. 수정하고 재검증한 뒤 커밋 번호와 결과를 답글로 남긴다</td><td>답글이 달린 코멘트는 처리가 끝난 것이다</td></tr><tr><th>추가 요청</th><td>새 코멘트에 적는다</td><td>답글이 달린 코멘트를 고쳐 써도 다시 읽지 않는다</td></tr><tr><th>수용 조건과 어긋나는 요청</th><td>바로 고치지 않고 질문으로 올라온다</td><td>범위 밖 기능을 요청하면 Jira에 질문이 생긴다</td></tr><tr><th>인용과 코드 블록</th><td>읽지 않는다</td><td>다른 사람의 <code>FIX</code>를 인용해도 요청이 되지 않는다</td></tr></tbody></table></div></section>
+<section><h2>멈췄을 때 할 일</h2><div class="scroll"><table><thead><tr><th>결과</th><th>뜻</th><th>할 일</th></tr></thead><tbody><tr><th>리뷰 요청 준비됨</th><td>검증을 통과함</td><td>검증 결과의 미확인 항목을 보고 draft를 푼다. 고칠 것이 있으면 PR에 <code>FIX</code>로 남기고 다시 실행한다</td></tr><tr><th>질문 답변 대기</th><td>사람이 정할 것이 있음</td><td>세션이나 Jira에서 답하고 같은 명령을 다시 실행한다</td></tr><tr><th>승인 대기</th><td>승인자가 다른 사람임</td><td>승인자에게 PR을 안내한다. 승인 뒤 다시 실행한다</td></tr><tr><th>중단 · 다시 실행 가능</th><td>사용량 한도, 네트워크, 서버 오류</td><td>잠시 뒤 그대로 다시 실행한다. 3회 연속이면 원인을 본다</td></tr><tr><th>중단</th><td>환경이나 저장소 문제</td><td>사유를 읽고 고친 뒤 다시 실행한다</td></tr><tr><th>스코프 누락</th><td>수용 조건이 여러 건 빠졌거나 이슈가 해결되지 않음</td><td>계획을 고친다. 빠진 범위가 크면 새 이슈로 나눈다</td></tr><tr><th>수정 한도 도달</th><td>두 번 고쳐도 통과하지 못함</td><td>검증 결과를 읽고 PR에 고칠 방향을 <code>FIX</code>로 적거나 계획을 바꾼다. 반복 실행은 하지 않는다</td></tr><tr><th>실행 중</th><td>같은 이슈를 다른 세션이 실행하고 있음</td><td>먼저 시작한 실행이 끝나기를 기다린다</td></tr></tbody></table></div></section>
+<section><h2>처음 적용하는 순서</h2><div class="story"><div class="step"><div class="k">1회차</div><h3>L1 한 건<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t14">i</button><span role="tooltip" id="t14" class="tt">검사 명령이 AGENTS.md에 적혀 있어야 검증이 그 명령으로 판정한다.</span></h3><p><code>auto</code>로 실행한다. 검사 명령이 실제로 돌았는지, PR 본문이 맞는지 확인한다.</p></div><span class="arr"></span><div class="step"><div class="k">2회차</div><h3>L2 한 건<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t15">i</button><span role="tooltip" id="t15" class="tt">질문이 적절했는지 본다. 물었어야 할 것을 묻지 않았다면 이슈의 수용 기준을 보완한다.</span></h3><p><code>refine</code>으로 질문을 먼저 받고 <code>auto</code>로 실행한다. 답이 spec에 제대로 옮겨졌는지 본다.</p></div><span class="arr"></span><div class="step"><div class="k">3회차</div><h3>세 건 loop<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t16">i</button><span role="tooltip" id="t16" class="tt">질문 응답 시간과 멈춘 이유는 docs/run-log/_index.jsonl에 남는다.</span></h3><p><code>loop</code>로 실행한다. 어디서 왜 멈췄는지 실행 기록으로 확인한다.</p></div><span class="arr"></span><div class="step answer"><div class="k">4회차</div><h3>자리를 비운 실행<button type="button" class="i" aria-label="자세한 설명" aria-describedby="t17">i</button><span role="tooltip" id="t17" class="tt">무인 실행은 같은 명령을 다시 부르는 쪽이 재시도 간격과 횟수를 정해야 한다.</span></h3><p>앞의 세 번이 직접 개입 없이 끝났으면 무인 실행을 시작한다.</p></div></div></section>
+<section><h2>현재 한계</h2><ul class="human"><li><b>배포 상태</b><span>이 문서의 동작은 0.94.0 기준이다. 아직 배포 전이므로 push한 뒤 marketplace와 플러그인을 업데이트해야 적용된다.</span></li><li><b>검증 범위</b><span>자동 테스트와 임시 git 저장소, 가짜 Jira로 확인했다. 실제 Jira와 GitHub에서 이슈 하나를 끝까지 돌린 기록은 아직 없다.</span></li><li><b>같은 계정 사용</b><span>agent가 본인 계정으로 동작한다. 정해진 명령으로는 답, 승인, 수정 요청을 쓸 수 없지만, API를 직접 호출해 쓴 글은 구분하지 못한다.</span></li><li><b>보호 hook</b><span>셸 명령으로 테스트 파일을 고치는 일부 경우를 놓칠 수 있다. PR에서 테스트 파일의 변경을 확인한다.</span></li><li><b>사람의 일</b><span>승인, draft 해제, 머지는 agent가 하지 않는다.</span></li></ul></section>
+<section><h2>참고 자료</h2><ul><li><a href="https://claude.ai/artifact/3cRk4YtKQP2oRw6so5WXb2">AI Native 개발 조직의 일하는 방식</a>: 이 문서는 그중 ③ Sprint의 Inner-Process를 다룬다</li><li><a href="../../README.md">플러그인 README</a>: 명령 전체와 설정</li><li><a href="../run-log/README.md">실행 기록</a>: 무인 실행 결과와 지표</li></ul></section>
+</div></body></html>

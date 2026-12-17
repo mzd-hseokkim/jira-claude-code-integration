@@ -21,6 +21,9 @@ const path = require('path');
 const TOKEN = /\bAPPROVE\s+(intent|spec|plan)\s+[0-9a-f]{7,40}\b/i;
 const CHANNEL = /\b(gh|curl|jira-cli\.py)\b/;
 const GH_APPROVE = /\bgh\s+pr\s+review\b[^\n;&|]*(--approve\b|\s-a\b)/;
+// 수정 요청도 사람만 쓴다 — sdlc-gate.py가 `FIX <고칠 것>`으로 시작하는 줄을 사람의 요청으로 읽는다
+const FIX_LINE = /(?:^|\n|\\n|["'=])[ \t]*(?:[-*+][ \t]+)?\**FIX\**(?:[ \t]*:|[ \t])[ \t]*\S/;
+const PR_WRITE = /\bgh\s+(?:pr\s+(?:comment|review)|issue\s+comment|api)\b|\bcurl\b/;
 const BODY_FILE = /(?:--body-file|--input|-F)\s+["']?([^\s"';&|]+)/g;
 
 function deny(reason) {
@@ -49,17 +52,24 @@ function main() {
   }
   if (!CHANNEL.test(command)) return;
 
+  const writesPr = PR_WRITE.test(command);
   let carries = TOKEN.test(command);
+  let fix = writesPr && FIX_LINE.test(command);
   if (!carries) {
     const cwd = input.cwd || process.cwd();
     for (const m of command.matchAll(BODY_FILE)) {
       if (m[1] === '-') continue;
       try {
-        if (TOKEN.test(fs.readFileSync(path.resolve(cwd, m[1]), 'utf8'))) carries = true;
+        const body = fs.readFileSync(path.resolve(cwd, m[1]), 'utf8');
+        if (TOKEN.test(body)) carries = true;
+        if (writesPr && FIX_LINE.test(body)) fix = true;
       } catch {
         // 파일이 없으면 판정할 내용이 없다
       }
     }
+  }
+  if (fix && !carries) {
+    return deny('`FIX`로 시작하는 줄은 사람이 PR에 남기는 수정 요청이라 에이전트가 쓸 수 없다. 알릴 내용이면 다른 말로 시작한다.');
   }
   if (carries) {
     deny('승인 토큰(APPROVE <intent|spec|plan> <SHA>)이 든 글은 쓸 수 없다 — 승인은 승인자가 본인 계정으로 남긴다 ' +

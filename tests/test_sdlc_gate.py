@@ -45,6 +45,51 @@ def pr(comments, author="dev-choi", draft=True, state="OPEN"):
             "reviews": []}
 
 
+class FixRequestTest(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(m.parse_fixes("확인했습니다\nFIX 빈 목록 안내가 없다\n문구는 기획서대로\n\n감사합니다\n- **FIX**: 버튼 색"),
+                         ["빈 목록 안내가 없다 문구는 기획서대로", "버튼 색"])
+        for body in ("> FIX 인용", "`FIX 예시`를 쓰세요", "```\nFIX 코드\n```", "FIXED 했습니다", "fix(K-1): 커밋", "FIX", None):
+            self.assertEqual(m.parse_fixes(body), [], body)
+
+    def run_requests(self, ctx=None, extra=()):
+        view = {"number": 7, "author": {"login": "dev"}, "reviews": [], "comments": [
+            {"author": {"login": a}, "body": b, "createdAt": str(i), "url": f"https://gh/pull/7#issuecomment-{i}"}
+            for i, (a, b) in enumerate([("dev", "FIX 하나\nFIX 둘"), ("stranger", "FIX 남의 요청"), ("dev", "좋습니다"), *extra], 1)]}
+        api = {"comments": [{"id": 50, "body": "FIX 줄", "path": "a.ts", "line": 3, "url": "https://gh/pull/7#discussion_r50", "author": "Owner", "replyTo": 40}],
+               "reviews": [{"id": 60, "body": "FIX 리뷰", "path": None, "line": None, "url": "https://gh/pull/7#pullrequestreview-60", "author": "po-kim", "replyTo": None}]}
+        with mock.patch.object(m, "_pr_api", lambda n, what: api[what]), mock.patch.object(m, "current_login", lambda: "dev"), \
+                mock.patch.object(m, "base_agents", lambda r, c: (AGENTS, [])), mock.patch.object(m, "base_codeowners", lambda r, c: ["owner"]):
+            return m.fix_requests(".", ctx or {}, view)
+
+    def test_collects_from_authorized_people_only(self):
+        todo, ignored = self.run_requests()
+        self.assertEqual({f["id"]: f["items"] for f in todo}, {"r50": ["a.ts:3 — 줄"], "v60": ["리뷰"], "c1": ["하나", "둘"]})
+        self.assertEqual(next(f["thread"] for f in todo if f["id"] == "r50"), 40)
+        self.assertEqual([i["author"] for i in ignored], ["stranger"])
+
+    def test_done_requests_are_skipped_by_context_or_reply(self):
+        todo, _ = self.run_requests({"prFixes": [{"id": "c1", "doneAt": "t"}, {"id": "v60"}]},
+                                    [("dev", "수정했습니다\n\n요청: https://gh/pull/7#discussion_r50\n" + m.FIX_DONE)])
+        self.assertEqual([f["id"] for f in todo], ["v60"])
+
+    def test_codeowners_come_from_base(self):
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "init", "-q", "-b", "main")
+            (Path(d) / "CODEOWNERS").write_text("* @real @org/team\n", encoding="utf-8")
+            git(d, "add", ".")
+            git(d, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+            (Path(d) / "CODEOWNERS").write_text("* @attacker\n", encoding="utf-8")
+            self.assertEqual(m.base_codeowners(d, {}), ["real"])
+
+    def test_reply_goes_to_the_thread(self):
+        ok = subprocess.CompletedProcess([], 0, "", "")
+        for thread, path in ((40, "pulls/7/comments/40/replies"), (None, "issues/7/comments")):
+            with mock.patch.object(m, "_run", return_value=ok) as run:
+                m.reply_fix(7, {"url": "u", "thread": thread}, "수정했습니다")
+                self.assertIn(f"repos/{{owner}}/{{repo}}/{path}", run.call_args[0][0])
+
+
 class TokenTest(unittest.TestCase):
     def test_detects_token_lines(self):
         self.assertTrue(m.contains_approval_token("좋습니다\nAPPROVE plan 3f1b7d5"))

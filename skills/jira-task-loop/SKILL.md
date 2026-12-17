@@ -27,8 +27,8 @@ init된 태스크 큐를 **사람 게이트 단위의 패스**로 돈다. `auto`
 |---|---|---|
 | `prep` | 등급 없는 태스크 | 등급을 표로 제안하고 한 번에 확정 |
 | `refine` | L2·L3 중 approach 전이고 질문을 아직 모으지 않은 태스크 | 질문을 한 번에 모아 받는다(`jira-task-refine`). 답이 남은 태스크는 plan 패스에서 auto가 sub-agent 없이 건너뛴다 |
-| `plan` | L2·L3 중 plan 승인 전 | 태스크마다 auto → 승인 대기. 승인자가 본인이면 리뷰 요청 준비됨까지 (L1은 건너뜀) |
-| `build` | L1 + plan 승인된 L2·L3 | 태스크마다 auto → 리뷰 요청 준비됨 |
+| `plan` | L2·L3 중 plan 승인 전 | 태스크마다 auto(approach까지) → 승인 대기. 승인자가 본인이면 구현 준비됨이 되고 build 패스가 이어 간다 (L1은 건너뜀) |
+| `build` | L1 + plan 승인된 L2·L3, PR에 수정 요청(`FIX`)이 있는 태스크 | 태스크마다 auto → 리뷰 요청 준비됨 |
 | `sync` | PR이 있는 태스크 | PR 상태 → Jira 반영(검토 중·완료), stacked 브랜치 재정렬 |
 
 인자 없이 부르면 `prep → sync → refine → plan → build` 순서로 모두 돈다. 패스 이름을 주면 그 패스만 돈다.
@@ -44,7 +44,9 @@ init된 태스크 큐를 **사람 게이트 단위의 패스**로 돈다. `auto`
 2. aggregate가 없거나 `tasks[]`가 비면 중단: `❌ Loop 실행 불가: init된 태스크 큐가 없습니다. 먼저 /jira-task init [count|ISSUE-KEY]로 작업 환경을 세팅하세요.`
 3. `deferred`/`deferredKind`/`deferredReason`이 남아 있으면 셋 다 지운다(Edit) — 새 run은 보류 태스크를 재시도한다.
 4. 큐 = `tasks[]` 중 Done이 아닌 태스크, 배열 순서(init이 priority 순으로 기록).
-5. 스크립트 경로를 1회 해석한다: `Read skills/_shared/script-lookup.md`의 Batch Lookup으로 `jira-cli.py sdlc-gate.py jira-context-update.py append-run-log.py`.
+5. 스크립트 경로를 1회 해석한다: `Read skills/_shared/script-lookup.md`의 Batch Lookup으로 `jira-cli.py sdlc-gate.py jira-context-update.py append-run-log.py auto-run.py`. 같은 Bash에서 `echo "HEADLESS=${JIRA_TASK_HEADLESS:-}"`를 함께 실행한다.
+
+**무인 실행**(`JIRA_TASK_HEADLESS=1`): `AskUserQuestion`을 부르지 않는다. prep은 라벨이 있는 태스크만 기록하고 나머지는 "등급 확정 대기"로 넘기며, Step 8의 "질문 모아 묻기"도 하지 않는다. 질문은 refine과 auto가 Jira에 올린다.
 
 ```
 🔁 Loop: <N>개 태스크 — 패스: <prep → sync → refine → plan → build | 지정 패스>
@@ -75,6 +77,8 @@ cd "<worktreePath>" && python3 "<sdlc-gate.py>" pr-state <KEY>
 | draft·ready + `mergeable: "CONFLICTING"` (`stackedOn` 없음) | 격리 `base-conflict` — 앞서 머지된 PR과 충돌. 사람이 해결을 지시하면 `skills/_shared/base-conflict.md` (rebase → 역할별 해결 → 재검증). 위 행의 처리(pr 기록 등)는 그대로 한다 |
 | closed | 격리 `pr-closed` |
 
+출력의 `fixRequests`가 1 이상이면 PR에 사람이 남긴 수정 요청이 있다. build 대상으로 기억한다(이번 run에 build가 없으면 리포트 "수정 요청 있음"). `fixIgnored`는 권한이 없는 사람의 요청이다. 리포트에 작성자와 URL을 한 줄로 남긴다.
+
 `mergeable`이 `UNKNOWN`이면 GitHub가 아직 계산 중이다 — 이번 run에서는 판단하지 않는다.
 
 이어서 **stacked 재정렬**: context `stackedOn`이 있는 태스크마다 앞 태스크 PR(`stackedOn.key`)의 `pr-state`가 `merged`면 (rebase merge는 앞 커밋 SHA를 바꾸므로 분기 시점에 기록해 둔 `stackedOn.sha`가 기준이다):
@@ -89,7 +93,7 @@ python3 "<jira-context-update.py>" <KEY> - - "<worktree ctx>" "<aggregate>" --pa
 
 재정렬로 커밋 SHA가 바뀌므로 context `testWrite.commit`도 `git log --format=%h --grep='^test(<KEY>)' origin/<base>..feature/<KEY> | tail -1`로 다시 기록한다.
 
-worktree가 dirty이거나 rebase가 충돌하면 `git -C "<worktreePath>" rebase --abort 2>/dev/null || true` 후 격리 `restack-conflict`. 앞 PR이 아직 열려 있으면 그대로 둔다.
+worktree에 커밋하지 않은 변경이 있으면 이번 run에서는 재정렬하지 않고 리포트에 한 줄 남긴다(질문을 기다리며 멈춘 태스크일 수 있다). rebase가 충돌하면 `git -C "<worktreePath>" rebase --abort 2>/dev/null || true` 후 격리 `restack-conflict`. 앞 PR이 아직 열려 있으면 그대로 둔다.
 
 ## Step 3.5: refine — 실행 전 질문
 
@@ -99,7 +103,7 @@ worktree가 dirty이거나 rebase가 충돌하면 `git -C "<worktreePath>" rebas
 
 대상: `level`이 L2·L3이고 `completedSteps`에 `approach`가 없거나, L3로 intent·spec 단계에 있는 태스크(context로는 구분이 안 되므로 `approach` 미기록 L2·L3 전부).
 
-태스크마다 Step 7의 **실행 절차**로 auto를 부른다. 기대 결과는 `awaiting_approval`이다(그 외 status는 Step 7 표로 처리). 이 패스는 독립·의존 구분 없이 산출물만 쓴다 — 산출물은 문서라 base와 충돌하지 않는다.
+태스크마다 Step 7의 **실행 절차**로 auto를 부르되 `--stop-after approach`를 붙인다. 구현은 build 패스가 base를 맞춘 뒤에 한다. 기대 결과는 `awaiting_approval`이나 `plan_ready`다(그 외 status는 Step 7 표로 처리). 이 패스는 독립·의존 구분 없이 산출물만 쓴다 — 산출물은 문서라 base와 충돌하지 않는다.
 
 ## Step 5: build — 구현과 검증
 
@@ -110,28 +114,26 @@ cd "<worktreePath>" && python3 "<sdlc-gate.py>" check <KEY> plan   # exit 0만 �
 ```
 context에 `planApproval`이 이미 있으면 확인을 건너뛴다.
 
+`verify`가 기록된 태스크도 `fixRequests`가 1 이상이면 대상이다. 승인 확인과 5-b 없이 5-c로 간다(sync를 돌지 않았으면 `impl`이 기록된 태스크마다 `pr-state`를 먼저 확인한다). 수정 요청은 auto가 PR에서 직접 읽으므로 내용을 옮기지 않는다.
+
 ### 5-a. 순서와 의존
 
 큐 안에서 Jira `is blocked by`가 큐의 다른 태스크를 가리키면 의존 태스크다(`jira-cli.py get <KEY> --fields issuelinks`). 앞 태스크를 먼저 처리하도록 순서를 바꾼다. 앞 태스크가 이번 run에서 격리되면 의존 태스크도 격리 `predecessor-deferred`.
 
-### 5-b. base 맞추기 (auto 전에, test-write 커밋이 생기기 전)
+### 5-b. base 맞추기 (auto 전에)
 
-- **독립 태스크**: `origin/<base>` 최신 위로 옮긴다.
-  ```bash
-  git -C "<worktreePath>" fetch origin <base>
-  git -C "<worktreePath>" rebase origin/<base>
-  ```
-- **의존 태스크, 앞 PR이 머지됨**: 독립 태스크와 같다.
-- **의존 태스크, 앞 PR이 아직 열림**: 앞 브랜치 위에 쌓는다.
-  ```bash
-  PREV_SHA=$(git -C "<worktreePath>" rev-parse feature/<앞 KEY>)
-  git -C "<worktreePath>" rebase feature/<앞 KEY>
-  python3 "<jira-context-update.py>" <KEY> - - "<worktree ctx>" "<aggregate>" \
-      --patch '{"stackedOn":{"key":"<앞 KEY>","branch":"feature/<앞 KEY>","sha":"'"$PREV_SHA"'"}}'
-  ```
-  PR이 이미 있으면(L2·L3) `git push --force-with-lease`와 `gh pr edit feature/<KEY> --base feature/<앞 KEY>`. PR 본문의 stacked 문구는 auto가 갱신한다(`skills/_shared/pr-body.md`).
+태스크마다 실행한다. 큐의 앞 태스크에 의존하고 그 PR이 아직 열려 있을 때만 `--stack-on <앞 KEY>`를 붙인다.
+```bash
+python3 "<auto-run.py>" sync-base <KEY> --ctx "<worktree ctx>" --base <base> [--stack-on <앞 KEY>]
+```
 
-충돌하면 `rebase --abort` 후 격리 `restack-conflict`.
+| `status` | 할 일 |
+|---|---|
+| `synced` | `--stack-on`이었고 PR이 이미 있으면 `gh pr edit feature/<KEY> --base feature/<앞 KEY>`. 그다음 5-c로 |
+| `skipped` | 5-c로 (브랜치를 옮기지 않았으므로 PR base도 그대로 둔다) |
+| `conflict`·`diverged` | 격리 `restack-conflict` (사유는 `reason`) |
+| `already_running` | 리포트 "실행 중", 다음 태스크로 |
+| `error` | 시스템 실패 판정(Step 6) → 아니면 격리 `stage-failed` |
 
 ### 5-c. auto
 
@@ -161,19 +163,21 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
 ## Step 7: auto 실행 절차 (plan·build 공통)
 
 1. **세션 cwd를 worktree로**: Bash `cd`가 아니라 `EnterWorktree({ path: "<worktreePath>" })`. auto launcher의 Read와 Workflow stage agent는 세션 cwd를 본다. EnterWorktree 안에서는 auto 호출과 단순 명령만 하고, git 재정렬·aggregate Edit은 `ExitWorktree({ action: "keep" })`로 main에 돌아와서 한다.
-2. `Skill({ skill: "jira-integration:jira-task-auto", args: "<KEY> --no-ask" })` — 등급이 있고 `--no-ask`라 auto는 묻지 않는다. 질문은 Step 8에서 태스크를 모아 한 번에 묻는다.
+2. `Skill({ skill: "jira-integration:jira-task-auto", args: "<KEY> --no-ask" })`(plan 패스는 ` --stop-after approach`를 덧붙인다) — 등급이 있고 `--no-ask`라 auto는 묻지 않는다. 질문은 Step 8에서 태스크를 모아 한 번에 묻는다.
 3. `auto-run.py`가 출력한 `result`의 `status`/`failedStage`/`reason`으로 결과를 판정한다. EnterWorktree 격리 안에서는 메인 레포 경로에 쓰는 run-log 기록이 막힐 수 있으므로, 출력의 `runLog`가 `false`면 4에서 main에 돌아온 뒤 같은 `result`로 `append-run-log.py <KEY> - "<worktree ctx>" "<REPO_ROOT>/docs/run-log"`를 대신 실행한다.
 
 | auto status | 처리 |
 |---|---|
 | `awaiting_approval` | 리포트 "plan 승인 대기" |
+| `plan_ready` | build 패스로 넘긴다. 이번 run에 build가 없으면 리포트 "구현 준비됨" |
 | `awaiting_answers` | 리포트 "질문 답변 대기" (격리하지 않는다 — 사람 게이트) |
 | `already_running` | 리포트 "실행 중" — 다른 실행이 끝내게 두고 다음 태스크로 간다 (격리하지 않는다) |
-| `completed` | 리포트 "draft 해제 대기" |
+| `completed` | 리포트 "draft 해제 대기". 이미 draft가 풀린 PR이면 "수정 반영됨" |
 | `level_unconfirmed` | 리포트 "등급 확정 대기" |
 | `scope_shortfall` | 격리 `scope-shortfall` |
 | `fix_exhausted` / `fix_unconverged` | 격리 `gate-exhausted` |
-| `aborted` | 시스템 실패 판정 → 아니면 격리 `stage-failed` |
+| `aborted` + `retryable: true` | 격리하지 않고 한 번만 다시 부른다. 또 `retryable`로 끝나면 사용량 한도나 서버 장애로 보고 전체 중단(Step 6) |
+| `aborted` (그 밖) | 시스템 실패 판정 → 아니면 격리 `stage-failed` |
 
 4. `ExitWorktree({ action: "keep" })`로 main에 돌아온다.
 
@@ -190,28 +194,32 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
 2. plan 승인 대기
    <KEY>  <PR URL> — 승인자 @<login>: PR에 `APPROVE <name> <SHA>` (실제 값: auto의 승인 대기와 같은 방법으로 채운다)
 3. draft 해제 대기 (리뷰 요청 준비됨)
-   <KEY>  <PR URL> — AC <n>/<n> 충족. 확인 후 `gh pr ready <번호>`
+   <KEY>  <PR URL> — AC <n>/<n> 충족. 확인 후 `gh pr ready <번호>`, 고칠 것은 PR에 `FIX <고칠 것>`
    <KEY>  <PR URL> — stacked on <앞 KEY>
 4. 질문 답변 대기
    <KEY>  <Q-NN> <질문 요지> (<stage 또는 산출물>) — <이 세션에서 답하기 | Jira 코멘트 URL>
-5. 실행 중 (다른 실행이 돌리고 있음)
+5. 구현 준비됨 (plan 패스만 돌았을 때)
+   <KEY>  — /jira-task loop build
+6. 실행 중 (다른 실행이 돌리고 있음)
    <KEY>
-6. 격리
+7. 수정 반영됨 / 수정 요청 있음 (리뷰 중인 PR)
+   <KEY>  <PR URL> — <다시 리뷰해 주세요 | /jira-task loop build>
+8. 격리
    <KEY>  [<kind>] <사유> — 권장: <아래 표>
 
 sync 결과: 완료 <KEY...> / 검토 중 <KEY...> / 재정렬 <KEY...>
 ─────────────────────────────────────────
 ```
 
-**질문 모아 묻기**: "질문 답변 대기"에 `via`가 `session`이고 답 없는 질문이 있으면 리포트 뒤에 태스크를 가리지 않고 모아 `AskUserQuestion`으로 묻는다(호출당 4문항, 질문 앞에 `[<KEY>]`). 답마다 그 태스크 worktree context에 `--questions '{"id":"<Q-NN>","answer":{"choice":"…","note":"…","source":"session"}}'`로 기록하고, 다 받으면 "`/jira-task loop`를 다시 실행하면 답한 태스크가 멈춘 단계부터 이어 갑니다"로 끝낸다.
+**질문 모아 묻기** (무인 실행이면 건너뛴다): "질문 답변 대기"에 `via`가 `session`이고 답 없는 질문이 있으면 리포트 뒤에 태스크를 가리지 않고 모아 `AskUserQuestion`으로 묻는다(호출당 4문항, 질문 앞에 `[<KEY>]`). 답마다 그 태스크 worktree context에 `--questions '{"id":"<Q-NN>","answer":{"choice":"…","note":"…","source":"session"}}'`로 기록하고, 다 받으면 "`/jira-task loop`를 다시 실행하면 답한 태스크가 멈춘 단계부터 이어 갑니다"로 끝낸다.
 
 | kind | 권장 |
 |---|---|
 | scope-shortfall | 계획 수정 후 재승인, 직접 보완 후 `/jira-task verify`, 또는 미충족 범위를 새 이슈로 |
-| gate-exhausted | `work/<KEY>/evidence/verification.md` 확인 → worktree에서 수정 → `/jira-task verify` |
+| gate-exhausted | `work/<KEY>/evidence/verification.md` 확인 → PR에 `FIX <고칠 것>`을 남기고 loop 재실행, 또는 worktree에서 직접 수정 → `/jira-task verify` |
 | stage-failed | 실패 단계부터 직접: `/jira-task <단계> <KEY>` |
 | gate-error | `sdlc-gate.py check` 오류 확인(AGENTS.md 승인자 표, gh 로그인) |
-| restack-conflict | worktree에서 rebase 충돌 해결(또는 미커밋 정리) 후 loop 재실행 |
+| restack-conflict | worktree에서 rebase 충돌 해결(원격에만 있는 커밋이 사유면 내용을 확인해 합치기) 후 loop 재실행 |
 | base-conflict | 앞서 머지된 PR과 충돌 — "충돌 해결해줘"로 `skills/_shared/base-conflict.md` 절차(rebase → 역할별 해결 → 재검증) |
 | predecessor-deferred | 앞 태스크 격리 사유부터 해결 |
 | pr-closed | PR이 머지 없이 닫힘 — 이슈를 정리하거나 새 PR |

@@ -114,6 +114,7 @@ def build_entry(task_id, result, ctx, kind):
         "status": result.get("status"),
         "failedStage": result.get("failedStage"),
         "reason": result.get("reason"),  # aborted 사유 — loop 격리 분류·인프라 시그니처 판정 입력
+        "retryable": result.get("retryable"),  # aborted가 일시적 오류로 보이는지 (v0.94.0)
         "stoppedAt": stopped_at(result),
         "awaitingKind": result.get("awaitingKind"),  # approval | answers (awaiting_approval·awaiting_answers)
         "artifact": result.get("artifact"),

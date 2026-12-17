@@ -26,6 +26,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { readContext } = require('./read-context');
 
 const TEST_FILE = [
   /(^|\/)(test|tests|__tests__)\//,
@@ -50,7 +51,7 @@ const SHELL_REMOVE = /(?:^|[;&|\n(]\s*)(?:git\s+)?(?:rm|mv|del|Remove-Item|Move-
 function readRole(cwd) {
   if (process.env.AGENT_ROLE) return process.env.AGENT_ROLE;
   try {
-    const c = JSON.parse(fs.readFileSync(path.join(cwd, '.jira-context.json'), 'utf8'));
+    const c = readContext(path.join(cwd, '.jira-context.json'));
     if (c.activeRole) return c.activeRole;
     const steps = Array.isArray(c.completedSteps) ? c.completedSteps : [];
     return typeof c.taskId === 'string' && steps.includes('test-write') && !steps.includes('done') ? 'implementer' : null;

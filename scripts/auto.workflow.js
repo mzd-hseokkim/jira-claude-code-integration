@@ -27,6 +27,8 @@ const {
   scriptsDir = null,            // 플러그인 scripts/ 절대 경로 — launcher가 lookup을 1회 끝내고 넘긴다
   harness = 'claude-code',      // 'codex'면 scripts/auto-codex.js가 agent()를 codex exec로 대신한다
   fixItems = [],                // 검증 뒤 작업 담당자가 고치라고 한 항목 — launcher가 직접 고치지 않고 fix 단계로 넘긴다
+  fixAttempts: priorFixAttempts = 0,   // 끊긴 실행까지 합쳐 검증 미통과로 고친 횟수
+  stopAfter = null,             // 'approach'면 구현으로 넘어가지 않고 멈춘다 (loop plan — build가 base를 맞춘 뒤 잇는다)
 } = args
 
 const codex = harness === 'codex'
@@ -49,6 +51,7 @@ const STAGE_SCHEMA = {
     level: { type: ['string', 'null'], enum: ['L1', 'L2', 'L3', null] },
     prUrl: { type: ['string', 'null'] },
     failureReason: { type: ['string', 'null'] },
+    retryable: { type: ['boolean', 'null'], description: 'result=failed일 때만. 네트워크 오류, 사용량 한도, 서버 일시 오류처럼 아무것도 고치지 않고 나중에 다시 실행하면 될 실패면 true' },
     // 약속 장부의 바꾸기(skills/_shared/ledger.md): "<D-NN> 무엇을 → 무엇으로, 이유" 한 줄. 없으면 null
     decisionNeeded: { type: ['string', 'null'] },
   },
@@ -181,27 +184,32 @@ function skillStagePrompt(step, extra = '') {
 // ---------- 공통 실행기 ----------
 
 async function runStage(step, model, prompt, phase, schema = STAGE_SCHEMA) {
-  const r = await agent(prompt, {
-    label: `${step}:${taskId}`,
-    phase,
-    model,
-    agentType: 'general-purpose',
-    schema,
-  })
-  if (!r) return { ok: false, reason: 'sub-agent가 결과 없이 종료됨 (skip 또는 터미널 에러)' }
+  let r
+  try {
+    r = await agent(prompt, {
+      label: `${step}:${taskId}`,
+      phase,
+      model,
+      agentType: 'general-purpose',
+      schema,
+    })
+  } catch (e) {
+    return { ok: false, retryable: true, reason: `sub-agent 실행 오류: ${(e && e.message) || e}` }
+  }
+  if (!r) return { ok: false, retryable: true, reason: 'sub-agent가 결과 없이 종료됨 (skip 또는 터미널 에러)' }
   if (!r.cwdVerified) return { ok: false, reason: `sub-agent cwd가 worktree(${worktreePath})가 아님 — repoRoot 오염 가드` }
   if (r.level) level = r.level
   if (r.decisionNeeded) return { ok: false, decision: r.decisionNeeded, reason: r.failureReason || '사람 결정 필요', r }
   if (r.result === 'awaiting_answers') return { ok: false, awaitingAnswers: true, reason: '사람 확인 필요', r }
-  if (r.result !== 'success') return { ok: false, reason: r.failureReason || '사유 미보고', r }
+  if (r.result !== 'success') return { ok: false, retryable: r.retryable === true, reason: r.failureReason || '사유 미보고', r }
   return { ok: true, r }
 }
 
 let prUrl = null
 const base = () => ({ completedSteps: [...done], level, prUrl })
 
-function abort(stage, reason) {
-  return { status: 'aborted', failedStage: stage, reason, ...base() }
+function abort(stage, reason, retryable = false) {
+  return { status: 'aborted', failedStage: stage, reason, retryable: !!retryable, ...base() }
 }
 
 // 바꾸기가 생겨 사람 결정을 기다린다 — 실패가 아니라 사람 게이트 (tasks/commitment-ledger-design.md §5)
@@ -232,7 +240,7 @@ if (!done.has('start')) {
     'Start'
   )
   if (g.awaitingAnswers) return awaitAnswers('start')
-  if (!g.ok) return abort('start', g.reason)
+  if (!g.ok) return abort('start', g.reason, g.retryable)
   const miss = requireStep(g, 'start')
   if (miss) return abort('start', miss)
   done.add('start')
@@ -259,7 +267,7 @@ for (let i = 0; level !== 'L1' && !done.has('approach'); i++) {
   if (g.r) prUrl = g.r.prUrl || prUrl
   if (g.decision) return awaitDecision('approach', g.decision)
   if (g.awaitingAnswers || (g.ok && g.r.awaitingKind === 'answers')) return { ...awaitAnswers('approach'), artifact: g.r.awaitingArtifact }
-  if (!g.ok) return abort('approach', g.reason)
+  if (!g.ok) return abort('approach', g.reason, g.retryable)
   if (g.r.completedStepsAfter.includes('approach')) done.add('approach')
   if (g.r.awaitingKind !== 'none') {
     log(`approach — ${g.r.awaitingArtifact} 승인 대기`)
@@ -267,6 +275,8 @@ for (let i = 0; level !== 'L1' && !done.has('approach'); i++) {
   }
   log(`approach — ${g.r.awaitingArtifact} 본인 승인, 이어서 진행`)
 }
+
+if (stopAfter === 'approach') return { status: 'plan_ready', stage: 'approach', ...base() }
 
 // ---------- 3. test-write — L2·L3는 여기서 sdlc-gate로 plan 승인을 확인한다 ----------
 
@@ -286,8 +296,8 @@ if (!done.has('test-write')) {
   if (g.r && g.r.gateStatus === 'not_approved') {
     return { status: 'awaiting_approval', stage: 'test-write', artifact: level === 'L2' ? 'spec·plan' : 'plan', awaitingKind: 'approval', gateDetail: g.r.gateDetail || null, ...base() }
   }
-  if (g.r && g.r.gateStatus === 'error') return abort('test-write', `승인 확인 오류: ${g.r.gateDetail || g.reason || '사유 미보고'}`)
-  if (!g.ok) return abort('test-write', g.reason)
+  if (g.r && g.r.gateStatus === 'error') return abort('test-write', `승인 확인 오류: ${g.r.gateDetail || g.reason || '사유 미보고'}`, g.retryable)
+  if (!g.ok) return abort('test-write', g.reason, g.retryable)
   if (level !== 'L1' && g.r.gateStatus !== 'approved') return abort('test-write', `${level}인데 승인 확인 결과가 approved가 아님 (${g.r.gateStatus})`)
   const miss = requireStep(g, 'test-write')
   if (miss) return abort('test-write', miss)
@@ -311,7 +321,7 @@ if (!done.has('impl')) {
   if (g.decision) return awaitDecision('impl', g.decision)
   if (g.awaitingAnswers) return awaitAnswers('impl')
   if (g.r && g.r.testDispute) return { status: 'test_dispute', stage: 'impl', testDispute: g.r.testDispute, ...base() }
-  if (!g.ok) return abort('impl', g.reason)
+  if (!g.ok) return abort('impl', g.reason, g.retryable)
   const miss = requireStep(g, 'impl')
   if (miss) return abort('impl', miss)
   prUrl = g.r.prUrl || prUrl
@@ -355,18 +365,19 @@ function verifyPrompt(delta, recheck = false) {
 }
 
 // 설계: tasks/sensor-loop-design.md — 루프 안쪽엔 초 단위 computational sensor, 바깥엔 분 단위 판정(verify).
-function fixPrompt(unmet, checksFailed) {
+function fixPrompt(unmet, checksFailed, attempt) {
   return [
     guardHeader,
     ``,
     `Jira task ${taskId}의 검증 미통과 항목을 고쳐라. 이 세션의 역할은 implementer다 — 테스트 파일은 고칠 수 없다(hook이 막는다).`,
     ``,
     `## A. 시작`,
-    `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"implementer"}'`,
+    `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"implementer","fixAttempts":${attempt}}'`,
     `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify   # 직전 검증 기록이 있으면 지운다 (남아 있으면 커밋 hook이 막는다)`,
     `수정 대상 (검증 세션이 보고했거나 작업 담당자가 고치라고 한 것 — 이것만 고친다):`,
     ...unmet.map((u) => `- ${u}`),
     `"${worktreeCtx}"의 questions에 artifact가 "verify-fix"·"test-dispute"·"decision"이고 answer가 있는 항목은 사람이 정한 답이다 — 그대로 따른다.`,
+    `항목이 spec의 수용 조건이나 "범위 밖"과 어긋나는 요청이면 고치지 말고 decisionNeeded에 "무엇을 → 무엇으로, 이유"를 적어 result=failed로 반환하라.`,
     `항목이 "커밋하지 않은 파일"이면 이 작업에 필요한 파일은 C에서 커밋하고, 실행 중 생긴 산출물이면 지운다. 어느 쪽인지 모르면 지우지 말고 질문으로 남긴다.`,
     `테스트 자체가 틀렸거나 테스트를 더해야 고칠 수 있으면 고치지 말고 testDispute에 어느 테스트가 왜 그런지 적고 result=failed로 반환하라.`,
     `프로젝트 표준을 따른다 — 루트와 수정 파일 폴더의 AGENTS.md(또는 CLAUDE.md)가 정한 설계·코딩 규칙. 기존 코드가 표준과 다르면 그 방식을 옮기지 않는다.`,
@@ -392,7 +403,8 @@ function fixPrompt(unmet, checksFailed) {
   ].join('\n')
 }
 
-let fixAttempts = 0
+let fixAttempts = priorFixAttempts
+let fixedNow = false                 // 이번 실행에서 고쳤는가 — 직전 검증과 이어지는 재검증만 범위를 줄인다
 let innerLoopIterations = 0
 let lastMetrics = null
 let fixList = fixItems
@@ -403,10 +415,10 @@ while (!done.has('verify')) {
   let m = lastMetrics
   if (!fixFirst) {
     const verifyModel = level === 'L1' ? 'sonnet' : 'opus'
-    const g = await runStage('verify', verifyModel, verifyPrompt(fixAttempts > 0 && !recheck, recheck), 'Verify', VERIFY_SCHEMA)
+    const g = await runStage('verify', verifyModel, verifyPrompt(fixedNow && !recheck, recheck), 'Verify', VERIFY_SCHEMA)
     if (g.decision) return awaitDecision('verify', g.decision)
     if (g.awaitingAnswers) return awaitAnswers('verify')
-    if (!g.ok) return abort('verify', g.reason)
+    if (!g.ok) return abort('verify', g.reason, g.retryable)
     prUrl = g.r.prUrl || prUrl
 
     m = g.r.metrics
@@ -448,13 +460,14 @@ while (!done.has('verify')) {
 
   // 직전 검증이 검사 명령 실패로 끝났으면 수정이 그 명령을 통과시켜야 재검증으로 넘긴다 — 같은 실패로 재검증을 반복하지 않는다
   const checksFailed = !!(m && m.checksPassed === false)
-  const f = await runStage('verify-fix', 'sonnet', fixPrompt(fixList, checksFailed), 'Fix', FIX_SCHEMA)
+  const f = await runStage('verify-fix', 'sonnet', fixPrompt(fixList, checksFailed, fixAttempts), 'Fix', FIX_SCHEMA)
   if (f.decision) return awaitDecision('verify-fix', f.decision)
   if (f.awaitingAnswers) return awaitAnswers('verify-fix')
   if (f.r && f.r.testDispute) {
     return { status: 'test_dispute', stage: 'verify-fix', testDispute: f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }
   }
-  if (!f.ok) return abort('verify-fix', f.reason)
+  if (!f.ok) return abort('verify-fix', f.reason, f.retryable)
+  fixedNow = true
   innerLoopIterations += f.r.innerLoopIterations || 0
   const checksOpen = checksFailed && f.r.checksExit !== 0
   if (!f.r.converged || checksOpen) {

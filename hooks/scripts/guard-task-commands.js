@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { isTestFile } = require('./guard-test-files');
+const { readContext } = require('./read-context');
 
 const MAX_UPWARD_LEVELS = 6;
 const ADD_ALL = new Set(['.', './', ':/', '*', '--all', '--update']);
@@ -37,7 +38,7 @@ function activeTask(cwd) {
   let dir = cwd;
   for (let i = 0; i <= MAX_UPWARD_LEVELS; i++) {
     try {
-      const c = JSON.parse(fs.readFileSync(path.join(dir, '.jira-context.json'), 'utf8'));
+      const c = readContext(path.join(dir, '.jira-context.json'));
       const done = Array.isArray(c.completedSteps) && c.completedSteps.includes('done');
       if (typeof c.taskId !== 'string' || done) return null;
       return {

@@ -125,7 +125,8 @@
 | 1 거짓 완료 차단 | 완료 | 없음 |
 | 2 결정의 출처 | 완료 | hook 쪽(H6)은 5단계. H1은 전용 계정을 쓸 때 처리 |
 | 3 질문과 재개 | 완료 | 없음. 실제 Jira에서의 확인은 7단계 |
-| 4~7 | 시작 전 | 전부 |
+| 4 실행 안정성 | 완료 | 실제 프로세스를 강제로 끝내는 확인은 7단계 |
+| 5~7 | 시작 전 | 전부 |
 
 각 단계는 실패하는 테스트를 먼저 쓰고 고친다. 단계가 끝날 때마다 `npm test`를 돌린다. 1~4단계가 끝나기 전에는 배포하지 않는다.
 
@@ -186,13 +187,14 @@
 | 작업 | 파일 | 해결 |
 |---|---|---|
 | 파일 잠금 안에서 읽고, 임시 파일에 쓴 뒤 교체한다. 읽지 못한 파일은 덮어쓰지 않는다 | `jira-context-update.py`, `jira-cli.py` | S1 |
-| rebase 뒤 원격 브랜치가 있으면 `--force-with-lease`로 push한다. test-write가 끝났거나 변경이 남아 있으면 rebase를 건너뛴다 | loop 스킬 | S3, S4 |
+| rebase 뒤 원격 브랜치가 있으면 `--force-with-lease`로 push한다. test-write가 끝났거나 변경이 남아 있으면 rebase를 건너뛴다. 스킬 문장 대신 `auto-run.py sync-base`로 한다 | `auto-run.py`, loop 스킬 | S3, S4 |
 | `stopAfter: 'approach'` 인자를 두고 plan 패스에서 쓴다 | `auto.workflow.js`, loop 스킬 | S5 |
 | 읽기 요청만 간격을 늘려 3회 다시 시도한다. 코멘트 작성은 중복될 수 있어 다시 시도하지 않는다 | `jira-cli.py`, `sdlc-gate.py` | S6 |
 | `agent()` 예외와 빈 결과를 `retryable: true`로 반환한다 | `auto.workflow.js` | S6 |
 | Codex 단계에 시간 제한을 둔다. 수정 횟수는 context에 누적한다 | `auto-codex.js`, `auto.workflow.js` | S7 |
 | test-write 커밋 뒤 기록 전에 멈추면 커밋에서 기록을 복원한다 | test-write 스킬, `auto-run.py` | 재개 |
 | loop와 refine에 무인 실행 분기를 둔다 | loop·refine 스킬 | Q8 |
+| 수정 요청을 PR의 `FIX <고칠 것>` 코멘트로 받는다. 실행 전에 읽고, 수정과 재검증 뒤 답글을 남긴다 | `sdlc-gate.py`, `auto-run.py`, `guard-approval.js` | 무인 실행에서 수정 요청 경로 없음 |
 
 완료 기준: 동시 쓰기 실험에서 유실이 0건이다. 각 단계를 중간에 끝낸 뒤 다시 실행하면 정상으로 이어진다.
 
@@ -211,7 +213,7 @@
 
 - README에 무인 실행 설정을 적는다: 권한 모드와 허용 도구, 대기 상한 해제, `--max-budget-usd`, `--output-format json`, `--bare`를 쓰지 않는 이유(S8).
 - 비용은 실행기가 `total_cost_usd`로 얻는다. run-log의 최소 필드에서는 뺀다(M3).
-- `retryable`과 상태 통합을 반영해 `schemaVersion`을 3으로 올린다.
+- `schemaVersion`은 2로 둔다. 2를 아직 배포하지 않았으므로 `retryable`과 상태 통합을 2에 포함한다.
 - 완주율을 이슈 단위로 정의하고, 권장안 채택률에서 위임한 답을 뺀다(M1, M2).
 - 승인자 예시를 Jira accountId로 바꾼다(M4).
 - refine 스킬과 Codex 안내를 고치고(M5, M6), 버전·CHANGELOG·README 배지를 맞춘다.

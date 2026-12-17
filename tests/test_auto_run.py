@@ -20,6 +20,25 @@ OPTS = [{"label": "A"}, {"label": "B"}]
 
 
 class FakeGate:
+    todo, ignored, replies, broken = [], [], [], False
+
+    @classmethod
+    def fetch_pr(cls, branch, superseded=None):
+        if cls.broken:
+            raise RuntimeError("HTTP 503")
+        return {"number": 7, "state": "OPEN"}
+
+    @classmethod
+    def fix_requests(cls, root, ctx, pr):
+        done = {f["id"] for f in ctx.get("prFixes") or [] if f.get("doneAt")}
+        return [f for f in cls.todo if f["id"] not in done], cls.ignored
+
+    @classmethod
+    def reply_fix(cls, number, fix, text):
+        if cls.broken:
+            raise RuntimeError("HTTP 503")
+        cls.replies.append((fix["id"], text))
+
     """dev만 답할 수 있다. 산출물이 spec이면 po만."""
     @staticmethod
     def current_login():
@@ -85,8 +104,8 @@ class AutoRunTest(unittest.TestCase):
     def ctx(self):
         return json.loads(self.ctx_file.read_text(encoding="utf-8"))
 
-    def begin(self, no_ask=False, fix=(), pid=None, force=False):
-        return m.begin("K-1", self.ctx_file, {"no_ask": no_ask, "fix": list(fix), "pid": pid, "force": force})
+    def begin(self, no_ask=False, fix=(), pid=None, force=False, stop_after=None):
+        return m.begin("K-1", self.ctx_file, {"no_ask": no_ask, "fix": list(fix), "pid": pid, "force": force, "stop_after": stop_after})
 
     def end(self, token, **result):
         return m.end("K-1", self.ctx_file, token, json.dumps({"completedSteps": [], **result}))
@@ -251,6 +270,71 @@ class AutoRunTest(unittest.TestCase):
         self.assertEqual(self.begin(force=True)["args"]["fixItems"], ["a.ts:1 — 문구"])
         self.assertEqual(self.begin(force=True, fix=["b.ts:2"])["args"]["fixItems"], ["a.ts:1 — 문구", "b.ts:2"])
 
+    def test_fix_count_continues_until_a_new_request(self):
+        self.write(fixAttempts=2)
+        self.assertEqual(self.begin(force=True, stop_after="approach")["args"]["fixAttempts"], 2)
+        out = self.begin(force=True, fix=["a.ts:1"])
+        self.assertEqual((out["args"]["fixAttempts"], out["args"]["stopAfter"]), (0, None))
+
+    # ---- PR의 수정 요청
+
+    def pr_fix(self, *ids, broken=False):
+        FakeGate.todo = [{"id": i, "url": f"https://gh/{i}", "thread": None, "items": [f"a.ts:1 — {i}"]} for i in ids]
+        FakeGate.replies, FakeGate.broken = [], broken
+        self.addCleanup(lambda: (setattr(FakeGate, "todo", []), setattr(FakeGate, "broken", False)))
+        self.write(completedSteps=["start", "approach", "test-write", "impl", "verify"], fixAttempts=2)
+        subprocess.run(["git", "remote", "add", "origin", "https://example.invalid/r.git"], cwd=self.root, check=True)
+        self.git_commit("init")
+
+    def git_commit(self, msg):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", msg], cwd=self.root, check=True)
+
+    def patch_ctx(self, **kw):
+        m.upd.update_context(str(self.ctx_file), "K-1", "-", "-", m.upd._now_utc_iso(), kw)
+
+    def test_pr_request_is_fixed_once_and_answered(self):
+        self.pr_fix("c1")
+        with mock.patch.dict(os.environ, {"JIRA_TASK_HEADLESS": "1"}):
+            out = self.begin()
+            self.assertEqual((out["args"]["fixItems"], out["args"]["fixAttempts"]), (["a.ts:1 — c1 (요청: https://gh/c1)"], 0))
+            self.git_commit("fix(K-1): 검증 지적 수정")
+            self.patch_ctx(pendingFix=None)
+            self.end(out["token"], status="completed")
+            self.assertEqual(len(FakeGate.replies), 1)
+            self.assertRegex(FakeGate.replies[0][1], r"수정했습니다: [0-9a-f]+\. 재검증을 통과")
+            again = self.begin()
+        self.assertEqual((again["args"]["fixItems"], len(FakeGate.replies)), ([], 1))
+
+    def test_interrupted_request_survives_and_is_not_answered_early(self):
+        self.pr_fix("c1")
+        self.end(self.begin()["token"], status="aborted")
+        self.assertEqual(FakeGate.replies, [])
+        out = self.begin()
+        self.assertEqual(len(out["args"]["fixItems"]), 1)
+        self.patch_ctx(pendingFix=None)        # 커밋 없이 끝났고 end를 부르지 못했다
+        self.begin(force=True)
+        self.assertIn("코드를 바꾸지 않고", FakeGate.replies[0][1])
+
+    def test_failed_reply_is_retried_without_fixing_again(self):
+        self.pr_fix("c1")
+        token = self.begin()["token"]
+        self.patch_ctx(pendingFix=None)
+        FakeGate.broken = True
+        self.assertIn("답글 실패", " ".join(self.end(token, status="completed")["notes"]))
+        FakeGate.broken = False
+        self.assertEqual((self.begin()["args"]["fixItems"], len(FakeGate.replies)), ([], 1))
+
+    def test_unreadable_pr_does_not_finish_as_completed(self):
+        self.pr_fix("c1", broken=True)
+        out = self.begin()
+        self.assertEqual((out["result"]["status"], out["result"]["retryable"]), ("aborted", True))
+        self.assertFalse(m.lock_path(self.root).exists())
+
+    def test_requests_wait_until_implementation(self):
+        self.pr_fix("c1", broken=True)
+        self.write()
+        self.assertEqual(self.begin()["args"]["fixItems"], [])
+
     def test_unreadable_result_is_aborted_and_releases(self):
         token = self.begin(pid=os.getpid())["token"]
         for text in ("", "null", "{}"):
@@ -274,6 +358,102 @@ class AutoRunTest(unittest.TestCase):
             return m.upd.main(["x", "K-1", "-", "-", str(self.ctx_file), *a])
         self.assertEqual(upd("--patch", '{"refinedAt":true}'), 0)
         self.assertRegex(self.ctx()["refinedAt"], r"^\d{4}-.*Z$")
+
+
+class SyncBaseTest(unittest.TestCase):
+    """sync-base: 실제 git 저장소와 원격."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        top = Path(self.tmp.name).resolve()
+        self.remote, self.wt, self.other = top / "r.git", top / "wt", top / "other"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.remote)], check=True)
+        subprocess.run(["git", "clone", "-q", str(self.remote), str(self.wt)], check=True, capture_output=True)
+        self.commit(self.wt, "a.txt", "1\n", "base", "main")
+        subprocess.run(["git", "clone", "-q", str(self.remote), str(self.other)], check=True, capture_output=True)
+        self.git(self.wt, "checkout", "-q", "-b", "feature/K-1")
+        self.commit(self.wt, "work/K-1/plan.md", "plan\n", "docs", "feature/K-1")
+        self.ctx()
+
+    def git(self, where, *a):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=where, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, where, name, text, msg, push=None):
+        f = where / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+        self.git(where, "config", "user.name", "t")
+        self.git(where, "config", "user.email", "t@t")
+        self.git(where, "add", name)
+        self.git(where, "commit", "-qm", msg)
+        if push:
+            self.git(where, "push", "-q", "origin", f"HEAD:refs/heads/{push}")
+
+    def ctx(self, **extra):
+        self.ctx_file = self.wt / ".jira-context.json"
+        self.ctx_file.write_text(json.dumps({"taskId": "K-1", "repoRoot": str(self.wt), "completedSteps": ["start", "approach"], **extra}), encoding="utf-8")
+
+    def sync(self, stack_on=None):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_PID", None)
+            return m.sync_base("K-1", self.ctx_file, None, stack_on)
+
+    def test_moves_pushed_branch_and_next_push_works(self):
+        self.assertEqual(self.sync(), {"status": "synced", "moved": False, "pushed": False})
+        self.commit(self.other, "b.txt", "1\n", "other", "main")
+        self.assertEqual(self.sync(), {"status": "synced", "moved": True, "pushed": True})
+        self.commit(self.wt, "c.txt", "1\n", "test(K-1)")
+        self.git(self.wt, "push", "-q", "origin", "feature/K-1")   # 전에는 여기서 거절됐다
+
+    def test_conflict_restores_branch(self):
+        self.commit(self.wt, "a.txt", "mine\n", "x", "feature/K-1")
+        self.commit(self.other, "a.txt", "theirs\n", "y", "main")
+        before = self.git(self.wt, "rev-parse", "HEAD")
+        out = self.sync()
+        self.assertEqual(out["status"], "conflict")
+        self.assertIn("a.txt", out["reason"])
+        self.assertEqual((self.git(self.wt, "rev-parse", "HEAD"), self.git(self.wt, "branch", "--show-current")), (before, "feature/K-1"))
+
+    def test_rejected_push_restores_branch(self):
+        hook = self.remote / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+        hook.chmod(0o755)
+        before = self.git(self.wt, "rev-parse", "HEAD")
+        # base를 앞세우는 push도 막히므로 원격 저장소에 직접 넣는다
+        self.commit(self.other, "b.txt", "1\n", "other")
+        subprocess.run(["git", "fetch", "-q", str(self.other), "+HEAD:refs/heads/main"], cwd=self.remote, check=True, capture_output=True)
+        self.assertEqual(self.sync()["status"], "error")
+        self.assertEqual(self.git(self.wt, "rev-parse", "HEAD"), before)
+
+    def test_never_overwrites_remote_commits(self):
+        self.git(self.other, "fetch", "-q", "origin")
+        self.git(self.other, "checkout", "-q", "feature/K-1")
+        self.commit(self.other, "d.txt", "1\n", "someone", "feature/K-1")
+        theirs = self.git(self.other, "rev-parse", "HEAD")
+        self.assertEqual(self.sync()["status"], "diverged")
+        self.assertEqual(self.git(self.remote, "rev-parse", "feature/K-1"), theirs)
+
+    def test_skips_when_dirty_or_tests_committed(self):
+        (self.wt / "a.txt").write_text("dirty\n", encoding="utf-8")
+        self.assertEqual(self.sync()["status"], "skipped")
+        self.git(self.wt, "checkout", "a.txt")
+        self.ctx(completedSteps=["start", "approach", "test-write"])
+        self.assertEqual(self.sync()["status"], "skipped")
+
+    def test_stack_on_records_previous_branch(self):
+        self.git(self.wt, "checkout", "-q", "-b", "feature/K-0", "main")
+        self.commit(self.wt, "k0.txt", "1\n", "k0")
+        prev = self.git(self.wt, "rev-parse", "HEAD")
+        self.git(self.wt, "checkout", "-q", "feature/K-1")
+        self.assertEqual(self.sync("K-0")["status"], "synced")
+        got = json.loads(self.ctx_file.read_text(encoding="utf-8"))["stackedOn"]
+        self.assertEqual(got, {"key": "K-0", "branch": "feature/K-0", "sha": prev})
+
+    def test_refuses_while_auto_is_running(self):
+        m.lock_path(self.wt).write_text(json.dumps({"token": "x", "pid": os.getpid()}), encoding="utf-8")
+        self.assertEqual(self.sync()["status"], "already_running")
 
 
 if __name__ == "__main__":

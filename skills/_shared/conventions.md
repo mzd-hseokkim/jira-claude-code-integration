@@ -59,4 +59,4 @@ test-write·impl·fix가 바꾼 파일에 lint를 돌릴 때 명령은 이 순�
 | auto | Workflow | worktree 터미널에서 `node <scriptsDir>/auto-codex.js <KEY>` (단계마다 새 `codex exec`) |
 | loop | 지원 | 지원 안 함. 태스크마다 auto나 단계 스킬을 쓴다 |
 
-**묻지 않는 실행**: 환경 변수 `JIRA_TASK_HEADLESS=1`이면(외부 실행기가 `claude -p`로 돌리는 경우) 사람이 세션에 없다. auto는 사람에게 묻지 않고 질문을 Jira 코멘트로 남긴 뒤 반환한다(`auto-run.py`). 결과 계약은 `docs/run-log/README.md` "외부 실행기 계약".
+**묻지 않는 실행**: 환경 변수 `JIRA_TASK_HEADLESS=1`이면(외부 실행기가 `claude -p`로 돌리는 경우) 사람이 세션에 없다. 어떤 스킬도 `AskUserQuestion`을 부르거나 답을 추정하지 않는다. auto는 사람에게 묻지 않고 질문을 Jira 코멘트로 남긴 뒤 반환한다(`auto-run.py`). 결과 계약은 `docs/run-log/README.md` "외부 실행기 계약".

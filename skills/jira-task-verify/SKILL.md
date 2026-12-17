@@ -132,7 +132,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> verify "-" \
 
 diff와 검증 결과를 직접 확인한 뒤 draft를 풀어 리뷰를 요청하세요: `gh pr ready <번호>`
 머지는 코드 오너가 합니다. 머지된 뒤 `/jira-task done <TASK-ID>`(또는 `loop sync`)가 Jira를 완료로 옮깁니다.
-더 고칠 것이 있으면 이 세션에서 고치지 말고 `/jira-task impl <TASK-ID>` → `/jira-task verify <TASK-ID>`로 다시 검증하세요 (auto로 왔으면 고칠 것을 말하면 됩니다).
+더 고칠 것이 있으면 이 세션에서 고치지 말고 `/jira-task impl <TASK-ID>` → `/jira-task verify <TASK-ID>`로 다시 검증하세요 (auto로 왔으면 PR에 `FIX <고칠 것>`을 남기고 다시 실행하면 됩니다).
 
 **Progress**: init → start → approach(L2·L3) → test-write → impl → **verify ✓** → pr → done
 ---

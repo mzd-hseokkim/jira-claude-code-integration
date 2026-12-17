@@ -5,6 +5,12 @@
 const fs = require('fs')
 
 const argv = process.argv.slice(2)
+if (process.env.FAKE_CODEX_SCENARIO === 'hang') {   // 손자 프로세스까지 남기고 끝나지 않는다
+  const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  fs.writeFileSync(process.env.FAKE_CODEX_PID, String(c.pid))
+  setInterval(() => {}, 1000)
+  return
+}
 const val = (flag) => argv[argv.indexOf(flag) + 1]
 const logFile = process.env.FAKE_CODEX_LOG
 const prompt = fs.readFileSync(0, 'utf8')

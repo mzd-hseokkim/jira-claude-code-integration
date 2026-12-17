@@ -284,3 +284,25 @@ test('C10: test-writer의 테스트 커밋은 test-failure-check.py 판정 기�
   fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start'] }));
   assert.equal(cmd('git commit -m "test(K-1): AC-01"', d), 'allow');
 });
+
+test('context를 교체하는 순간 읽기가 거부되면 다시 읽는다', (t) => {
+  const { readContext } = require('./read-context');
+  const answers = ['EPERM', 'EBUSY', null];
+  t.mock.method(fs, 'readFileSync', () => {
+    const code = answers.shift();
+    if (code) throw Object.assign(new Error(code), { code });
+    return '{"taskId":"K-1"}';
+  });
+  assert.deepEqual(readContext('x'), { taskId: 'K-1' });
+  answers.push('ENOENT');
+  assert.throws(() => readContext('x'), { code: 'ENOENT' });
+});
+
+test('에이전트는 PR에 수정 요청(FIX)을 쓸 수 없다', () => {
+  for (const c of ['gh pr comment 7 --body "FIX 버튼 색"', "gh pr review 7 --comment -b 'FIX: 문구'", 'gh api repos/a/b/issues/7/comments -f body="확인\nFIX 문구"']) {
+    assert.equal(run('guard-approval.js', bash(c)), 'deny', c);
+  }
+  for (const c of ['gh pr comment 7 --body "수정했습니다"', 'git commit -m "FIX 문구"', 'gh pr comment 7 --body "PR에 `FIX <고칠 것>`을 남기세요"', 'gh pr view 7']) {
+    assert.equal(run('guard-approval.js', bash(c)), 'allow', c);
+  }
+});

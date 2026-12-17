@@ -3,9 +3,10 @@
 // auto.workflow.js(제어 흐름 단일 출처)를 그대로 로드하고, Workflow 도구의 agent()를 단계마다
 // 새 `codex exec` 프로세스로 대신한다. 설계: tasks/harness-adapter-design.md §6.
 //
-// Usage (worktree에서): node <scriptsDir>/auto-codex.js [<TASK-ID>] [--model <m>] [--bypass-hook-trust] [--fix "<고칠 것>"]… [--force]
+// Usage (worktree에서): node <scriptsDir>/auto-codex.js [<TASK-ID>] [--model <m>] [--bypass-hook-trust] [--fix "<고칠 것>"]… [--force] [--stage-timeout <분>]
 //   --fix: 검증 뒤 고칠 것을 fix 단계로 넘긴다 (반복 가능). 직전 검증 기록을 지우고 수정 → 재검증한다.
 //   --force: 다른 실행이 이 worktree를 잠그고 있어도 넘겨받는다.
+//   --stage-timeout: 한 단계의 제한 시간(기본 90분). 넘으면 그 단계의 프로세스를 끝내고 멈춘다.
 // 잠금·답 반영·질문 게시·run-log는 scripts/auto-run.py가 한다 (Claude launcher와 같다).
 // 환경변수: CODEX_BIN(기본 codex, .js면 node로 실행), PYTHON(기본 python3)
 // exit: 0 completed·awaiting_approval·awaiting_answers / 1 그 밖의 status / 2 실행 전 중단(인자·worktree·등급)
@@ -21,13 +22,16 @@ const { spawn, spawnSync } = require('child_process')
 const EFFORT = { haiku: 'low', sonnet: 'medium', opus: 'high' }
 
 function parseArgs(argv) {
-  const opts = { taskId: null, model: null, bypassHookTrust: false, fixItems: [], force: false }
+  const opts = { taskId: null, model: null, bypassHookTrust: false, fixItems: [], force: false, stageTimeout: 90 }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--model') opts.model = argv[++i]
     else if (a === '--bypass-hook-trust') opts.bypassHookTrust = true
     else if (a === '--force') opts.force = true
-    else if (a === '--fix') opts.fixItems.push(argv[++i])
+    else if (a === '--stage-timeout') {
+      opts.stageTimeout = Number(argv[++i])
+      if (!(opts.stageTimeout > 0)) throw new Error('--stage-timeout은 0보다 큰 분 단위 숫자다')
+    } else if (a === '--fix') opts.fixItems.push(argv[++i])
     else if (!a.startsWith('-')) opts.taskId = a
     else throw new Error(`알 수 없는 옵션: ${a}`)
   }
@@ -67,20 +71,35 @@ function quoteWin(a) {
   return /[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a
 }
 
-function runCodex(bin, codexArgs, prompt, logFile) {
+// codex가 띄운 셸·테스트 프로세스까지 끝낸다
+function killTree(child) {
+  if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)])
+  else try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
+}
+
+let running = null
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (running) killTree(running); process.exit(130) })
+
+function runCodex(bin, codexArgs, prompt, logFile, timeoutMs) {
   return new Promise((resolve) => {
     const out = fs.openSync(logFile, 'w')
+    const io = { stdio: ['pipe', out, out], detached: process.platform !== 'win32' }   // 묶어서 끝내려고 프로세스 그룹을 나눈다
     let child
     if (bin.endsWith('.js')) {
-      child = spawn(process.execPath, [bin, ...codexArgs], { stdio: ['pipe', out, out] })
+      child = spawn(process.execPath, [bin, ...codexArgs], io)
     } else if (process.platform === 'win32') {
       // npm 설치 codex는 .cmd shim이라 셸 없이 spawn할 수 없다
-      child = spawn([bin, ...codexArgs].map(quoteWin).join(' '), { shell: true, stdio: ['pipe', out, out] })
+      child = spawn([bin, ...codexArgs].map(quoteWin).join(' '), { ...io, shell: true })
     } else {
-      child = spawn(bin, codexArgs, { stdio: ['pipe', out, out] })
+      child = spawn(bin, codexArgs, io)
     }
-    child.on('error', (e) => { fs.closeSync(out); resolve({ code: -1, error: e.message }) })
-    child.on('close', (code) => { fs.closeSync(out); resolve({ code }) })
+    running = child
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; killTree(child) }, timeoutMs)
+    const finish = (r) => { if (running !== child) return; running = null; clearTimeout(timer); fs.closeSync(out); resolve(r) }
+    child.on('error', (e) => finish({ code: -1, error: e.message }))
+    child.on('close', (code) => finish({ code, timedOut }))
+    child.stdin.on('error', () => {})   // 먼저 끝난 프로세스에 쓰면 나는 오류. 결과는 close가 정한다
     child.stdin.end(prompt)
   })
 }
@@ -106,12 +125,17 @@ function makeAgent({ worktreePath, runDir, opts, bin }) {
     codexArgs.push('-')
     const t0 = Date.now()
     console.log(`▶ ${label} (effort ${EFFORT[model] || 'medium'}) — 로그: ${logFile}`)
-    const r = await runCodex(bin, codexArgs, prompt, logFile)
+    const r = await runCodex(bin, codexArgs, prompt, logFile, opts.stageTimeout * 60000)
     const sec = Math.round((Date.now() - t0) / 1000)
     const result = readJson(lastFile)
+    if (r.timedOut) {
+      console.log(`  ✗ ${label} ${sec}s — 시간 초과`)
+      throw new Error(`${opts.stageTimeout}분 안에 끝나지 않았다 (--stage-timeout으로 늘릴 수 있다). 로그: ${logFile}`)
+    }
     if (r.code !== 0 || !result) {
       console.log(`  ✗ ${label} ${sec}s — codex exit ${r.code}${r.error ? ` (${r.error})` : ''}${result ? '' : ', 결과 JSON 없음'}`)
-      return result || null
+      if (!result) throw new Error(`codex exit ${r.code}${r.error ? ` (${r.error})` : ''}, 결과 없음. 로그: ${logFile}`)
+      return result
     }
     console.log(`  ✓ ${label} ${sec}s — ${result.result}`)
     return result
@@ -151,7 +175,7 @@ function render(taskId, r, open = [], approveLine = null) {
     case 'level_unconfirmed':
       return `⏸ 등급이 확정되지 않아 멈췄습니다. Codex 세션에서 \`$jira-task-start ${taskId}\`로 등급을 확정하세요.`
     case 'aborted':
-      return `❌ Auto 모드 중단${r.failedStage ? `: ${r.failedStage} 단계 실패` : ''}\n원인: ${r.reason}\n현재 진행: ${steps}\n해결 후 runner를 다시 실행하세요${r.failedStage ? `. 해당 단계만 직접 실행하려면 \`$jira-task-${r.failedStage === 'verify-fix' ? 'impl' : r.failedStage} ${taskId}\`` : ''}`
+      return `❌ Auto 모드 중단${r.failedStage ? `: ${r.failedStage} 단계 실패` : ''}\n원인: ${r.reason}${r.retryable ? '\n일시적인 오류로 보입니다. 잠시 뒤 그대로 다시 실행해도 됩니다.' : ''}\n현재 진행: ${steps}\n해결 후 runner를 다시 실행하세요${r.failedStage ? `. 해당 단계만 직접 실행하려면 \`$jira-task-${r.failedStage === 'verify-fix' ? 'impl' : r.failedStage} ${taskId}\`` : ''}`
     case 'scope_shortfall':
       return `❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 ${m.acUnmet}/${m.acTotal}, Critical ${m.criticalCount}건${m.issueResolved === 'unresolved' ? ', 이슈 미해결' : ''} (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)\n${unmet}\n단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. plan.md·spec.md를 고쳐 재승인받거나, 직접 보완한 뒤 \`$jira-task-verify ${taskId}\`, 또는 미충족 범위를 새 이슈로 나누세요.`
     case 'fix_unconverged':

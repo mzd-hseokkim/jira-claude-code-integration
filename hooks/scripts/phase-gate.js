@@ -15,6 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { readContext } = require('./read-context');
 
 const MAX_UPWARD_LEVELS = 6;
 const SKILL_PATTERN = /^(?:jira-integration:)?jira-task-([a-z-]+)$/;
@@ -81,7 +82,7 @@ function findContextFile(startDir) {
 
 function loadJsonSafe(filePath) {
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return readContext(filePath);
   } catch {
     return null;
   }

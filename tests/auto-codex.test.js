@@ -188,3 +188,15 @@ test('수정 요청은 실행이 끝나지 못해도 남아 다음 실행이 이
   assert.deepEqual(r.calls.map((c) => c.step), ['verify-fix', 'verify'])
   assert.match(r.calls[0].prompt, /a\.ts:10 문구/)
 })
+
+test('단계가 제한 시간을 넘으면 띄운 프로세스까지 끝내고, 다시 실행할 수 있게 멈춘다', async () => {
+  const d = worktree({ level: 'L1' })
+  const pidFile = path.join(d, 'pid')
+  const r = run(d, 'hang', ['--stage-timeout', '0.05'], { FAKE_CODEX_PID: pidFile })
+  assert.equal(r.code, 1, r.out)
+  assert.match(r.out, /시간 초과/)
+  assert.match(r.out, /다시 실행해도 됩니다/)
+  await new Promise((ok) => setTimeout(ok, 500))
+  assert.throws(() => process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0))
+  assert.ok(!fs.existsSync(path.join(d, '.jira-auto.lock')))
+})

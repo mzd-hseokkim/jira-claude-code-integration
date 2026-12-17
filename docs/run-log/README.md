@@ -30,6 +30,7 @@ docs/run-log/
 | `status` | string \| null | Workflow 반환 `status` (예: `completed`, `aborted`) |
 | `failedStage` | string \| null | 실패한 단계명 (성공 시 `null`) |
 | `reason` | string \| null | `aborted` 사유 — loop 격리 분류·인프라 시그니처 판정 입력. 테스트 이견·결정 요청으로 `awaiting_answers`가 됐으면 그 내용 |
+| `retryable` | boolean \| null | `aborted`일 때, 고칠 것 없이 나중에 다시 실행하면 될 실패로 보이는지(사용량 한도, 네트워크, sub-agent 비정상 종료, 시간 초과) |
 | `stoppedAt` | string \| null | 멈춘 단계(`start`·`approach`·`test-write`·`impl`·`verify`·`verify-fix`). `completed`면 `null` |
 | `awaitingKind` | string \| null | `awaiting_approval`·`awaiting_answers`의 대기 종류: `approval`(승인) \| `answers`(질문의 답) |
 | `artifact` | string \| null | 승인·답을 기다리는 산출물(`intent`·`spec`·`plan`·`spec·plan`) |
@@ -73,16 +74,19 @@ docs/run-log/
 | 중복 실행 | 같은 worktree에서 이미 돌고 있으면 `already_running`으로 끝난다. 죽은 실행의 잠금은 다음 실행이 회수한다. 실행한 프로세스를 알 수 없는 환경이면 2시간 동안 변화가 없을 때 회수한다 |
 | 재개 신호 — 답 | `python3 scripts/jira-cli.py answers pull <KEY> --ctx <worktree>/.jira-context.json` 출력의 `all_answered`가 `true` |
 | 재개 신호 — 승인 | worktree에서 `python3 scripts/sdlc-gate.py check <KEY> <intent\|spec\|plan>`의 exit code 0 |
+| 재개 신호 — 수정 요청 | worktree에서 `python3 scripts/sdlc-gate.py pr-state <KEY>` 출력의 `fixRequests`가 1 이상 |
 | 재개 | 같은 명령을 다시 실행한다. 멈춘 단계부터 이어 간다 |
 
 | `status` | 다음 행동 |
 |---|---|
-| `completed` | 사람이 draft를 풀어 리뷰를 요청한다 |
+| `completed` | 사람이 draft를 풀어 리뷰를 요청하거나 PR에 `FIX <고칠 것>`을 남긴다 |
 | `awaiting_answers` | 답 재개 신호를 기다린다. 테스트가 틀렸다는 보고와 계획을 바꾸자는 요청도 질문으로 올라온다 |
 | `awaiting_approval` | 승인 재개 신호를 기다린다 |
 | `level_unconfirmed` | 사람이 세션에서 등급을 확정한다 |
 | `already_running` | 먼저 시작한 실행이 끝나기를 기다린다 |
-| `aborted`·`scope_shortfall`·`fix_unconverged`·`fix_exhausted` | 사람 확인. 자동 재시도하지 않는다 |
+| `plan_ready` | `--stop-after approach`로 계획까지만 실행했다. 이어서 구현을 실행한다 |
+| `aborted`이고 `retryable`이 `true` | 간격을 두고 다시 실행한다. 3회 연속이면 사람이 확인한다 |
+| 그 밖의 `aborted`·`scope_shortfall`·`fix_unconverged`·`fix_exhausted` | 사람 확인. 자동 재시도하지 않는다 |
 
 ### `stageDurationsSec` 계산 규칙
 

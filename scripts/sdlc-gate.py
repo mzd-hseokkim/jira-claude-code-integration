@@ -5,13 +5,17 @@
 
 Usage (작업 worktree에서 실행):
     python3 sdlc-gate.py check <KEY> <intent|spec|plan> [--level L1|L2|L3] [--risk]
-    python3 sdlc-gate.py pr-state <KEY>         {state, number, url, base, head, mergeable, mergeCommit}
+    python3 sdlc-gate.py pr-state <KEY>         {state, number, url, base, head, mergeable, mergeCommit, fixRequests, fixIgnored}
     python3 sdlc-gate.py prior-prs <KEY>        {reopened, prs:[{number, state, url, at}]} (재오픈 감지)
     python3 sdlc-gate.py scan-token < text      승인 토큰이 있으면 exit 1 (코멘트 작성 경로 차단용)
     python3 sdlc-gate.py lint [--key <KEY>] <파일>...
                                                 산출물 커밋 전 확인. 코드 블록이 있으면 exit 1.
                                                 --key: spec.md가 대상이면 버그 이슈의 "버그" 절·AC-01 [재현],
                                                 intent 미결 질문마다 spec "결정 사항"의 결정 기록도 본다
+
+수정 요청 형식 (PR 코멘트, 리뷰 본문, 코드 줄에 단 코멘트):
+    FIX <고칠 것>          빈 줄이나 다음 FIX 전까지가 한 건이다. 작업 담당자(지금 gh 계정·PR 작성자), 승인자 표, CODEOWNERS의 계정만 인정한다.
+                           auto-run.py가 구현이 끝난 작업에서 읽어 수정 단계로 넘기고 답글을 단다
 
 승인 코멘트 형식 (PR 코멘트나 리뷰 본문의 한 줄):
     APPROVE <intent|spec|plan> <커밋 SHA 7자 이상>
@@ -60,6 +64,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ARTIFACTS = ("intent", "spec", "plan")
@@ -91,9 +96,23 @@ def _run(cmd: list[str], cwd: str | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8")
 
 
+TRANSIENT_RE = re.compile(r"HTTP 5\d\d|time(d )?-?out|connection (reset|refused|closed)|error connecting|no such host|could not resolve|\bEOF\b|TLS handshake", re.I)
+RETRY_DELAYS = (1, 4)
+
+
+def _gh(args: list[str]) -> subprocess.CompletedProcess:
+    """gh 읽기 호출. 일시적인 오류면 간격을 두고 다시 시도한다."""
+    for delay in (*RETRY_DELAYS, None):
+        p = _run(["gh", *args])
+        if p.returncode == 0 or delay is None or not TRANSIENT_RE.search(p.stderr or ""):
+            return p
+        time.sleep(delay)
+    raise AssertionError
+
+
 def _gh_json(args: list[str]) -> dict:
     try:
-        p = _run(["gh", *args])
+        p = _gh(args)
     except FileNotFoundError:
         raise GateError("gh CLI가 없다")
     if p.returncode != 0:
@@ -108,7 +127,7 @@ def _git(args: list[str]) -> subprocess.CompletedProcess:
 def current_login() -> str:
     """지금 gh에 로그인한 계정. 알 수 없으면 빈 문자열."""
     try:
-        p = _run(["gh", "api", "user", "-q", ".login"])
+        p = _gh(["api", "user", "-q", ".login"])
     except FileNotFoundError:
         return ""
     return p.stdout.strip().lower() if p.returncode == 0 else ""
@@ -177,13 +196,30 @@ def parse_approver_jira(agents_md: str) -> list[dict]:
     return out
 
 
+CODEOWNERS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+
+
+def _owner_logins(text: str) -> list[str]:
+    # @org/team은 개인 계정이 아니라 건너뛴다
+    return sorted({x.lower() for x in re.findall(r"@([A-Za-z0-9-]+)(?![/\w-])", re.sub(r"#.*", "", text))})
+
+
 def parse_codeowners(root: Path) -> list[str]:
-    for rel in (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"):
+    for rel in CODEOWNERS:
         f = root / rel
         if f.is_file():
-            text = re.sub(r"#.*", "", f.read_text(encoding="utf-8"))
-            # @org/team은 개인 계정이 아니라 건너뛴다
-            return sorted({x.lower() for x in re.findall(r"@([A-Za-z0-9-]+)(?![/\w-])", text)})
+            return _owner_logins(f.read_text(encoding="utf-8"))
+    return []
+
+
+def base_codeowners(root: Path | str, ctx: dict) -> list[str]:
+    """base 브랜치의 CODEOWNERS 계정. 작업 브랜치에서 고친 목록은 쓰지 않는다."""
+    base = ctx.get("baseBranch") or "main"
+    for ref in (f"origin/{base}", base):
+        for rel in CODEOWNERS:
+            p = _run(["git", "show", f"{ref}:{rel}"], str(root))
+            if p.returncode == 0:
+                return _owner_logins(p.stdout)
     return []
 
 
@@ -360,6 +396,79 @@ def _entries(pr: dict) -> list[dict]:
     return sorted(out, key=lambda e: e["at"], reverse=True)
 
 
+FIX_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?\**FIX\**(?:[ \t]*:|[ \t])[ \t]*(\S.*)$")
+FIX_DONE = "<!-- jira-task:fix-done -->"
+
+
+def parse_fixes(body: str) -> list[str]:
+    """본문의 `FIX <고칠 것>` 목록. 이어진 줄은 같은 요청이다. 인용과 코드 블록 안은 읽지 않는다."""
+    out: list[str] = []
+    fenced = more = False
+    for line in (body or "").splitlines():
+        if _FENCE.match(line):
+            fenced, more = not fenced, False
+            continue
+        m = None if fenced else FIX_RE.match(line)
+        if m:
+            out.append(m.group(1).strip())
+            more = True
+        elif more and line.strip() and not fenced and not line.lstrip().startswith(">"):
+            out[-1] += " " + line.strip()
+        else:
+            more = False
+    return out
+
+
+def _pr_api(number: int, what: str) -> list[dict]:
+    """PR의 코드 줄 코멘트(comments)나 리뷰(reviews). `gh pr view`는 리뷰의 URL을 주지 않아 API로 읽는다."""
+    p = _gh(["api", "--paginate", f"repos/{{owner}}/{{repo}}/pulls/{number}/{what}?per_page=100", "--jq",
+             ".[] | {id, body, path, line: (.line // .original_line), url: .html_url, author: .user.login, replyTo: .in_reply_to_id}"])
+    if p.returncode != 0:
+        raise GateError(f"PR {what}를 읽지 못했다: {p.stderr.strip()}")
+    return [json.loads(x) for x in p.stdout.splitlines() if x.strip()]
+
+
+def fix_requests(root: Path | str, ctx: dict, pr: dict) -> tuple[list[dict], list[dict]]:
+    """열린 PR의 수정 요청 → (아직 끝나지 않은 요청, 인정하지 않은 요청). 코멘트 하나가 한 항목이다."""
+    found = [{"id": f"r{c['id']}", "url": c["url"], "author": (c["author"] or "").lower(), "body": c["body"], "thread": c["replyTo"] or c["id"],
+              "where": f"{c['path']}:{c['line']}" if c["line"] else c["path"]} for c in _pr_api(pr["number"], "comments")]
+    found += [{"id": f"v{c['id']}", "url": c["url"], "author": (c["author"] or "").lower(), "body": c["body"], "thread": None,
+               "where": None} for c in _pr_api(pr["number"], "reviews")]
+    for e in _entries(pr):
+        m = re.search(r"#issuecomment-(\d+)$", e["url"])
+        if m:
+            found.append({"id": f"c{m.group(1)}", "where": None, "thread": None, **e})
+    # 처리한 요청은 context와, context를 잃었을 때를 위해 답글에도 남는다
+    done = {f["id"] for f in ctx.get("prFixes") or [] if f.get("doneAt")}
+    for c in found:
+        if FIX_DONE in (c["body"] or ""):
+            done |= set(re.findall(r"#discussion_(r\d+)", c["body"]))
+            done |= {("c" if k == "issuecomment" else "v") + n for k, n in re.findall(r"#(issuecomment|pullrequestreview)-(\d+)", c["body"])}
+    agents_md = base_agents(root, ctx)[0]
+    allowed = {current_login(), ((pr.get("author") or {}).get("login") or "").lower(), *base_codeowners(root, ctx),
+               *(x for v in parse_approver_table(agents_md).values() for x in v)} - {""}
+    todo, ignored = [], []
+    for c in found:
+        texts = [] if c["id"] in done or FIX_DONE in (c["body"] or "") else parse_fixes(c["body"])
+        if not texts:
+            continue
+        if c["author"] not in allowed:
+            ignored.append({"author": c["author"], "url": c["url"]})
+            continue
+        todo.append({"id": c["id"], "url": c["url"], "thread": c["thread"],
+                     "items": [f"{c['where']} — {t}" if c["where"] else t for t in texts]})
+    return todo, ignored
+
+
+def reply_fix(pr_number: int, fix: dict, text: str) -> None:
+    """요청한 코멘트에 답한다. 코드 줄 코멘트면 그 대화에, 아니면 PR 코멘트로."""
+    body = f"{text}\n\n요청: {fix['url']}\n{FIX_DONE}"
+    path = f"pulls/{pr_number}/comments/{fix['thread']}/replies" if fix.get("thread") else f"issues/{pr_number}/comments"
+    p = _run(["gh", "api", "-X", "POST", f"repos/{{owner}}/{{repo}}/{path}", "-f", f"body={body}"])
+    if p.returncode != 0:
+        raise GateError(f"답글을 달지 못했다: {p.stderr.strip()}")
+
+
 def decision_errors(spec_text: str, pr: dict, agents_md: str = "") -> tuple[list[str], list[str]]:
     """spec "결정 사항"의 코멘트 URL이 이 PR에서 그 계정이 남긴 코멘트인지 본다 → (오류, 경고).
 
@@ -467,13 +576,17 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
 
 
 def pr_state(key: str) -> dict:
-    ctx = load_context(_repo_root())
+    root = _repo_root()
+    ctx = load_context(root)
     pr = fetch_pr(ctx.get("branch") or f"feature/{key}", ctx.get("supersededPrs"))
     if pr is None:
         return {"state": "none"}
     st = (pr.get("state") or "").upper()
     state = {"MERGED": "merged", "CLOSED": "closed"}.get(st) or ("draft" if pr.get("isDraft") else "ready")
+    # 구현 전의 요청은 구현이 끝난 뒤에 읽는다
+    todo, ignored = fix_requests(root, ctx, pr) if st == "OPEN" and "impl" in (ctx.get("completedSteps") or []) else ([], [])
     return {"state": state, "number": pr.get("number"), "url": pr.get("url"),
+            "fixRequests": sum(len(f["items"]) for f in todo), "fixIgnored": ignored,
             "base": pr.get("baseRefName"), "head": pr.get("headRefName"),
             # MERGEABLE | CONFLICTING | UNKNOWN — 열린 PR이 base와 충돌하는지 (loop sync가 격리 판단에 쓴다)
             "mergeable": pr.get("mergeable"),

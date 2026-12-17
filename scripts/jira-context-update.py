@@ -15,7 +15,8 @@ done 단계는 aggregate에서 해당 태스크 항목을 **제거**한다 (생�
     v0.70.0 필드: level("L1"|"L2"|"L3"), riskSignals(위험 신호 번호 목록), activeRole("test-writer"|"implementer"|"verifier"),
     stackedOn({key, branch, sha} — 앞 태스크 브랜치 위에 쌓은 경우).
     v0.94.0: refinedAt(값과 관계없이 현재 UTC로 기록), pendingFix(검증 뒤 수정 요청. auto-run.py가 쓰고,
-    수정 커밋 뒤 fix 단계가 null로 지운다. verify를 기록하면 함께 지워진다).
+    수정 커밋 뒤 fix 단계가 null로 지운다), fixAttempts(검증 미통과로 고친 횟수. 실행이 끊겨도 이어서 센다).
+    pendingFix와 fixAttempts는 verify를 기록하면 함께 지워진다.
 
 --cache-issue <file|-> (v0.70.0): `jira-cli.py get` 출력(JSON)을 worktree-local `cachedIssue`로 기록하고 fetchedAt을
     현재 UTC로 채운다. step "-"와 함께 쓰면 캐시만 갱신한다. aggregate에는 기록하지 않는다.
@@ -79,6 +80,9 @@ verify 기록 조건 (v0.94.0): worktree context에 step `verify`를 쓰려면 �
     `impl`이 기록돼 있고, 커밋하지 않은 파일이 없고, push가 끝났고, 지금 코드로 검사 명령을 통과한 기록이 있어야 한다.
     어긋나면 아무것도 쓰지 않고 exit 2. worktree context를 aggregate보다 먼저 넘긴다.
 
+동시 쓰기 (v0.94.0): 읽기부터 쓰기까지 파일 잠금 안에서 하고, 다 쓴 파일로 바꿔 끼운다. JSON이 깨진 파일은
+    덮어쓰지 않고 exit 2.
+
 Exit codes:
     0  All requested files processed.
     1  One or more ctx-files were missing (the others are still processed).
@@ -89,6 +93,7 @@ from __future__ import annotations
 
 import datetime
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
@@ -96,6 +101,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -113,8 +119,99 @@ VALID_STEPS = frozenset({
 _AGGREGATE_PATCH_KEYS = frozenset({"level", "riskSignals", "stackedOn"})
 
 
+class ContextError(Exception):
+    pass
+
+
 def _now_utc_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@contextlib.contextmanager
+def file_lock(path: str, timeout: float = 30):
+    """path를 잠금 파일로 쓰는 프로세스 간 잠금. 잡고 있던 프로세스가 죽으면 OS가 푼다. 파일은 지우지 않는다."""
+    with open(path, "a+b") as f:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"{timeout:.0f}초 동안 잠금을 잡지 못했다: {path}")
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def lock_file(ctx_file: str) -> str:
+    """context 파일의 잠금 경로. 작업 트리를 더럽히지 않게 git 디렉터리에 둔다."""
+    real = os.path.realpath(ctx_file)
+    git = os.path.join(os.path.dirname(real), ".git")
+    if os.path.isfile(git):   # worktree의 .git은 "gitdir: <경로>" 한 줄이다
+        with open(git, encoding="utf-8") as f:
+            git = os.path.join(os.path.dirname(real), f.read().partition(":")[2].strip())
+    if os.path.isdir(git):
+        return os.path.join(git, "jira-context.lock")
+    name = hashlib.sha1(os.path.normcase(real).encode()).hexdigest()[:16]
+    return os.path.join(tempfile.gettempdir(), f"jira-context-{name}.lock")
+
+
+def read_text(ctx_file: str) -> str:
+    """Windows는 파일을 교체하는 순간의 읽기를 거부하므로 잠깐 기다렸다 다시 읽는다."""
+    for left in range(10, -1, -1):
+        try:
+            with open(ctx_file, "r", encoding="utf-8") as f:
+                return f.read()
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.02)
+    raise AssertionError("unreachable")
+
+
+def read_ctx(ctx_file: str) -> dict:
+    try:
+        ctx = json.loads(read_text(ctx_file))
+    except ValueError as e:
+        raise ContextError(f"{ctx_file}을 읽지 못해 덮어쓰지 않았다 ({e}). 파일을 고친 뒤 다시 실행한다")
+    if not isinstance(ctx, dict):
+        raise ContextError(f"{ctx_file}이 JSON 객체가 아니어서 덮어쓰지 않았다")
+    return ctx
+
+
+def write_ctx(ctx_file: str, ctx: dict) -> None:
+    """다 쓴 임시 파일로 바꿔 끼운다 — 읽는 쪽이 쓰다 만 파일을 보지 않고, 중간에 죽어도 이전 내용이 남는다."""
+    real = os.path.realpath(ctx_file)
+    where = os.path.dirname(lock_file(real))
+    if not os.path.exists(real) or os.stat(where).st_dev != os.stat(real).st_dev:
+        where = os.path.dirname(real)
+    fd, tmp = tempfile.mkstemp(prefix="jira-context-", suffix=".tmp", dir=where)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(ctx, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        for left in range(40, -1, -1):
+            try:
+                os.replace(tmp, real)
+                break
+            except PermissionError:   # Windows: 다른 프로세스가 읽는 동안에는 바꿀 수 없다
+                if not left:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def _apply_step(target: dict, step: str, status: str, ts: str) -> None:
@@ -143,7 +240,7 @@ _AGGREGATE_POLLUTION_KEYS = frozenset({
     "status", "completedSteps", "cachedIssue", "parentEpic", "parentStory",
     "implSelfCheck", "fixSelfCheck",
     "level", "riskSignals", "stackedOn", "activeRole", "ledger",
-    "supersededPrs", "reopen", "questions", "pendingFix",
+    "supersededPrs", "reopen", "questions", "pendingFix", "fixAttempts", "prFixes",
 })
 
 LEDGER_STATUSES = frozenset({"open", "followed", "decided", "changed", "failed", "unverified", "filled"})
@@ -332,8 +429,13 @@ def update_context(ctx_file: str, task_id: str, step: str, status: str, ts: str,
                    ledger: list[dict] | None = None, questions: list[dict] | None = None) -> str:
     if not os.path.isfile(ctx_file):
         return f"missing: {ctx_file}"
-    with open(ctx_file, "r", encoding="utf-8") as f:
-        ctx = json.load(f)
+    with file_lock(lock_file(ctx_file)):   # 읽기부터 쓰기까지 잠가 동시에 쓴 기록이 사라지지 않게 한다
+        return _update_locked(ctx_file, task_id, step, status, ts, patch, remove_steps, ledger, questions)
+
+
+def _update_locked(ctx_file: str, task_id: str, step: str, status: str, ts: str, patch: dict | None,
+                   remove_steps: list[str] | None, ledger: list[dict] | None, questions: list[dict] | None) -> str:
+    ctx = read_ctx(ctx_file)
     if isinstance(ctx.get("tasks"), list):
         removed = _strip_aggregate_pollution(ctx)
         if removed:
@@ -363,8 +465,7 @@ def update_context(ctx_file: str, task_id: str, step: str, status: str, ts: str,
                     updated = True
                     break
         if updated or removed:
-            with open(ctx_file, "w", encoding="utf-8") as f:
-                json.dump(ctx, f, indent=2, ensure_ascii=False)
+            write_ctx(ctx_file, ctx)
         if updated and step == "done":
             return f"aggregate pruned ({task_id} done): {ctx_file}"
         if updated:
@@ -381,13 +482,13 @@ def update_context(ctx_file: str, task_id: str, step: str, status: str, ts: str,
         _apply_step(ctx, step, status, ts)
     if step == "verify":
         ctx.pop("pendingFix", None)
+        ctx.pop("fixAttempts", None)
     _apply_patch(ctx, patch or {}, ts)
     if ledger:
         _apply_ledger(ctx, ledger, ts)
     if questions:
         _apply_questions(ctx, questions, ts)
-    with open(ctx_file, "w", encoding="utf-8") as f:
-        json.dump(ctx, f, indent=2, ensure_ascii=False)
+    write_ctx(ctx_file, ctx)
     steps = json.dumps(ctx.get("completedSteps", []), ensure_ascii=False)
     out = f"worktree updated: {ctx_file}\ncompletedSteps={steps}"
     if ledger:
@@ -411,8 +512,12 @@ def _migrate_target(t: dict) -> bool:
 def migrate_approach(ctx_file: str) -> str:
     if not os.path.isfile(ctx_file):
         return f"missing: {ctx_file}"
-    with open(ctx_file, "r", encoding="utf-8") as f:
-        ctx = json.load(f)
+    with file_lock(lock_file(ctx_file)):
+        return _migrate_locked(ctx_file)
+
+
+def _migrate_locked(ctx_file: str) -> str:
+    ctx = read_ctx(ctx_file)
     migrated = 0
     if isinstance(ctx.get("tasks"), list):
         for t in ctx["tasks"]:
@@ -421,8 +526,7 @@ def migrate_approach(ctx_file: str) -> str:
     elif _migrate_target(ctx):
         migrated = 1
     if migrated:
-        with open(ctx_file, "w", encoding="utf-8") as f:
-            json.dump(ctx, f, indent=2, ensure_ascii=False)
+        write_ctx(ctx_file, ctx)
     return f"migrated {migrated} task(s): {ctx_file}"
 
 
@@ -433,8 +537,12 @@ def prune_done(ctx_file: str) -> str:
     """aggregate에서 완료된 태스크 항목(completedSteps에 done 또는 status가 완료류)을 제거한다 (일회성 정리)."""
     if not os.path.isfile(ctx_file):
         return f"missing: {ctx_file}"
-    with open(ctx_file, "r", encoding="utf-8") as f:
-        ctx = json.load(f)
+    with file_lock(lock_file(ctx_file)):
+        return _prune_locked(ctx_file)
+
+
+def _prune_locked(ctx_file: str) -> str:
+    ctx = read_ctx(ctx_file)
     if not isinstance(ctx.get("tasks"), list):
         return f"not an aggregate, skipped: {ctx_file}"
     keep, pruned = [], []
@@ -445,8 +553,7 @@ def prune_done(ctx_file: str) -> str:
             keep.append(t)
     if pruned:
         ctx["tasks"] = keep
-        with open(ctx_file, "w", encoding="utf-8") as f:
-            json.dump(ctx, f, indent=2, ensure_ascii=False)
+        write_ctx(ctx_file, ctx)
     return f"pruned {len(pruned)} done task(s) [{', '.join(str(p) for p in pruned)}]: {ctx_file}"
 
 
@@ -460,33 +567,6 @@ def _native_path(p: str) -> str:
             return r.stdout.strip()
     m = re.match(r"^/([a-zA-Z])(/.*)?$", p)
     return f"{m.group(1).upper()}:{m.group(2) or '/'}" if m else p
-
-
-@contextlib.contextmanager
-def file_lock(path: str, timeout: float = 30):
-    """path를 잠금 파일로 쓰는 프로세스 간 잠금. 잡고 있던 프로세스가 죽으면 OS가 푼다. 파일은 지우지 않는다."""
-    with open(path, "a+b") as f:
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                if os.name == "nt":
-                    import msvcrt
-                    f.seek(0)
-                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError:
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f"{timeout:.0f}초 동안 잠금을 잡지 못했다: {path}")
-                time.sleep(0.05)
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def main(argv: list[str]) -> int:
@@ -592,7 +672,7 @@ def main(argv: list[str]) -> int:
         except QuestionError as e:
             print(f"error: --questions {e}", file=sys.stderr)
             return 2
-        except (VerifyError, GuardError) as e:
+        except (VerifyError, GuardError, ContextError, OSError) as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
         if out.startswith("missing: "):

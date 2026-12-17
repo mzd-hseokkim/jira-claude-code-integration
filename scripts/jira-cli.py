@@ -57,6 +57,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -114,10 +115,10 @@ def _context_candidates() -> list[str]:
 
 
 def _creds_from_context() -> dict | None:
+    upd = _load_script("jira-context-update.py")
     for path in _context_candidates():
         try:
-            with open(path, encoding="utf-8") as f:
-                j = (json.load(f).get("jira") or {})
+            j = json.loads(upd.read_text(path)).get("jira") or {}
         except (OSError, ValueError):
             continue
         if j.get("url") and j.get("username") and j.get("apiToken"):
@@ -144,6 +145,18 @@ def _ensure_gitignored(root: str) -> bool:
     return True
 
 
+def _write_jira_block(path: str, block: dict) -> None:
+    """context의 jira 블록만 바꾼다. 읽지 못한 파일은 덮어쓰지 않는다 — 큐와 단계 기록이 들어 있다."""
+    upd = _load_script("jira-context-update.py")
+    with upd.file_lock(upd.lock_file(path)):
+        try:
+            ctx = upd.read_ctx(path) if os.path.exists(path) else {}
+        except upd.ContextError as e:
+            raise SystemExit(f"jira-cli: {e}")
+        ctx["jira"] = block
+        upd.write_ctx(path, ctx)
+
+
 def _persist_to_context(creds: dict, source: str) -> None:
     """jira 블록이 없을 때 env/레거시에서 찾은 자격증명을 메인 레포 .jira-context.json에 1회 기입 (자동 마이그레이션)."""
     root = _git_main_root() or _git_toplevel()
@@ -152,20 +165,10 @@ def _persist_to_context(creds: dict, source: str) -> None:
     _ensure_gitignored(root)
     path = os.path.join(root, ".jira-context.json")
     try:
-        with open(path, encoding="utf-8") as f:
-            ctx = json.load(f)
-    except (OSError, ValueError):
-        ctx = {}
-    if (ctx.get("jira") or {}).get("apiToken"):
-        return
-    ctx["jira"] = {"url": creds["JIRA_URL"].rstrip("/"), "username": creds["JIRA_USERNAME"],
-                   "apiToken": creds["JIRA_API_TOKEN"], "project": creds.get("JIRA_DEFAULT_PROJECT")}
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(ctx, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+        _write_jira_block(path, {"url": creds["JIRA_URL"].rstrip("/"), "username": creds["JIRA_USERNAME"],
+                                 "apiToken": creds["JIRA_API_TOKEN"], "project": creds.get("JIRA_DEFAULT_PROJECT")})
         print(f"jira-cli: 자격증명을 {source}에서 찾아 {path}의 jira 블록에 기입함 (다음부터 이 파일이 정본)", file=sys.stderr)
-    except OSError as e:
+    except (OSError, SystemExit) as e:
         print(f"jira-cli: jira 블록 기입 실패 — {e}", file=sys.stderr)
 
 
@@ -210,9 +213,13 @@ class JiraError(Exception):
     def __init__(self, code: int, reason: str, body: str):
         super().__init__(f"{code} {reason}")
         self.code, self.reason, self.body = code, reason, body
+        self.retry_after = 0
 
 
 _HINTS = {401: "토큰/이메일 확인 (/jira setup)", 403: "권한 없음", 404: "이슈 키/엔드포인트 확인", 400: "요청 필드 확인"}
+
+
+RETRY_DELAYS = (1, 4)   # 초. 일시적인 오류면 이 간격으로 다시 시도한다
 
 
 class Client:
@@ -233,7 +240,21 @@ class Client:
             headers["Content-Type"] = "application/json"
         if extra_headers:
             headers.update(extra_headers)
-        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        for delay in (*RETRY_DELAYS, None):
+            req = urllib.request.Request(url, data=data, method=method, headers=headers)
+            try:
+                return self._send(req, binary)
+            except JiraError as e:
+                # 쓰기는 서버가 처리하지 않은 것이 확실한 429만 다시 보낸다 — 코멘트가 두 번 달리지 않게
+                if delay is None or not (e.code == 429 or (method == "GET" and e.code >= 500)):
+                    raise
+                delay = max(delay, e.retry_after)
+            except OSError as e:
+                if delay is None or method != "GET":
+                    raise SystemExit(f"jira-cli: 네트워크 오류 — {getattr(e, 'reason', e)}") from None
+            time.sleep(delay)
+
+    def _send(self, req, binary: bool):
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 if binary:
@@ -241,9 +262,10 @@ class Client:
                 text = resp.read().decode("utf-8")
                 return json.loads(text) if text.strip() else {}
         except urllib.error.HTTPError as e:
-            raise JiraError(e.code, e.reason, e.read().decode("utf-8", "replace")) from None
-        except urllib.error.URLError as e:
-            raise SystemExit(f"jira-cli: 네트워크 오류 — {e.reason}") from None
+            err = JiraError(e.code, e.reason, e.read().decode("utf-8", "replace"))
+            wait = (e.headers.get("Retry-After") or "") if e.headers else ""
+            err.retry_after = min(int(wait), 30) if wait.isdigit() else 0
+            raise err from None
 
 
 # ---------------------------------------------------------------- markdown → wiki
@@ -584,8 +606,7 @@ def cmd_answers(c: Client, a: list[str], opt: dict):
     key = _arg(a, 1, "KEY")
     ctx_file = os.path.abspath(opt.get("ctx") or ".jira-context.json")
     try:
-        with open(ctx_file, encoding="utf-8") as f:
-            ctx = json.load(f)
+        ctx = json.loads(_load_script("jira-context-update.py").read_text(ctx_file))
     except (OSError, ValueError) as e:
         raise SystemExit(f"jira-cli: context를 읽지 못함 — {ctx_file}: {e}")
     if sub == "ask":
@@ -604,8 +625,7 @@ def cmd_answers(c: Client, a: list[str], opt: dict):
     if entries:
         upd = _load_script("jira-context-update.py")
         upd.update_context(ctx_file, key, "-", "-", upd._now_utc_iso(), questions=entries)
-        with open(ctx_file, encoding="utf-8") as f:
-            questions = json.load(f).get("questions") or []
+        questions = upd.read_ctx(ctx_file).get("questions") or []
     open_ids = [q.get("id") for q in questions if not q.get("answer")]
     return {"key": key, "all_answered": not open_ids, "open": open_ids,
             "applied": [e["id"] for e in entries if e["id"] not in delegated], "delegated": delegated, "ignored": ignored}
@@ -774,12 +794,9 @@ def cmd_config(c, a: list[str], opt: dict):
     if sub == "set":
         url, user, token = _arg(a, 1, "url"), _arg(a, 2, "username"), _arg(a, 3, "token")
         project = a[4] if len(a) > 4 else (ctx.get("jira") or {}).get("project")
-        ctx["jira"] = {"url": url.rstrip("/"), "username": user, "apiToken": token, "project": project}
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(ctx, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+        _write_jira_block(path, {"url": url.rstrip("/"), "username": user, "apiToken": token, "project": project})
         added = _ensure_gitignored(root)
-        return {"path": path, "url": ctx["jira"]["url"], "username": user, "project": project,
+        return {"path": path, "url": url.rstrip("/"), "username": user, "project": project,
                 "gitignored": True, "gitignoreUpdated": added}
     raise SystemExit("jira-cli: config <set|show>")
 

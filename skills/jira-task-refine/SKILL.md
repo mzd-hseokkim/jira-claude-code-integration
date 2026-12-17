@@ -33,7 +33,7 @@ auto는 답 없는 질문이 남은 이슈를 실행하지 않는다(`auto-run.p
 
 1. 대상 이슈마다 worktree context(`<worktreePath>/.jira-context.json`)를 Read해 `level`·`completedSteps`·`questions`·`refinedAt`을 본다. 등급이 없으면 빼고 "등급 확정 대기"로 알린다(`/jira-task start` 또는 `loop prep`). L1은 뺀다.
 2. `skills/_shared/script-lookup.md`의 Batch Lookup으로 `jira-cli.py jira-context-update.py`를 해석한다.
-3. 답할 곳(`via`)을 이슈마다 정한다. 답할 사람은 approach Step 5-2의 승인자다(L3 intent·spec은 제품 책임자, 그 밖은 작업 담당자 — 위험 신호가 있으면 기술 책임자). 그 사람이 지금 gh 계정(`gh api user -q .login`)이고 대화 세션이면 `session`, 아니면 `jira`.
+3. 답할 곳(`via`)을 이슈마다 정한다. 답할 사람은 approach Step 5-2의 승인자다(L3 intent·spec은 제품 책임자, 그 밖은 작업 담당자 — 위험 신호가 있으면 기술 책임자). 그 사람이 지금 gh 계정(`gh api user -q .login`)이고 대화 세션이면 `session`, 아니면 `jira`. 무인 실행(`JIRA_TASK_HEADLESS=1`)이면 모두 `jira`로 하고 `AskUserQuestion`을 부르지 않는다.
 
 ## Step 2: 질문 고르기 (이슈마다, 병렬)
 
