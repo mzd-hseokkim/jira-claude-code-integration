@@ -2,7 +2,7 @@
 name: jira-task-auto
 description: "Auto-run a Jira task up to the next human gate — L2/L3 stop at plan approval when the approver is someone else, then test-write → impl → verify stops at 'ready for review'. Triggers: jira-task auto, auto run; 자동 실행, 전체 워크플로 자동."
 user-invocable: false
-argument-hint: "<TASK-ID>"
+argument-hint: "<TASK-ID> [--no-ask]"
 allowed-tools:
   - Read
   - Bash
@@ -31,6 +31,8 @@ node "<scriptsDir>/auto-codex.js" <TASK-ID>
 | L2·L3, 산출물 전 또는 승인 전 | start → approach | 승인자가 다른 사람이면 승인 대기 (draft PR). 본인이면 질문에만 답하고 아래 행으로 이어간다 |
 | L2·L3, plan 승인됨 | test-write(승인 확인) → impl → verify(+fix) | 리뷰 요청 준비됨 |
 
+어느 단계든 사람 확인이 필요하면 질문을 남기고 답변 대기로 멈춘다. 답이 오면 그 단계부터 이어 간다. `--no-ask`(loop가 붙인다)면 launcher도 묻지 않고 반환한다 — loop가 여러 태스크의 질문을 모아 한 번에 묻는다.
+
 - 단계마다 새 sub-agent라 test-write / impl / verify는 서로 다른 컨텍스트다. 모델: start haiku / approach opus / test-write·impl·fix sonnet / verify opus(L1 sonnet).
 - draft 해제·머지·done은 포함하지 않는다(사람 몫, 외부 공개 행위).
 - 설계: `tasks/sdlc-alignment-design.md` §8, triage 근거: `skills/jira-task-auto/refs/review-wrapper.md`.
@@ -41,9 +43,16 @@ node "<scriptsDir>/auto-codex.js" <TASK-ID>
 
 cwd(worktree)의 `.jira-context.json`을 Read한다. `worktreePath`가 cwd와 다르면 중단하고 `cd <worktreePath>` 후 재실행을 안내한다.
 
+**묻지 않는 실행**: 인자에 `--no-ask`가 있거나 환경 변수 `JIRA_TASK_HEADLESS`가 `1`이면(`claude -p`로 외부 실행기가 돌리는 경우 등) 이 스킬은 사람에게 묻지 않는다. `JIRA_TASK_HEADLESS=1`이면 사람이 답해야 하는 것을 "Jira로 묻기"(아래)로 남기고 반환한다. `--no-ask`만 있으면(loop) 남기지 않고 반환한다 — loop가 모아 묻는다. 환경 변수는 처음 필요할 때(Step 2에서 등급을 물어야 할 때, 아니면 Step 3의 lookup Bash) `echo "HEADLESS=${JIRA_TASK_HEADLESS:-}"`로 같이 확인한다.
+
+**Jira로 묻기**: 아래 명령이 답 없는 질문을 이슈 코멘트 하나로 올리고 URL을 기록한다. 이미 올린 질문은 건너뛰므로 다시 실행해도 된다.
+```bash
+python3 "<scriptsDir>/jira-cli.py" answers ask <TASK-ID> --all --ctx "<worktree ctx>"
+```
+
 ## Step 2: 등급 확정 (main 세션)
 
-sub-agent는 사용자에게 물을 수 없으므로 등급은 여기서 정한다. context `level`이 있거나 `cachedIssue.labels`에 `sdlc-L*`가 있으면 건너뛴다. 없으면 `skills/_shared/sdlc-level.md`대로 판정·확정·기록(라벨·코멘트·`--patch level/riskSignals`)한다. 사용자가 확정하지 않으면 Workflow를 부르지 않고 멈춘다.
+sub-agent는 사용자에게 물을 수 없으므로 등급은 여기서 정한다. context `level`이 있거나 `cachedIssue.labels`에 `sdlc-L*`가 있으면 건너뛴다. 없으면 `skills/_shared/sdlc-level.md`대로 판정·확정·기록(라벨·코멘트·`--patch level/riskSignals`)한다. 사용자가 확정하지 않으면 Workflow를 부르지 않고 멈춘다. 묻지 않는 실행이면 판정하지 않고 `{"status":"level_unconfirmed","stage":"start"}`로 Step 5·6을 한다.
 
 ## Step 3: 스크립트 lookup과 args
 
@@ -56,6 +65,17 @@ sub-agent는 사용자에게 물을 수 없으므로 등급은 여기서 정한�
   scriptsDir,
   fixItems }             // 검증 뒤 수정 요청일 때만 (Step 5 `completed`) — 고칠 것을 한 줄씩
 ```
+
+## Step 3.5: Ready 확인 (Workflow 전에)
+
+답 없는 질문이 남은 이슈는 sub-agent를 띄우지 않고 여기서 멈춘다 — 띄워도 같은 질문으로 멈춘다. context `questions`에서 `answer`가 없는 항목을 본다. 없으면 Step 4로.
+
+1. `via`가 `jira`이거나 `class`가 `defaultable`인 항목이 있으면 Jira 답과 위임을 먼저 반영한다. 출력의 `open`이 남은 질문이다.
+   ```bash
+   python3 "<scriptsDir>/jira-cli.py" answers pull <TASK-ID> --ctx "<worktree ctx>"
+   ```
+2. 남은 `session` 질문은 대화 세션이면 `AskUserQuestion`으로 한 번에 묻고 답마다 `--questions '{"id":"<Q-NN>","answer":{"choice":"…","note":"…","source":"session"}}'`로 기록한다. 묻지 않는 실행이면 묻지 않는다(`JIRA_TASK_HEADLESS=1`이면 "Jira로 묻기").
+3. 그래도 남으면 Workflow를 부르지 않는다. 반환 객체를 `{"status":"awaiting_answers","stage":"<단계>","awaitingKind":"answers","completedSteps":<context 값>,"level":"<level>","prUrl":null}`로 만들어 Step 5·6을 한다. `<단계>`는 남은 질문의 `artifact`가 `start`·`test-write`·`impl`·`verify`·`verify-fix`면 그 값, 아니면 `approach`.
 
 ## Step 4: 실행
 
@@ -106,9 +126,17 @@ diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰�
     APPROVE <name> <SHA>
 ```
 승인 줄은 실제 값으로 채운다: `<name>`은 `artifact`(`spec·plan`이면 `plan`), `<SHA>`는 `git -C <worktreePath> log -1 --format=%h -- work/<TASK-ID>/<name>.md`. 플레이스홀더를 남기지 않는다.
-`awaitingKind`가 `answers`면 worktree context의 `questions`를 Read한다.
-- `via`가 `session`이고 `answer`가 없는 질문이 있으면 `AskUserQuestion`으로 한 번에 묻는다(질문의 `text`·`options`를 그대로, 첫 선택지가 제안). 답마다 `python3 "<scriptsDir>/jira-context-update.py" <TASK-ID> - - "<worktree ctx>" --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":"<덧붙인 말>"}}'`로 기록하고 Step 4부터 다시 실행한다 — approach가 답을 spec에 반영하고 승인을 요청한다.
-- 남은 질문이 `pr`뿐이면 제목을 `⏸ 답변 대기`로 하고 마지막 줄을 "승인자가 PR의 질문에 답하면 `/jira-task auto <TASK-ID>`가 spec에 반영하고 승인을 요청합니다."로 바꾼다.
+**`awaiting_answers`** — `<stage>` 단계에 답 없는 질문이 있다(단계가 질문을 남겼거나 Step 3.5에서 멈춤). worktree context `questions`에서 `answer`가 없는 항목을 Read한다. `via`가 `jira`인데 `commentUrl`이 없으면 먼저 `answers ask <TASK-ID> --ctx "<worktree ctx>"`로 올린다.
+- 대화 세션이고 묻지 않는 실행이 아니면 `session` 질문을 `AskUserQuestion`으로 한 번에 묻는다(`text`·`options` 그대로, 첫 선택지가 제안, `class`는 질문 끝에 괄호로). 답마다 `--questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":"<덧붙인 말>","source":"session"}}'`로 기록하고 Step 4를 다시 실행한다 — 멈춘 단계부터 이어 간다.
+- 남은 질문이 Jira 답을 기다리거나 묻지 않는 실행이면(`JIRA_TASK_HEADLESS=1`이면 "Jira로 묻기"를 한 뒤) 출력한다:
+```
+⏸ 답변 대기 — <TASK-ID> (<stage> 단계)
+- <Q-NN>. <질문> (<class>) — 1. <선택지>(제안) / 2. <선택지> …
+- 답할 곳: <이 세션 | Jira 코멘트 URL>
+- PR: <prUrl 또는 "아직 없음">
+
+답이 기록되면 `/jira-task auto <TASK-ID>`가 <stage> 단계부터 이어 갑니다.
+```
 
 **`awaiting_decision`** (바꾸기 — `skills/_shared/ledger.md`):
 ```

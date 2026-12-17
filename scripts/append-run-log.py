@@ -13,16 +13,17 @@ Exit codes:
     0  Success (1 line appended to <log_dir>/_index.jsonl)
     1  Fatal I/O failure (caller는 non-blocking으로 취급)
 
-설계: tasks/retro-skill-design.md §2. 한 줄 스키마:
-    { taskId, timestamp, kind, status, failedStage, reason, stagesRun, skipped,
-      fixAttempts, innerLoopIterations, level,
-      stageDurationsSec, harnessVersion }
+설계: tasks/retro-skill-design.md §2, docs/reports/auto-completion-improvement.md §5 P0.
+스키마 정본은 docs/run-log/README.md — 외부 실행기가 읽는 계약이라 필드를 바꾸면 SCHEMA_VERSION을 올린다.
 """
 
 import sys
 import json
 import os
 from datetime import datetime, timezone
+
+# v2 (v0.90.0): schemaVersion, stoppedAt, awaitingKind, artifact, gateDetail, questions, costUsd, durationSec
+SCHEMA_VERSION = 2
 
 # 단계 타임스탬프 키 — 이 순서로 인접 차분해 단계 소요(초)를 구한다.
 # startedAt은 구버전/인라인 패치 폴백 (로컬 시각일 수 있어 신뢰도 낮음 → startAt 우선).
@@ -82,16 +83,46 @@ def harness_version():
         return "unknown"
 
 
+def question_counts(ctx):
+    """context questions → {open, answered, byArtifact}. 본문은 넣지 않는다. 질문이 없으면 None."""
+    qs = ctx.get("questions") or []
+    if not qs:
+        return None
+    by_artifact = {}
+    for q in qs:
+        a = q.get("artifact") or "-"
+        by_artifact[a] = by_artifact.get(a, 0) + 1
+    answered = sum(1 for q in qs if q.get("answer"))
+    return {"open": len(qs) - answered, "answered": answered, "byArtifact": by_artifact}
+
+
+def stopped_at(result):
+    """멈춘 단계. completed는 None. auto는 failedStage(aborted)나 stage(그 밖의 대기)를 준다."""
+    if result.get("status") in (None, "completed", "loop-run"):
+        return None
+    return result.get("stoppedAt") or result.get("failedStage") or result.get("stage")
+
+
 def build_entry(task_id, result, ctx, kind):
     completed = result.get("completedSteps") or []
     skipped = result.get("skipped") or {}
     return {
+        "schemaVersion": SCHEMA_VERSION,
         "taskId": task_id,
         "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "kind": kind,
         "status": result.get("status"),
         "failedStage": result.get("failedStage"),
         "reason": result.get("reason"),  # aborted 사유 — loop 격리 분류·인프라 시그니처 판정 입력
+        "stoppedAt": stopped_at(result),
+        "awaitingKind": result.get("awaitingKind"),  # approval | answers (awaiting_approval·awaiting_answers)
+        "artifact": result.get("artifact"),
+        "gateDetail": result.get("gateDetail"),
+        "questions": question_counts(ctx),
+        "prUrl": result.get("prUrl"),
+        "completedSteps": completed,
+        "costUsd": result.get("costUsd"),          # 실행기가 아는 경우만 (단계별이면 객체)
+        "durationSec": result.get("durationSec"),
         "stagesRun": [s for s in completed if s != "init"],
         "skipped": {"user": skipped.get("user") or [], "pdca": skipped.get("pdca") or []},
         "fixAttempts": result.get("fixAttempts", 0),

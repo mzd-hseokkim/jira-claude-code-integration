@@ -4,6 +4,7 @@
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -82,6 +83,22 @@ class TestFailureCheckTest(unittest.TestCase):
             "<failure>thread 'x' panicked at src/a.rs:3: assertion `left == right` failed</failure>",    # Rust
         ]:
             self.assertEqual(self.run_check(suite(case("AC-01", body)))[0], 0, body)
+
+    def test_no_failure_is_rejected_unless_guards_only(self):
+        self.assertEqual(self.run_check(suite(case("AC-01")))[0], 3)
+        self.assertIsNone(self.record())
+        p = subprocess.run([sys.executable, str(SCRIPT), "report.xml", "--guards-only", "--tests", "tests/a.test.ts"],
+                           cwd=self.root, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIsNotNone(self.record())
+
+    def test_report_older_than_test_file_is_rejected(self):
+        test_file = self.root / "tests" / "a.test.ts"
+        later = test_file.stat().st_mtime + 60
+        os.utime(test_file, (later, later))
+        code, out = self.run_check(suite(case("AC-01", '<failure message="AssertionError"/>')))
+        self.assertEqual(code, 2)
+        self.assertIn("오래됐다", out["error"])
 
     def test_collection_error_is_rejected(self):
         # pytest: import 실패는 <error>로 남는다

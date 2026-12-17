@@ -10,13 +10,15 @@
 표지는 실패의 type·message 속성과 본문 첫 줄에서만 찾는다 — 본문의 코드 발췌·스택은 보지 않는다.
 
 Usage (작업 worktree에서 실행):
-    python3 test-failure-check.py <report.xml>... --tests <테스트 파일>...
+    python3 test-failure-check.py <report.xml>... [--guards-only] --tests <테스트 파일>...
+    --guards-only  이번에 쓴 것이 지금도 통과해야 하는 회귀 방지 테스트뿐일 때. 없으면 실패 0건은 exit 3이다
 
 Output: JSON 한 줄 {ok, total, failed, bad: [{test, head}], error?}
 Exit:   0 모든 실패가 올바른 이유 — --tests 파일의 내용 해시를 git 디렉터리 test-failure-check.json에
           남긴다. guard-task-commands.js가 test-writer의 커밋에서 테스트 파일마다 대조한다
         1 올바른 이유가 아닌 실패가 있다
-        2 보고서를 읽을 수 없거나 실행된 테스트가 없다
+        2 보고서를 읽을 수 없거나, 실행된 테스트가 없거나, 보고서가 테스트 파일보다 오래됐다
+        3 실패한 테스트가 하나도 없다 (구현 전이므로 새 동작의 테스트는 실패해야 한다)
 """
 
 from __future__ import annotations
@@ -70,6 +72,16 @@ def judge(reports: list[str], markers: list[str]) -> dict:
     return {"ok": not bad, "total": total, "failed": failed, "bad": bad}
 
 
+def stale(reports: list[str], tests: list[str]) -> dict | None:
+    """테스트를 고친 뒤 다시 돌리지 않은 보고서면 오류. 파일이 없는 경우는 뒤의 판정이 알린다."""
+    files = [Path(t) for t in tests if Path(t).is_file()]
+    for r in (Path(x) for x in reports):
+        newer = next((t for t in files if r.is_file() and t.stat().st_mtime > r.stat().st_mtime), None)
+        if newer:
+            return {"ok": False, "error": f"보고서 {r}가 테스트 파일 {newer}보다 오래됐다. 테스트를 다시 실행한다"}
+    return None
+
+
 def record(tests: list[str]) -> None:
     def git(*args: str) -> str:
         return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
@@ -84,15 +96,19 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"ok": False, "error": "--tests <테스트 파일...>이 필요하다"}, ensure_ascii=False))
         return 2
     i = argv.index("--tests")
-    reports, tests = argv[:i], argv[i + 1:]
-    out = judge(reports, ASSERT_MARKERS + project_markers(Path(".")))
+    guards_only = "--guards-only" in argv
+    reports, tests = [a for a in argv[:i] if a != "--guards-only"], [a for a in argv[i + 1:] if a != "--guards-only"]
+    out = stale(reports, tests) or judge(reports, ASSERT_MARKERS + project_markers(Path(".")))
+    if out.get("ok") and not out["failed"] and not guards_only:
+        out = {**out, "ok": False, "noFailure": "실패한 테스트가 없다. 새 동작의 테스트가 실행됐는지 확인한다. "
+                                                "회귀 방지 테스트만 썼으면 --guards-only를 붙인다"}
     if out.get("ok"):
         try:
             record(tests)
         except (subprocess.CalledProcessError, ValueError) as e:
             out = {"ok": False, "error": f"판정 기록을 남기지 못했다: {e}"}
     print(json.dumps(out, ensure_ascii=False))
-    return 0 if out.get("ok") else (2 if "error" in out else 1)
+    return 0 if out.get("ok") else 2 if "error" in out else 3 if "noFailure" in out else 1
 
 
 if __name__ == "__main__":

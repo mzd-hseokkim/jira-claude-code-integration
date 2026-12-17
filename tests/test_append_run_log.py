@@ -86,6 +86,28 @@ class BuildEntryTest(unittest.TestCase):
         self.assertTrue(e["timestamp"].endswith("Z"))
         self.assertNotEqual(e["harnessVersion"], "unknown")
 
+    def test_stop_fields(self):
+        """P0 계측 — 멈춘 단계·대기 종류·질문 개수(본문 없음)를 남긴다."""
+        result = {"status": "awaiting_approval", "stage": "approach", "artifact": "spec·plan",
+                  "awaitingKind": "answers", "completedSteps": ["start"], "prUrl": "https://x/pull/1"}
+        ctx = {"questions": [
+            {"id": "Q-01", "artifact": "spec", "text": "비밀", "answer": {"choice": "A"}},
+            {"id": "Q-02", "artifact": "spec", "text": "비밀"},
+            {"id": "Q-03", "artifact": "impl", "text": "비밀"},
+        ]}
+        e = module.build_entry("T-1", result, ctx, "auto")
+        self.assertEqual(e["schemaVersion"], module.SCHEMA_VERSION)
+        self.assertEqual((e["stoppedAt"], e["awaitingKind"], e["artifact"]), ("approach", "answers", "spec·plan"))
+        self.assertEqual(e["questions"], {"open": 2, "answered": 1, "byArtifact": {"spec": 2, "impl": 1}})
+        self.assertNotIn("비밀", json.dumps(e, ensure_ascii=False))
+        self.assertEqual(e["prUrl"], "https://x/pull/1")
+
+    def test_stopped_at_rules(self):
+        self.assertIsNone(module.stopped_at({"status": "completed", "stage": "verify"}))
+        self.assertEqual(module.stopped_at({"status": "aborted", "failedStage": "impl"}), "impl")
+        self.assertEqual(module.stopped_at({"status": "awaiting_answers", "stage": "test-write"}), "test-write")
+        self.assertIsNone(module.build_entry("T-1", {"status": "completed"}, {}, "auto")["questions"])
+
     def test_cli_appends_jsonl(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

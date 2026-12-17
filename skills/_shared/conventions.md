@@ -28,6 +28,12 @@ context `cachedIssue.key === <TASK-ID>`이고 `fetchedAt`이 있으면 그 값�
 
 worktree context에 `ledger`가 있으면 단계 시작에 `skills/_shared/ledger.md`를 Read하고 되읽기를 한다. 사용자가 작업 지시를 주면 그 자리에서 장부에 기록한다(장부가 아직 없어도). 바꾸기·채우기와 단계 끝 대조도 그 문서를 따른다.
 
+## 질문
+
+스킬이 "멈추고 묻는다"고 한 지점의 질문은 `jira-context-update.py --questions`로 기록한다. `artifact`에는 단계 이름(`test-write`·`impl`·`verify`)을, `class`·`classReason`에는 `skills/_shared/question-class.md`의 분류를 넣는다. 대화 세션이면 그 자리에서 "사람에게 묻기"(아래 표)로 답을 받아 기록하고, auto의 단계 에이전트면 기록만 하고 `result=awaiting_answers`로 끝낸다.
+
+단계를 시작할 때 context `questions`에서 `artifact`가 이 단계이고 `answer`가 있는 항목을 읽는다. 사람이 정한 답이므로 따른다. plan과 다른 선택이면 plan "결정 기록"에 옮긴다.
+
 ## Lint
 
 test-write·impl·fix가 바꾼 파일에 lint를 돌릴 때 명령은 이 순서로 정한다.
@@ -50,3 +56,5 @@ test-write·impl·fix가 바꾼 파일에 lint를 돌릴 때 명령은 이 순�
 | 작성 도구 기록(PR 본문, 검증 서명) | `Claude Code` | 지금 실행 중인 harness 이름(예: `Codex`) |
 | auto | Workflow | worktree 터미널에서 `node <scriptsDir>/auto-codex.js <KEY>` (단계마다 새 `codex exec`) |
 | loop | 지원 | 지원 안 함. 태스크마다 auto나 단계 스킬을 쓴다 |
+
+**묻지 않는 실행**: 환경 변수 `JIRA_TASK_HEADLESS=1`이면(외부 실행기가 `claude -p`로 돌리는 경우) 사람이 세션에 없다. auto는 사람에게 묻지 않고 질문을 Jira 코멘트로 남긴 뒤 반환한다(`jira-task-auto` "Jira로 묻기"). 결과 계약은 `docs/run-log/README.md` "외부 실행기 계약".

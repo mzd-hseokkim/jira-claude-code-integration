@@ -7,6 +7,8 @@
 Usage (작업 worktree에서 실행):
     python3 verify-checks.py [<project-root>] [--timeout <초>]
     --timeout 기본 540초(호출하는 Bash 도구의 10분 제한보다 먼저 끝낸다). 0이면 제한 없음.
+    --require-clean  커밋하지 않은 파일이 있으면 명령을 돌리지 않고 `dirty`로 끝낸다(v0.94.0, verify 단계용).
+        작업 트리에서 통과해도 PR에는 그 파일이 없기 때문이다. 증거(work/*/evidence/)와 로그 폴더는 뺀다.
 
 명령 출처 (앞의 것이 우선):
     1. AGENTS.md "## 프로젝트 정보"의 `- 검사 명령(위와 다를 때): <명령>` (괄호로 감싼 안내문이면 무시)
@@ -18,9 +20,10 @@ Usage (작업 worktree에서 실행):
     둘이 같으면 다시 돌리지 않고 그 결과를 낸다(`cached: true`). 통과만 남기고, 실패는 매번 다시 돌린다.
 
 Output: JSON 한 줄
-    {status: pass|fail|none|timeout, command, source, exitCode, durationSec, cached?, outputTail}
+    {status: pass|fail|none|timeout|dirty, command, source, exitCode, durationSec, cached?, outputTail}
+    baseCommand는 작업 브랜치가 검사 명령을 바꿨을 때만 base 브랜치의 명령(없었으면 null)을 담는다(v0.94.0).
     outputTail은 실패·시간 초과일 때만 출력 마지막 80줄.
-Exit:   0 통과 / 1 실패 / 2 명령 없음(AGENTS.md나 코드 블록이 없음) / 3 시간 초과(프로세스 트리를 끝냄)
+Exit:   0 통과 / 1 실패(dirty 포함) / 2 명령 없음(AGENTS.md나 코드 블록이 없음) / 3 시간 초과(프로세스 트리를 끝냄)
 """
 
 from __future__ import annotations
@@ -104,6 +107,69 @@ def tree_key(root: Path) -> tuple[str, Path] | None:
     return (tree, Path(git_dir) / CACHE_NAME) if tree else None
 
 
+# 검증 중에 생기거나 PR에 올리지 않는 파일 (메인 레포에서 worktree 없이 작업하면 로그가 같은 트리에 생긴다)
+LOG_DIRS = ("docs/run-log/", "docs/review-log/")
+EVIDENCE_RE = re.compile(r"^work/[^/]+/evidence/")
+
+
+def uncommitted(root: Path) -> list[str] | None:
+    """커밋하지 않은 파일(추적 안 된 파일 포함, .gitignore·로그 제외). git을 쓸 수 없으면 None."""
+    changed = _git(root, "-c", "core.quotepath=off", "diff", "--name-only", "HEAD")
+    new = _git(root, "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard")
+    if changed is None or new is None:
+        return None
+    files = sorted({*changed.splitlines(), *new.splitlines()})
+    return [f for f in files if f != ".jira-context.json" and not f.startswith(LOG_DIRS)]
+
+
+def _read_cache(path: Path) -> dict:
+    try:
+        hit = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return hit if isinstance(hit, dict) else {}
+
+
+def verify_record_errors(root: Path, key: str) -> list[str]:
+    """verify를 기록해도 되는 저장소 상태인지 본다 → 어긋난 이유 목록 (jira-context-update.py가 부른다)."""
+    dirty = uncommitted(root)
+    if dirty is None:
+        return [f"git 상태를 확인할 수 없다: {root}"]
+    errors = []
+    if dirty:
+        errors.append(f"커밋하지 않은 파일: {', '.join(dirty[:5])}")
+    branch = _git(root, "branch", "--show-current")
+    if branch and _git(root, "remote", "get-url", "origin"):
+        if _git(root, "rev-parse", "HEAD") != _git(root, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"):
+            errors.append(f"HEAD가 origin/{branch}와 다르다. push한 뒤 기록한다")
+    agents = root / "AGENTS.md"
+    found = find_command(agents.read_text(encoding="utf-8")) if agents.is_file() else None
+    if found:
+        now = tree_key(root)
+        hit = _read_cache(now[1]) if now else {}
+        changed = None
+        if now and hit.get("tree") and hit.get("command") == found[0]:
+            changed = _git(root, "-c", "core.quotepath=off", "diff", "--name-only", hit["tree"], now[0])
+        # 검사 뒤에 이 작업의 증거(work/<KEY>/)만 더해졌으면 같은 코드로 본다
+        if changed is None or any(not f.startswith((f"work/{key}/", *LOG_DIRS)) for f in changed.splitlines()):
+            errors.append(f"지금 코드로 검사 명령({found[0].splitlines()[0]})을 통과한 기록이 없다. verify-checks.py를 다시 실행한다")
+    return errors
+
+
+def base_command(root: Path, command: str) -> dict:
+    """작업 브랜치가 검사 명령을 바꿨으면 {"baseCommand": 원래 명령 | None}. 같거나 base를 모르면 {}."""
+    try:
+        base = json.loads((root / ".jira-context.json").read_text(encoding="utf-8")).get("baseBranch") or "main"
+    except (OSError, ValueError):
+        return {}
+    for ref in (f"origin/{base}", base):
+        if _git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"):
+            found = find_command(_git(root, "show", f"{ref}:AGENTS.md") or "")
+            before = found[0] if found else None
+            return {} if before == command else {"baseCommand": before}
+    return {}
+
+
 def _kill_tree(p: subprocess.Popen) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
@@ -114,21 +180,24 @@ def _kill_tree(p: subprocess.Popen) -> None:
             pass
 
 
-def run(root: Path, timeout: int = DEFAULT_TIMEOUT) -> tuple[int, dict]:
+def run(root: Path, timeout: int = DEFAULT_TIMEOUT, require_clean: bool = False) -> tuple[int, dict]:
+    if require_clean:
+        dirty = [f for f in uncommitted(root) or [] if not EVIDENCE_RE.match(f)]
+        if dirty:
+            return 1, {"status": "dirty", "command": None, "source": None, "exitCode": None, "durationSec": 0,
+                       "outputTail": "\n".join(f"커밋하지 않은 파일: {f}" for f in dirty[:TAIL_LINES])}
     agents = root / "AGENTS.md"
     found = find_command(agents.read_text(encoding="utf-8")) if agents.is_file() else None
     if not found:
         return 2, {"status": "none", "command": None, "source": None}
     command, source = found
+    changed = base_command(root, command)
     key = tree_key(root)
     if key:
-        try:
-            hit = json.loads(key[1].read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            hit = None
-        if hit and hit.get("tree") == key[0] and hit.get("command") == command:
+        hit = _read_cache(key[1])
+        if hit.get("tree") == key[0] and hit.get("command") == command:
             return 0, {"status": "pass", "command": command, "source": source, "exitCode": 0,
-                       "durationSec": hit.get("durationSec"), "cached": True}
+                       "durationSec": hit.get("durationSec"), "cached": True, **changed}
     # Windows에서 리스트 인자 "bash"는 PATH보다 System32(WSL bash)를 먼저 찾는다 — PATH의 git-bash를 쓴다
     bash = shutil.which("bash")
     if not bash:
@@ -156,7 +225,7 @@ def run(root: Path, timeout: int = DEFAULT_TIMEOUT) -> tuple[int, dict]:
     else:
         status, code = ("pass", 0) if p.returncode == 0 else ("fail", 1)
     out = {"status": status, "command": command, "source": source,
-           "exitCode": None if timed_out else p.returncode, "durationSec": duration}
+           "exitCode": None if timed_out else p.returncode, "durationSec": duration, **changed}
     if code:
         lines = ANSI_RE.sub("", stdout or "").splitlines()
         if timed_out:
@@ -177,7 +246,9 @@ def main(argv: list[str]) -> int:
         i = argv.index("--timeout")
         timeout = int(argv[i + 1])
         argv = argv[:i] + argv[i + 2:]
-    code, out = run(Path(argv[0] if argv else ".").resolve(), timeout)
+    require_clean = "--require-clean" in argv
+    argv = [a for a in argv if a != "--require-clean"]
+    code, out = run(Path(argv[0] if argv else ".").resolve(), timeout, require_clean)
     print(json.dumps(out, ensure_ascii=False))
     return code
 

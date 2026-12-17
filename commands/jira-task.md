@@ -1,8 +1,8 @@
 ---
 name: jira-task
-description: Main workflow command for Jira-integrated development. Routes to specialized skills based on the action argument. Usage /jira-task [action] [TASK-ID]. Actions epic, create, discover, init, start, approach, test-write, impl, verify, pr, done, report, status, auto, loop, clean. Triggers jira-task, jira task, create task, new task, discover requirements, init tasks, setup tasks, start task, begin task, approach task, write tests, implement task, verify task, review task, create PR, complete task, task report, clean worktree, set epic, epic scope, 에픽 설정, 이번 작업은 epic, 태스크 생성, 이슈 등록, 요구사항 수집, 현황 리포트, 작업 환경 세팅, 작업 시작, 접근 설계, 구현 시작, 테스트 먼저, 검증, 코드 리뷰, PR 만들어, 작업 완료, 워크트리 정리
+description: Main workflow command for Jira-integrated development. Routes to specialized skills based on the action argument. Usage /jira-task [action] [TASK-ID]. Actions epic, create, discover, init, start, refine, approach, test-write, impl, verify, pr, done, report, status, auto, loop, clean. Triggers jira-task, jira task, create task, new task, discover requirements, init tasks, setup tasks, start task, begin task, approach task, write tests, implement task, verify task, review task, create PR, complete task, task report, clean worktree, set epic, epic scope, 에픽 설정, 이번 작업은 epic, 태스크 생성, 이슈 등록, 요구사항 수집, 현황 리포트, 작업 환경 세팅, 작업 시작, 접근 설계, 구현 시작, 테스트 먼저, 검증, 코드 리뷰, PR 만들어, 작업 완료, 워크트리 정리
 user-invocable: true
-argument-hint: "[epic|create|discover|init|start|approach|test-write|impl|verify|pr|done|report|auto|loop|clean] [TASK-ID 또는 힌트/주제]"
+argument-hint: "[epic|create|discover|init|start|refine|approach|test-write|impl|verify|pr|done|report|auto|loop|clean] [TASK-ID 또는 힌트/주제]"
 allowed-tools:
   - Read
   - Write
@@ -21,8 +21,8 @@ Parse the user's argument to determine the action and task ID, then execute the 
 
 The argument format is: `[action] [TASK-ID 또는 힌트]`
 
-- **action**: One of `epic`, `create`, `discover`, `init`, `start`, `approach`, `test-write`, `impl`, `verify`, `pr`, `done`, `report`, `status`, `auto`, `loop`, `clean`. `plan`/`design`은 `approach`, `review`는 `verify`의 alias로 허용된다 (자동 라우팅). `test`·`merge`는 폐지 안내.
-- **TASK-ID**: Jira issue key (e.g., `PROJ-123`). Optional — if omitted, auto-detect from context. Not required for `epic`, `create`, `discover`, `init`, `report`, `status`, `loop`.
+- **action**: One of `epic`, `create`, `discover`, `init`, `start`, `refine`, `approach`, `test-write`, `impl`, `verify`, `pr`, `done`, `report`, `status`, `auto`, `loop`, `clean`. `plan`/`design`은 `approach`, `review`는 `verify`의 alias로 허용된다 (자동 라우팅). `test`·`merge`는 폐지 안내.
+- **TASK-ID**: Jira issue key (e.g., `PROJ-123`). Optional — if omitted, auto-detect from context. Not required for `epic`, `create`, `discover`, `init`, `report`, `status`, `loop`, `refine`.
 - For `create`, any text after the action is treated as an initial hint (자연어 설명) and passed to the skill as-is.
 - For `discover`, any text after the action (자연어 주제) 및 `--lite`, `--from <파일경로>` 등의 플래그는 원문 그대로 스킬에 위임된다.
 
@@ -143,10 +143,15 @@ Use the `Skill` tool: `Skill({ skill: "jira-integration:jira-task-auto", args: "
 
 다음 사람 게이트까지 자동 진행한다 — L2·L3는 approach 뒤 승인 대기에서, 승인 뒤에는 test-write → impl → verify 후 "리뷰 요청 준비됨"에서 멈춘다. draft 해제·머지·done은 포함하지 않는다.
 
-### `loop [prep|plan|build|sync]`
+### `refine [TASK-ID...] [--pull]`
+Use the `Skill` tool: `Skill({ skill: "jira-integration:jira-task-refine", args: "<refine 이후의 전체 인자를 그대로 전달>" })`
+
+실행 전에 L2·L3 이슈의 질문을 모아 받는다 — 세션이면 한 번에 묻고, 다른 사람이 답할 질문은 Jira 코멘트(`ANSWER Q-01 1`)로 받는다. 산출물·PR은 만들지 않는다. TASK-ID 없으면 큐의 approach 전 L2·L3 전부. `--pull`은 Jira 답 반영만.
+
+### `loop [prep|refine|plan|build|sync]`
 Use the `Skill` tool: `Skill({ skill: "jira-integration:jira-task-loop", args: "<loop 이후의 전체 인자를 그대로 전달>" })`
 
-init된 태스크 큐를 사람 게이트 단위 패스로 돈다 — prep(등급 일괄 확정) / plan(L2·L3 산출물 → 승인 대기) / build(test-write → impl → verify → 리뷰 요청 준비됨) / sync(PR 상태 → Jira, stacked 재정렬). 인자 없으면 prep → sync → plan → build. TASK-ID 불필요 (aggregate `.jira-context.json`의 큐 사용).
+init된 태스크 큐를 사람 게이트 단위 패스로 돈다 — prep(등급 일괄 확정) / refine(실행 전 질문 수확) / plan(L2·L3 산출물 → 승인 대기) / build(test-write → impl → verify → 리뷰 요청 준비됨) / sync(PR 상태 → Jira, stacked 재정렬). 인자 없으면 prep → sync → refine → plan → build. TASK-ID 불필요 (aggregate `.jira-context.json`의 큐 사용).
 
 ### `clean [TASK-ID ...] | --all | --list`
 Use the `Skill` tool: `Skill({ skill: "jira-integration:jira-task-clean", args: "<TASK-ID(s) 또는 --all 또는 --list>" })`

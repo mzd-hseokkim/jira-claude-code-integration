@@ -105,6 +105,11 @@ class TableTest(unittest.TestCase):
     def test_missing_table(self):
         self.assertEqual(m.parse_approver_table("# x\n## 검사\n"), {})
 
+    def test_jira_identity_alongside_login(self):
+        md = "## 승인자\n\n| 역할 | 계정 |\n|---|---|\n| 제품 책임자 | @po-kim (jira: po.kim@corp.com) |\n| 기술 책임자 | @tech-lee |\n"
+        self.assertEqual(m.parse_approver_table(md), {"제품 책임자": ["po-kim"], "기술 책임자": ["tech-lee"]})
+        self.assertEqual(m.parse_approver_jira(md), [{"role": "제품 책임자", "login": "po-kim", "jira": "po.kim@corp.com"}])
+
     def test_codeowners_skips_teams(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / ".github").mkdir()
@@ -167,6 +172,56 @@ class CheckTest(unittest.TestCase):
         # 다른 사람의 PR을 보는 계정, 로그인 계정을 모르는 경우
         self.assertEqual(self.run_check([], me="someone-else")[0], 1)
         self.assertEqual(self.run_check([], me="")[0], 1)
+
+    def test_worker_answers_without_being_listed(self):
+        url = "https://x.atlassian.net/browse/K-1?focusedCommentId=10"
+        self.set_questions([{"id": "Q-01", "text": "?", "options": [{"label": "A"}, {"label": "B"}],
+                             "answer": {"choice": "B", "source": "jira", "url": url, "by": "dev-choi"}}])
+        comment = {"author": {"accountId": "acc-me"}, "body": "ANSWER Q-01 2"}
+        me = [{"role": "작업 담당자", "login": "dev-choi", "jira": "acc-me"}]
+        with mock.patch.object(m, "jira_comment", return_value=comment), mock.patch.object(m, "worker_accounts", return_value=me):
+            self.assertEqual(self.run_check([], me="dev-choi")[0], 0)
+
+    def test_who_can_answer(self):
+        with mock.patch.object(m, "current_login", return_value="dev-choi"):
+            def who(artifact, agents=AGENTS, **ctx):
+                return m.answerers(ctx, agents)({"artifact": artifact})
+            self.assertEqual(who("impl", level="L2"), {"dev-choi", "tech-lee", "arch-park"})
+            self.assertEqual(who("spec", level="L2"), {"dev-choi", "tech-lee", "arch-park", "po-kim"})
+            self.assertEqual(who("spec", level="L3"), {"po-kim"})
+            self.assertEqual(who("plan", level="L2", riskSignals=[1]), {"tech-lee", "arch-park"})
+            for kw in ({"level": "L3"}, {"level": "L2", "riskSignals": [1]}):   # 표가 없으면 본인
+                self.assertEqual(who("spec", "", **kw), {"dev-choi"})
+
+    def test_approver_table_is_read_from_base(self):
+        git(self.d, "checkout", "-q", "-b", "feature/K-1")
+        Path(self.d, "AGENTS.md").write_text(AGENTS.replace("@tech-lee", "@tech-lee @dev-choi"), encoding="utf-8")
+        self.assertEqual(self.run_check([], risk=True, me="dev-choi")[0], 1)
+        git(self.d, "commit", "-qam", "승인자 표 수정")
+        self.assertEqual(self.run_check([], risk=True, me="dev-choi")[0], 1)
+
+    def test_risk_signals_cannot_be_overridden(self):
+        Path(self.d, ".jira-context.json").write_text(
+            json.dumps({"branch": "feature/K-1", "level": "L2", "riskSignals": [1]}), encoding="utf-8")
+        self.assertEqual(self.run_check([], risk=False, me="dev-choi")[0], 1)
+
+    def test_jira_answer_is_checked_against_the_comment(self):
+        url = "https://x.atlassian.net/browse/K-1?focusedCommentId=10"
+        agents = AGENTS.replace("@po-kim", "@po-kim (jira: acc-po)")
+        Path(self.d, "AGENTS.md").write_text(agents, encoding="utf-8")
+        git(self.d, "commit", "-qam", "jira 계정")
+        self.set_questions([{"id": "Q-01", "text": "?", "options": [{"label": "A"}, {"label": "B"}],
+                             "answer": {"choice": "B", "source": "jira", "url": url, "by": "po-kim"}}])
+
+        def code(comment):
+            with mock.patch.object(m, "jira_comment", return_value=comment):
+                return self.run_check([], me="dev-choi")[0]
+        po = {"accountId": "acc-po"}
+        self.assertEqual(code({"author": po, "body": "ANSWER Q-01 2"}), 0)
+        self.assertEqual(code({"author": po, "body": "ANSWER Q-01 1"}), 1)
+        with mock.patch.object(m, "worker_accounts", return_value=[]):
+            self.assertEqual(code({"author": {"accountId": "other"}, "body": "ANSWER Q-01 2"}), 1)
+        self.assertEqual(code(None), 1)
 
     def test_self_mode_needs_committed_artifacts(self):
         git(self.d, "rm", "-q", "--cached", "work/K-1/plan.md")
@@ -252,6 +307,7 @@ class CheckTest(unittest.TestCase):
 
     def test_no_table_falls_back_with_warning(self):
         Path(self.d, "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+        git(self.d, "commit", "-qam", "표 없음")
         code, out = self.run_check([("dev-choi", f"APPROVE plan {self.sha}")])
         self.assertEqual(code, 0, out)
         self.assertTrue(out["warnings"])
@@ -349,6 +405,20 @@ class LintSpecTest(unittest.TestCase):
         spec = SPEC_GOOD.replace("@po-kim(https://github.com/o/r/pull/1#issuecomment-2, 2026-12-04)", "에이전트 제안")
         rules = [f["rule"] for f in m.lint_spec("spec.md", spec, "버그", INTENT_OPEN)]
         self.assertEqual(rules, ["decision-format", "open-questions"])
+
+    def test_jira_and_delegated_decisions_pass_lint_and_warn_in_check(self):
+        """refine이 Jira로 받은 답·사전 위임도 결정 기록이다 — 형식 검사 통과, PR 밖 URL이라 check는 경고만."""
+        jira = "https://x.atlassian.net/browse/K-1?focusedCommentId=10"
+        spec = (SPEC_GOOD.replace("https://github.com/o/r/pull/1#issuecomment-1", jira)
+                .replace("https://github.com/o/r/pull/1#issuecomment-2, 2026-12-04)", jira + ", 2026-12-04) — 위임"))
+        self.assertEqual(m.lint_spec("spec.md", spec, "Bug", INTENT_OPEN), [])
+        agents = "## 승인자\n\n| 역할 | 담당 |\n|---|---|\n| 제품 책임자 | @po-kim (jira: acc-po) |\n"
+        comment = {"author": {"accountId": "acc-po"}, "body": "ANSWER Q-01 1"}
+        with mock.patch.object(m, "jira_comment", return_value=comment):
+            self.assertEqual(m.decision_errors(spec, {"number": 1, "comments": []}, agents), ([], []))
+            self.assertEqual(len(m.decision_errors(spec.replace("@po-kim", "@other"), {"number": 1}, agents)[0]), 2)
+        with mock.patch.object(m, "jira_comment", return_value=None):
+            self.assertIn("Jira에 없다", m.decision_errors(spec, {"number": 1}, agents)[0][0])
 
     def test_cli_key_reads_issuetype_and_intent(self):
         with tempfile.TemporaryDirectory() as d:

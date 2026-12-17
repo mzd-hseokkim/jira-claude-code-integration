@@ -4,6 +4,40 @@
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-18
+
+### Added
+- `jira-cli.py answers ask <KEY>`: 답 없는 질문을 이슈 코멘트 하나로 올린다. 무인 실행과 Codex runner도 이 명령으로 묻는다.
+- run-log 한 줄에 auto가 어디서 왜 멈췄는지 남긴다: `stoppedAt`(멈춘 단계), `awaitingKind`(승인 대기·답변 대기), `artifact`, `gateDetail`, `questions`(답 있는·없는 질문 개수와 산출물별 개수, 본문 없음), `prUrl`, `completedSteps`, `costUsd`·`durationSec`(실행기가 알 때). 외부 실행기가 읽는 계약이라 `schemaVersion`(현재 2)을 둔다. 스키마와 완주율·멈춤 사유 분포·권장안 채택률 같은 지표 정의는 `docs/run-log/README.md`에 있다.
+- 질문에 물은 시각(`askedAt`)과 처음 답한 시각(`answeredAt`)이 자동으로 기록된다. 질문 응답 시간을 잴 수 있다.
+- `/jira-task refine [KEY...]`: 실행 전에 L2·L3 이슈의 질문을 모아 받는다. 이슈·첨부·요구사항 문서를 읽고 사람이 정해야 할 것을 고르지만 산출물·PR은 만들지 않는다. 본인이 답할 질문은 여러 이슈 것을 모아 한 번에 묻고, 다른 사람이 답할 질문은 Jira 코멘트 `## Questions Pending`으로 남긴다. 이슈당 6건까지 묻는다(실행 중 질문은 지금처럼 3건).
+- Jira 코멘트로 답을 받는다: `ANSWER Q-01 2 메모: <덧붙일 말>`. `jira-cli.py answers pull <KEY>`가 답을 context에 반영한다. 작업 담당자 본인과, AGENTS.md "## 승인자" 표의 계정 칸에 `@<gh-login> (jira: <accountId 또는 email>)`처럼 Jira 계정을 함께 적은 사람의 답만 인정하고, 질문하기 전에 단 코멘트는 무시한다. 에이전트는 답 줄이 든 코멘트를 쓸 수 없다(`jira-cli.py comment`가 거부).
+- `/jira-task loop`에 refine 패스를 더했다. 인자 없이 돌리면 `prep → sync → refine → plan → build`.
+- 무인 실행: 환경 변수 `JIRA_TASK_HEADLESS=1`이면 `/jira-task auto`는 사람에게 묻지 않는다. 등급이 없으면 `level_unconfirmed`로 끝나고, 사람이 답할 질문은 Jira 코멘트 `## Questions Pending`으로 남긴다. 외부 실행기가 읽을 결과 필드, 상태별 다음 행동, 재개 신호(`answers pull`의 `all_answered`, `sdlc-gate.py check`의 exit code)를 `docs/run-log/README.md` "외부 실행기 계약"에 정리했다.
+- 질문의 사전 위임: 이슈 Jira 코멘트에 `DELEGATE defaultable` 한 줄을 남기면 `defaultable`로 분류된 질문은 권하는 선택지로 진행한다. 답은 `source: "delegated"`로 기록되고, spec "결정 사항"에 위임 코멘트를 출처로 ` — 위임`을 붙여 적는다. 승인 요청의 "에이전트가 정한 것"과 PR 본문 "변경 내용"에 한 줄씩 드러난다. 위임 줄도 그 질문에 답할 수 있는 사람이 남겨야 인정한다. `blocking` 질문은 위임과 관계없이 답을 기다린다.
+
+### Changed
+- `/jira-task auto`의 테스트 작성·구현·검증·수정 단계가 사람 확인이 필요한 지점에 오면 중단(`aborted`)하지 않고 질문을 남긴 뒤 답변 대기(`awaiting_answers`)로 멈춘다. 대화 세션이면 그 자리에서 묻고 멈춘 단계부터 이어 간다. 답이 기록된 뒤 `/jira-task auto`를 다시 실행해도 그 단계부터 이어 간다. 전에는 실패로 끝나 사람이 원인을 읽고 단계를 직접 실행해야 했다.
+- 질문에 분류(`class: blocking | defaultable`)와 이유를 붙인다. 기준은 `skills/_shared/question-class.md`.
+- `/jira-task loop`는 태스크마다 묻지 않고 질문을 모아 리포트 "질문 답변 대기"에 보여 준 뒤 한 번에 묻는다.
+- Codex runner(`auto-codex.js`)도 답변 대기를 보여 주고, 답을 기록하는 명령을 안내한다.
+- `/jira-task auto`가 sub-agent를 띄우기 전에 답 없는 질문을 확인한다(Ready 확인). Jira 답을 먼저 반영하고, 본인이 답할 질문은 그 자리에서 묻는다. 그래도 남으면 sub-agent 없이 답변 대기로 멈춘다. 전에는 approach sub-agent가 떠서 같은 질문으로 다시 멈췄다. Codex runner도 같다.
+- approach는 refine이 받은 답을 다시 묻지 않고 spec "결정 사항"에 옮긴다. Jira로 받은 답은 그 코멘트가 결정 기록의 출처다.
+
+- 다른 사람이 답할 질문은 PR이 아니라 Jira 이슈에 올리고, 답도 Jira에서만 읽는다. 받은 답은 에이전트가 PR 코멘트 `## 결정 기록`으로 남긴다. 질문을 기다리는 상태는 `awaiting_answers` 하나로 합쳤다.
+- 승인자 표는 base 브랜치의 `AGENTS.md`에서 읽는다. 작업 브랜치에서 고친 표는 머지된 뒤에 적용된다.
+- 작업 담당자 본인(설정한 Jira 토큰의 주인)이 Jira에 단 답은 승인자 표 없이 반영한다. 표는 다른 사람이 정해야 하는 작업에만 필요하다.
+- 답한 사람이 그 산출물의 승인자가 아니면 반영하지 않는다. 사전 위임은 이미 물은 질문에만 적용하고, 위험 신호가 있는 이슈에는 적용하지 않는다.
+
+### Fixed
+- 승인 확인이 Jira 답을 실제 코멘트와 대조한다. 에이전트가 답을 직접 써 넣거나 없는 코멘트를 결정 기록으로 적으면 통과하지 못한다. Jira 답은 `answers pull`만 기록할 수 있고, 이미 물은 질문의 선택지는 바꿀 수 없다.
+- 줄바꿈이 다르거나 목록·코드 서식으로 적은 답을 읽지 못하던 문제를 고쳤다. 뜻이 분명하지 않은 답은 추측하지 않고 이유를 알린다. 코멘트가 100건을 넘어도 모두 읽는다.
+- `/jira-task auto`가 검증에 실패한 작업을 완료로 끝내던 문제를 고쳤다. 전에는 검증 sub-agent가 단계를 기록했다고 보고하기만 하면 통과로 봤다. 이제 판정 수치로 통과를 계산하고, 수치와 기록이 어긋나면 한 번 다시 검증한 뒤 그래도 어긋나면 중단한다. 수치는 통과인데 기록만 빠졌을 때 고칠 것 없이 수정 단계를 돌리던 문제도 함께 고쳤다.
+- `verify` 단계는 근거가 맞을 때만 기록된다: 구현 기록, 통과한 판정 수치, 같은 코드로 통과한 검사 명령, 커밋하지 않은 파일 없음, push 완료. 하나라도 어긋나면 `jira-context-update.py`가 거부하고 이유를 알린다.
+- 커밋하지 않은 파일 덕분에 검사를 통과하던 문제를 고쳤다. 검증 단계는 커밋하지 않은 파일이 있으면 검사를 돌리지 않고 미통과로 처리한다.
+- L2·L3에서 승인 확인이 통과가 아니면 구현으로 넘어가지 않는다.
+- 실패한 테스트가 하나도 없거나 테스트 파일보다 오래된 보고서를 "올바른 이유로 실패함"으로 판정하지 않는다. 회귀 방지 테스트만 썼으면 `--guards-only`로 밝힌다.
+
 ## [0.89.0] - 2026-12-12
 
 ### Changed

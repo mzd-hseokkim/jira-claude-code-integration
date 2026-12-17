@@ -1,8 +1,8 @@
 ---
 name: jira-task-loop
-description: "Drain the initialized Jira task queue in passes around human gates — prep (confirm levels), plan (L2/L3 artifacts → approval wait), build (test-write → impl → verify), sync (PR state → Jira, restack). Triggers: jira-task loop; 루프 실행, 큐 소진."
+description: "Drain the initialized Jira task queue in passes around human gates — prep (confirm levels), refine (harvest questions before execution), plan (L2/L3 artifacts → approval wait), build (test-write → impl → verify), sync (PR state → Jira, restack). Triggers: jira-task loop; 루프 실행, 큐 소진."
 user-invocable: false
-argument-hint: "[prep|plan|build|sync]"
+argument-hint: "[prep|refine|plan|build|sync]"
 allowed-tools:
   - Read
   - Edit
@@ -26,11 +26,12 @@ init된 태스크 큐를 **사람 게이트 단위의 패스**로 돈다. `auto`
 | 패스 | 대상 | 하는 일 |
 |---|---|---|
 | `prep` | 등급 없는 태스크 | 등급을 표로 제안하고 한 번에 확정 |
+| `refine` | L2·L3 중 approach 전이고 질문을 아직 모으지 않은 태스크 | 질문을 한 번에 모아 받는다(`jira-task-refine`). 답이 남은 태스크는 plan 패스에서 auto가 sub-agent 없이 건너뛴다 |
 | `plan` | L2·L3 중 plan 승인 전 | 태스크마다 auto → 승인 대기. 승인자가 본인이면 리뷰 요청 준비됨까지 (L1은 건너뜀) |
 | `build` | L1 + plan 승인된 L2·L3 | 태스크마다 auto → 리뷰 요청 준비됨 |
 | `sync` | PR이 있는 태스크 | PR 상태 → Jira 반영(검토 중·완료), stacked 브랜치 재정렬 |
 
-인자 없이 부르면 `prep → sync → plan → build` 순서로 모두 돈다. 패스 이름을 주면 그 패스만 돈다.
+인자 없이 부르면 `prep → sync → refine → plan → build` 순서로 모두 돈다. 패스 이름을 주면 그 패스만 돈다.
 
 - 에이전트 코드는 PR로만 들어간다. 로컬 병합, draft 해제, 머지는 하지 않는다(SD-COM-AUT-005, ROL-005).
 - **태스크-로컬 실패는 격리하고 계속, 시스템 실패만 전체 중단**(Step 6). 설계: `tasks/loop-quarantine-design.md`, `tasks/sdlc-alignment-design.md` §9.
@@ -46,7 +47,7 @@ init된 태스크 큐를 **사람 게이트 단위의 패스**로 돈다. `auto`
 5. 스크립트 경로를 1회 해석한다: `Read skills/_shared/script-lookup.md`의 Batch Lookup으로 `jira-cli.py sdlc-gate.py jira-context-update.py append-run-log.py`.
 
 ```
-🔁 Loop: <N>개 태스크 — 패스: <prep → sync → plan → build | 지정 패스>
+🔁 Loop: <N>개 태스크 — 패스: <prep → sync → refine → plan → build | 지정 패스>
 ```
 
 ## Step 2: prep — 등급 일괄 확정
@@ -89,6 +90,10 @@ python3 "<jira-context-update.py>" <KEY> - - "<worktree ctx>" "<aggregate>" --pa
 재정렬로 커밋 SHA가 바뀌므로 context `testWrite.commit`도 `git log --format=%h --grep='^test(<KEY>)' origin/<base>..feature/<KEY> | tail -1`로 다시 기록한다.
 
 worktree가 dirty이거나 rebase가 충돌하면 `git -C "<worktreePath>" rebase --abort 2>/dev/null || true` 후 격리 `restack-conflict`. 앞 PR이 아직 열려 있으면 그대로 둔다.
+
+## Step 3.5: refine — 실행 전 질문
+
+대상: `level`이 L2·L3이고 `completedSteps`에 `approach`가 없고 worktree context에 `questions`가 없는 태스크. 대상 KEY를 모아 `Skill({ skill: "jira-integration:jira-task-refine", args: "<KEY> <KEY> ..." })`를 한 번 부른다. 이미 질문이 있는 태스크 가운데 Jira로 물은 것이 있으면 이어서 `args: "--pull <KEY>..."`로 답을 반영한다. refine의 요약 표는 Step 8 리포트의 "질문 답변 대기"에 합친다.
 
 ## Step 4: plan — 산출물과 승인 요청
 
@@ -156,12 +161,13 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
 ## Step 7: auto 실행 절차 (plan·build 공통)
 
 1. **세션 cwd를 worktree로**: Bash `cd`가 아니라 `EnterWorktree({ path: "<worktreePath>" })`. auto launcher의 Read와 Workflow stage agent는 세션 cwd를 본다. EnterWorktree 안에서는 auto 호출과 단순 명령만 하고, git 재정렬·aggregate Edit은 `ExitWorktree({ action: "keep" })`로 main에 돌아와서 한다.
-2. `Skill({ skill: "jira-integration:jira-task-auto", args: "<KEY>" })` — 등급이 있으므로 auto는 묻지 않는다.
+2. `Skill({ skill: "jira-integration:jira-task-auto", args: "<KEY> --no-ask" })` — 등급이 있고 `--no-ask`라 auto는 묻지 않는다. 질문은 Step 8에서 태스크를 모아 한 번에 묻는다.
 3. auto가 렌더링한 Workflow 반환 객체의 `status`/`failedStage`/`reason`으로 결과를 판정한다. EnterWorktree 격리 안에서는 메인 레포 경로에 쓰는 run-log 기록이 막히므로, `<REPO_ROOT>/docs/run-log/_index.jsonl`에 이 taskId의 새 줄이 없으면 4에서 main에 돌아온 뒤 같은 반환 객체로 `append-run-log.py <KEY> - "<worktree ctx>" "<REPO_ROOT>/docs/run-log"`를 대신 실행한다.
 
 | auto status | 처리 |
 |---|---|
-| `awaiting_approval` | 리포트 "plan 승인 대기" (`awaitingKind=answers`면 같은 칸에 "질문 답변 필요"로) |
+| `awaiting_approval` | 리포트 "plan 승인 대기" |
+| `awaiting_answers` | 리포트 "질문 답변 대기" (격리하지 않는다 — 사람 게이트) |
 | `awaiting_decision` | 리포트 "plan 승인 대기" 칸에 "결정 필요: <decision>"으로 (격리하지 않는다 — 사람 게이트) |
 | `completed` | 리포트 "draft 해제 대기" |
 | `level_unconfirmed` | 리포트 "등급 확정 대기" |
@@ -187,12 +193,16 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
 3. draft 해제 대기 (리뷰 요청 준비됨)
    <KEY>  <PR URL> — AC <n>/<n> 충족. 확인 후 `gh pr ready <번호>`
    <KEY>  <PR URL> — stacked on <앞 KEY>
-4. 격리
+4. 질문 답변 대기
+   <KEY>  <Q-NN> <질문 요지> (<stage 또는 산출물>) — <이 세션에서 답하기 | Jira 코멘트 URL>
+5. 격리
    <KEY>  [<kind>] <사유> — 권장: <아래 표>
 
 sync 결과: 완료 <KEY...> / 검토 중 <KEY...> / 재정렬 <KEY...>
 ─────────────────────────────────────────
 ```
+
+**질문 모아 묻기**: "질문 답변 대기"에 `via`가 `session`이고 답 없는 질문이 있으면 리포트 뒤에 태스크를 가리지 않고 모아 `AskUserQuestion`으로 묻는다(호출당 4문항, 질문 앞에 `[<KEY>]`). 답마다 그 태스크 worktree context에 `--questions '{"id":"<Q-NN>","answer":{"choice":"…","note":"…","source":"session"}}'`로 기록하고, 다 받으면 "`/jira-task loop`를 다시 실행하면 답한 태스크가 멈춘 단계부터 이어 갑니다"로 끝낸다.
 
 | kind | 권장 |
 |---|---|

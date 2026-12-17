@@ -43,11 +43,12 @@ allowed-tools:
 
 검사 통과 여부는 스크립트의 exit code로 정한다. 명령은 프로젝트 `AGENTS.md`가 정한다(표준 ai-kit의 "## 검사").
 ```bash
-python3 "<scripts>/verify-checks.py" "<worktree>" > "<scratchpad>/verify-checks.json"; echo "exit=$?"   # Bash timeout 600000 (스크립트가 540초에 스스로 끝낸다)
+python3 "<scripts>/verify-checks.py" "<worktree>" --require-clean > "<scratchpad>/verify-checks.json"; echo "exit=$?"   # Bash timeout 600000 (스크립트가 540초에 스스로 끝낸다)
 ```
-- **exit 0** (`pass`): Step 2로. JSON의 `command`·`durationSec`을 검증 세션에 넘긴다. `cached: true`면 같은 작업 트리에서 이미 통과한 결과를 재사용한 것이다.
+- **exit 0** (`pass`): Step 2로. JSON의 `command`·`durationSec`을 검증 세션에 넘긴다. `cached: true`면 같은 작업 트리에서 이미 통과한 결과를 재사용한 것이다. `baseCommand`가 있으면 이 브랜치가 검사 명령을 바꾼 것이므로 "직접 확인할 것"에 "검사 명령 변경: <이전> → <지금>"을 넣는다.
 - **exit 2** (`none`, 명령 없음): Step 2로. 검증 세션이 기존 방식으로 명령을 찾고, "직접 확인할 것"에 "AGENTS.md에 검사 명령 없음"을 넣는다. 완료 요약 맨 끝에 `⚠️ AGENTS.md에서 검사 명령을 찾지 못해 검증 세션이 명령을 추측해 실행했습니다. "## 프로젝트 정보"에 \`- 검사 명령: \`<명령>\`\` 한 줄을 추가하세요.`를 붙인다.
 - **exit 3** (`timeout`): 검사가 540초 안에 끝나지 않아 스크립트가 프로세스를 끝낸 것이다. 실행 환경 문제와 같이 처리하되(검증 없음, 역할 표시만 지우고 멈춤), 안내는 "검사 명령(`command`)이 <durationSec>초 안에 끝나지 않았습니다. AGENTS.md `## 프로젝트 정보`에 verify용으로 범위를 줄인 `- 검사 명령: …`을 지정하세요(전체 검사는 CI에 둡니다)"로 한다. 같은 명령으로 다시 실행하라고 안내하지 않는다. auto wrapper면 result=failed, failureReason="검사 시간 초과: <command>".
+- **exit 1, `status`가 `dirty`**: 커밋하지 않은 파일이 있다. PR에는 없는 코드라 검사를 돌리지 않았다. 파일을 지우거나 커밋하지 말고 아래 "코드 문제"로 처리한다. `unmet`에는 `outputTail`의 줄을 그대로 옮긴다.
 - **exit 1** (`fail`): Step 2를 하지 않는다. `outputTail`을 읽어 원인을 나눈다.
   - **실행 환경 문제**(Docker 미실행, JDK·런타임·bash 없음, 의존성 내려받기·네트워크 실패처럼 코드를 고쳐도 풀리지 않는 것. Bash 도구가 끊겨 `exit=` 줄이 없을 때도 여기에 넣는다): 검증이 일어나지 않았으므로 Step 3~5(review-log 포함)를 하지 않고 역할 표시만 지운 뒤(`--patch '{"activeRole":null}'`) 원인 한 줄과 명령을 알리고 멈춘다. "환경을 고친 뒤 `/jira-task verify <TASK-ID>`를 다시 실행하세요". auto wrapper면 result=failed, failureReason="검사 환경 문제: <원인>".
   - **코드 문제**: 아래를 검증 결과로 삼아 Step 3부터 진행한다(결과: 검증 미통과).
@@ -113,9 +114,10 @@ set -e
 ```bash
 python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> verify "-" \
     "<worktree>/.jira-context.json" "<repoRoot>/.jira-context.json" \
-    --patch '{"activeRole":null,"verifyResult":{"result":"검증 통과","acMet":<n>,"acTotal":<n>,"acUnverified":<n>,"issueResolved":"<resolved|unresolved|unverified|n/a>"}}'
+    --patch '{"activeRole":null,"verifyResult":{"result":"검증 통과","acMet":<n>,"acTotal":<n>,"acUnverified":<n>,"acUnmet":<n>,"criticalCount":<n>,"issueResolved":"<resolved|unresolved|unverified|n/a>"}}'
 # 미통과: step 자리에 "-"를 주고 같은 patch(result만 "검증 미통과")
 ```
+통과 기록은 스크립트가 수치, 커밋하지 않은 파일, push, 검사 통과 기록을 확인하고 어긋나면 거부한다(exit 2). push가 빠진 것이면 push하고 다시 기록한다. 그 밖의 이유면 통과로 보고하지 않고 그 이유를 결과에 적는다(auto면 `unmet`).
 
 **검증 통과:**
 ```

@@ -239,5 +239,152 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(rc, 2)
 
 
+AGENTS_JIRA = """# 프로젝트
+
+## 승인자
+
+| 역할 | 계정 |
+|---|---|
+| 제품 책임자 | @po-kim (jira: po.kim@corp.com) |
+| 기술 책임자 | @tech-lee (jira: 5b10ac8d82e05b22cc7d4ef5), @dev-park |
+"""
+
+
+def _q(qid, cls="blocking", asked="2026-12-17T01:00:00Z"):
+    return {"id": qid, "text": f"{qid}?", "artifact": "spec" if cls == "blocking" else "plan", "via": "jira", "origin": "refine", "class": cls, "askedAt": asked,
+            "options": [{"label": "권장안"}, {"label": "대안"}]}
+
+
+def _cm(cid, body, email=None, account=None, created="2026-12-17T11:00:00.000+0900"):
+    return {"id": cid, "body": body, "created": created,
+            "author": {"displayName": "x", "emailAddress": email, "accountId": account or "acc-" + cid}}
+
+
+class AnswersPullTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        (self.root / "AGENTS.md").write_text(AGENTS_JIRA, encoding="utf-8")
+        self.ctx = self.root / ".jira-context.json"
+        load = m._load_script
+
+        def no_network(name):
+            mod = load(name)
+            if name == "sdlc-gate.py":
+                mod.current_login = lambda: "dev-park"   # 실제 gh 계정을 읽지 않는다
+            return mod
+        patcher = mock.patch.object(m, "_load_script", no_network)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def pull(self, questions, comments):
+        self.ctx.write_text(json.dumps({"taskId": "T-1", "questions": questions}), encoding="utf-8")
+        c = m.Client(CREDS)
+        c.request = lambda method, path, **k: {"accountId": "ACC-ME"} if path.endswith("/myself") else {"comments": comments}
+        out = m.cmd_answers(c, ["pull", "T-1"], {"ctx": str(self.ctx)})
+        return out, json.loads(self.ctx.read_text(encoding="utf-8"))["questions"]
+
+    def test_answer_from_mapped_approver_is_recorded(self):
+        out, qs = self.pull([_q("Q-01"), _q("Q-02")],
+                            [_cm("10", "ANSWER Q-01 2 메모: 팀 리뷰 요청은 빼 주세요", email="PO.KIM@corp.com")])
+        self.assertEqual(out["applied"], ["Q-01"])
+        self.assertEqual((out["all_answered"], out["open"]), (False, ["Q-02"]))
+        a = qs[0]["answer"]
+        self.assertEqual((a["choice"], a["note"], a["source"], a["by"]), ("대안", "팀 리뷰 요청은 빼 주세요", "jira", "po-kim"))
+        self.assertEqual(a["url"], "https://x.atlassian.net/browse/T-1?focusedCommentId=10")
+        self.assertIn("answeredAt", qs[0])
+
+    def test_worker_answers_own_task_without_table(self):
+        (self.root / "AGENTS.md").write_text("# 안내\n", encoding="utf-8")
+        out, qs = self.pull([_q("Q-01")], [_cm("14", "ANSWER Q-01 2", account="acc-me")])
+        self.assertEqual((out["all_answered"], qs[0]["answer"]["by"]), (True, "dev-park"))
+        out, _ = self.pull([_q("Q-01")], [_cm("15", "ANSWER Q-01 2", account="someone")])
+        self.assertEqual((out["all_answered"], len(out["ignored"])), (False, 1))
+
+    def test_unmapped_author_and_old_comment_ignored(self):
+        out, qs = self.pull([_q("Q-01")], [
+            _cm("11", "ANSWER Q-01 1", email="someone@corp.com"),
+            _cm("12", "ANSWER Q-01 1", account="5b10ac8d82e05b22cc7d4ef5", created="2026-12-17T09:00:00.000+0900"),
+        ])
+        self.assertEqual(out["applied"], [])
+        self.assertEqual(len(out["ignored"]), 2)
+        self.assertNotIn("answer", qs[0])
+
+    def test_delegation_answers_only_defaultable(self):
+        out, qs = self.pull([_q("Q-01", "defaultable"), _q("Q-02", "blocking")],
+                            [_cm("13", "진행합니다\nDELEGATE defaultable", account="5b10ac8d82e05b22cc7d4ef5")])
+        self.assertEqual((out["delegated"], out["open"]), (["Q-01"], ["Q-02"]))
+        self.assertEqual((qs[0]["answer"]["choice"], qs[0]["answer"]["source"], qs[0]["answer"]["by"]),
+                         ("권장안", "delegated", "tech-lee"))
+
+    def _collect(self, body, q=None, **kw):
+        approvers = [{"role": "제품 책임자", "login": "po-kim", "jira": "po"}]
+        return m.collect_answers([q or _q("Q-01"), _q("Q-02")], [_cm("20", body, account="po")], approvers, "https://x", "T-1", **kw)
+
+    def test_ask_posts_once_and_records_url(self):
+        qs = [{**_q("Q-01"), "via": "session"}, _q("Q-02", "defaultable"), {**_q("Q-03"), "answer": {"choice": "대안"}}]
+        self.ctx.write_text(json.dumps({"taskId": "T-1", "level": "L2", "questions": qs}), encoding="utf-8")
+        posted = []
+        c = m.Client(CREDS)
+        c.request = lambda method, path, body=None, **k: posted.append(body["body"]) or {"id": "77"}
+        ask = lambda **o: m.cmd_answers(c, ["ask", "T-1"], {"ctx": str(self.ctx), **o})
+        self.assertEqual(ask()["asked"], ["Q-02"])
+        self.assertEqual(ask(all=True)["asked"], ["Q-01"])
+        self.assertEqual(ask(all=True), {"key": "T-1", "asked": [], "url": None})
+        self.assertEqual(len(posted), 2)
+        self.assertIn("@tech-lee", posted[0])
+        self.assertEqual(m.parse_answers("\n".join(posted)), ([], False, []))   # 안내문이 답으로 읽히지 않는다
+        saved = json.loads(self.ctx.read_text(encoding="utf-8"))["questions"]
+        self.assertEqual([(q["via"], q.get("commentUrl", "")[-2:]) for q in saved], [("jira", "77"), ("jira", "77"), ("jira", "")])
+
+    def test_answer_line_variants(self):
+        for body in ("ANSWER Q-01 2\r\nANSWER Q-02 1\r\n", "{{ANSWER Q-01 2}}\n* ANSWER Q-02 1", "> ANSWER Q-01: 2\n1. ANSWER Q-2 1번",
+                     "ANSWER Q-01 2 좋습니다\nanswer q-02 1."):
+            entries, _, ignored = self._collect(body)
+            self.assertEqual([(e["id"], e["answer"]["choice"]) for e in entries], [("Q-01", "대안"), ("Q-02", "권장안")], body)
+            self.assertEqual(ignored, [], body)
+
+    def test_unclear_answer_is_reported_not_guessed(self):
+        for body in ("ANSWER Q-01 1 말고 2", "ANSWER Q-01 1 또는 2", "ANSWER Q-01 권장안으로"):
+            entries, _, ignored = self._collect(body)
+            self.assertEqual(entries, [], body)
+            self.assertIn("형식을 읽지 못했다", ignored[0]["reason"], body)
+
+    def test_delegation_needs_exact_line_after_question_and_no_risk(self):
+        q = _q("Q-01", "defaultable")
+        self.assertEqual(self._collect("DELEGATE defaultable", q)[1], ["Q-01"])
+        self.assertEqual(self._collect("DELEGATE defaultable 하지 마세요", q)[1], [])
+        self.assertEqual(self._collect("DELEGATE defaultable", _q("Q-01", "defaultable", asked="2026-12-18T01:00:00Z"))[1], [])
+        self.assertEqual(self._collect("DELEGATE defaultable", q, risk=True)[1], [])
+
+    def test_only_approver_of_artifact_can_answer(self):
+        entries, _, ignored = self._collect("ANSWER Q-01 1", {**_q("Q-01"), "artifact": "plan"}, allowed=lambda q: {"tech-lee"})
+        self.assertEqual(entries, [])
+        self.assertIn("승인자가 아니다", ignored[0]["reason"])
+
+    def test_changed_answer_is_reported(self):
+        q = {**_q("Q-01"), "answer": {"choice": "권장안"}, "answeredAt": "2026-12-17T01:30:00Z"}
+        entries, _, ignored = self._collect("ANSWER Q-01 2", q)
+        self.assertEqual(entries, [])
+        self.assertIn("이미 다른 답", ignored[0]["reason"])
+
+    def test_reads_every_comment_page(self):
+        pages = {0: [_cm(str(i), "잡담") for i in range(100)], 100: [_cm("999", "ANSWER Q-01 1")]}
+        c = m.Client(CREDS)
+        c.request = lambda method, path, query: {"comments": pages[query["startAt"]], "total": 101}
+        self.assertEqual(len(m._all_comments(c, "T-1")), 101)
+
+    def test_comment_rejects_answer_and_delegate_lines(self):
+        c, calls = CommandTest._client(self, [])
+        for body in ("답합니다\nANSWER Q-01 1", "DELEGATE defaultable", "- ANSWER Q-01 1", "1. `ANSWER Q-01 1`", "* DELEGATE defaultable",
+                     "ANSWER Q-01 권장안"):
+            with self.assertRaises(SystemExit):
+                m.cmd_comment(c, ["T-1", body], {})
+        self.assertEqual(calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()

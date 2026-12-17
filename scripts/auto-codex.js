@@ -140,6 +140,46 @@ function approvalLine(taskId, artifact) {
   return sha ? `APPROVE ${name} ${sha}` : `APPROVE ${name} <SHA>`
 }
 
+function openQuestions(ctx) {
+  return (ctx.questions || []).filter((q) => !q.answer)
+}
+
+const QUESTION_STAGES = ['start', 'test-write', 'impl', 'verify', 'verify-fix']
+
+function answersCli(sub, taskId, ctxFile, ...extra) {
+  const py = spawnSync(process.env.PYTHON || 'python3',
+    [path.join(__dirname, 'jira-cli.py'), 'answers', sub, taskId, '--ctx', ctxFile, ...extra], { encoding: 'utf8' })
+  if (py.status !== 0) console.log(`⚠ Jira ${sub === 'ask' ? '질문 올리기' : '답 반영'} 실패 — ${(py.stderr || '').trim().split('\n').pop()}`)
+}
+
+// 멈춘 뒤 남은 질문을 Jira에 올린다. 사람이 없는 실행이면 session 질문도 올린다 (이미 올린 질문은 명령이 건너뛴다)
+function askOpen(taskId, ctxFile) {
+  const headless = process.env.JIRA_TASK_HEADLESS === '1'
+  const open = openQuestions(readJson(ctxFile) || {}).filter((q) => !q.commentUrl && (headless || q.via === 'jira'))
+  if (open.length) answersCli('ask', taskId, ctxFile, ...(headless ? ['--all'] : []))
+}
+
+// Ready 확인 — 답 없는 질문이 있으면 codex를 띄우지 않고 멈춘다 (auto launcher Step 3.5와 같은 규칙)
+function readyCheck(taskId, ctxFile, ctx, level) {
+  let open = openQuestions(ctx)
+  if (!open.length) return null
+  if (open.some((q) => q.via === 'jira' || q.class === 'defaultable')) {
+    answersCli('pull', taskId, ctxFile)
+    open = openQuestions(readJson(ctxFile) || ctx)
+    if (!open.length) return null
+  }
+  const stage = open.map((q) => q.artifact).find((a) => QUESTION_STAGES.includes(a)) || 'approach'
+  return { status: 'awaiting_answers', stage, awaitingKind: 'answers', completedSteps: ctx.completedSteps || [], level, prUrl: null }
+}
+
+function appendRunLog(taskId, result, ctxFile, repoRoot) {
+  if (!repoRoot) return
+  const py = spawnSync(process.env.PYTHON || 'python3',
+    [path.join(__dirname, 'append-run-log.py'), taskId, '-', ctxFile, path.join(repoRoot, 'docs', 'run-log')],
+    { input: JSON.stringify(result), encoding: 'utf8' })
+  if (py.status !== 0) console.log('⚠ run-log 기록 실패 (결과에는 영향 없음)')
+}
+
 function render(taskId, r) {
   const steps = (r.completedSteps || []).join(', ') || '없음'
   const pr = r.prUrl || '-'
@@ -149,10 +189,14 @@ function render(taskId, r) {
     case 'completed':
       return `✅ 리뷰 요청 준비됨 — ${taskId}\n${m.issueResolved === 'unverified' ? '- ⚠ 이슈 재현은 사람이 확인해야 합니다 — verification.md "직접 확인할 것" 첫 줄\n' : ''}- 수용 조건: ${m.acMet}/${m.acTotal} 충족 (미확인 ${m.acUnverified})\n- fix loop: ${r.fixAttempts}회\n- PR: ${pr} (draft)\n\ndiff와 검증 결과를 직접 확인한 뒤 \`gh pr ready <번호>\`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.\n머지 뒤: \`$jira-task-done ${taskId}\``
     case 'awaiting_approval':
-      if (r.awaitingKind === 'answers') {
-        return `⏸ 답변 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)\n\n본인이 답할 질문이면 Codex 세션에서 \`$jira-task-approach ${taskId}\`로 답하고, PR로 물은 질문이면 승인자가 PR에 답한 뒤 runner를 다시 실행하세요. spec에 반영하고 승인을 요청합니다.`
-      }
       return `⏸ 승인 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)${r.gateDetail ? `\n- 승인 확인 결과 — ${r.gateDetail}` : ''}\n\n승인자가 PR에 아래 한 줄을 코멘트로 남기면 runner를 다시 실행해 이어서 진행합니다.\n\n    ${approvalLine(taskId, r.artifact)}`
+    case 'awaiting_answers': {
+      const ctx = readJson(path.join(process.cwd(), '.jira-context.json')) || {}
+      const open = openQuestions(ctx)
+      const inJira = open.filter((q) => q.commentUrl)
+      const qs = open.map((q) => `- ${q.id}. ${q.text}\n${(q.options || []).map((o, i) => `    ${i + 1}. ${o.label}${o.effect ? ` — ${o.effect}` : ''}${i === 0 ? ' (제안)' : ''}`).join('\n')}`).join('\n')
+      return `⏸ 답변 대기 — ${taskId} (${r.stage} 단계)\n${qs || '- (질문 기록 없음 — .jira-context.json questions 확인)'}\n- PR: ${pr} (draft)\n\n${inJira.length ? `Jira 코멘트에 답하면 runner를 다시 실행할 때 반영합니다: ${inJira[0].commentUrl}` : `답마다 아래처럼 기록한 뒤 runner를 다시 실행하면 ${r.stage} 단계부터 이어 갑니다.\n    python3 "${__dirname.replace(/\\/g, '/')}/jira-context-update.py" ${taskId} - - .jira-context.json --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":""}}'`}`
+    }
     case 'awaiting_decision':
       return `⏸ 결정 대기 — ${taskId} (${r.stage} 단계)\n- ${r.decision}\n- PR: ${pr} (draft)\n\nplan이나 약속에 적힌 선택을 바꿔야 해서 멈췄습니다. Codex 세션에서 바꿀지 원래대로 갈지 정해 장부(skills/_shared/ledger.md)를 갱신한 뒤 runner를 다시 실행하세요.`
     case 'level_unconfirmed':
@@ -188,6 +232,13 @@ async function main() {
   if (!level) { console.log(render(taskId, { status: 'level_unconfirmed' })); return 2 }
 
   const repoRoot = resolveRepoRoot(ctx, cwd)
+  const notReady = readyCheck(taskId, ctxFile, ctx, level)
+  if (notReady) {
+    askOpen(taskId, ctxFile)
+    console.log(render(taskId, notReady))
+    appendRunLog(taskId, notReady, ctxFile, repoRoot)
+    return 0
+  }
   const aggregate = repoRoot && path.join(repoRoot, '.jira-context.json')
   const ctxFiles = [ctxFile, ...(aggregate && fs.existsSync(aggregate) && !samePath(aggregate, ctxFile) ? [aggregate] : [])]
   const scriptsDir = __dirname.replace(/\\/g, '/')
@@ -207,15 +258,11 @@ async function main() {
   const agent = makeAgent({ worktreePath: args.worktreePath, runDir, opts, bin: process.env.CODEX_BIN || 'codex' })
   const result = await workflow(args, agent, (msg) => console.log(`· ${msg}`))
 
+  if (result.status === 'awaiting_answers') askOpen(taskId, ctxFile)
   console.log(`\n${render(taskId, result)}`)
 
-  if (repoRoot) {
-    const py = spawnSync(process.env.PYTHON || 'python3',
-      [path.join(__dirname, 'append-run-log.py'), taskId, '-', ctxFile, path.join(repoRoot, 'docs', 'run-log')],
-      { input: JSON.stringify(result), encoding: 'utf8' })
-    if (py.status !== 0) console.log('⚠ run-log 기록 실패 (결과에는 영향 없음)')
-  }
-  return ['completed', 'awaiting_approval', 'awaiting_decision'].includes(result.status) ? 0 : 1
+  appendRunLog(taskId, result, ctxFile, repoRoot)
+  return ['completed', 'awaiting_approval', 'awaiting_answers', 'awaiting_decision'].includes(result.status) ? 0 : 1
 }
 
 if (require.main === module) {

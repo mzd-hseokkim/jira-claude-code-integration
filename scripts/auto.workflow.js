@@ -14,7 +14,7 @@ export const meta = {
 // 설계: tasks/sdlc-alignment-design.md §8 (구 설계: tasks/auto-workflow-design.md)
 // launcher(skills/jira-task-auto/SKILL.md)가 등급을 확정하고 args를 조립해 호출한다. 반환 객체로 한국어 요약을 렌더링한다.
 // 이 스크립트는 제어 흐름(순서·게이트·triage·fix loop)만 담당 — 판단 작업은 전부 agent()에 위임.
-// 멈추는 곳: L2·L3 승인 대기(approach 뒤, 또는 승인 확인 실패) / 리뷰 요청 준비됨(verify 통과). draft 해제와 머지는 사람.
+// 멈추는 곳: L2·L3 승인 대기(approach 뒤, 또는 승인 확인 실패) / 답변 대기(단계가 사람 확인이 필요한 질문을 남김) / 리뷰 요청 준비됨(verify 통과). draft 해제와 머지는 사람.
 // 단계마다 새 sub-agent라 test-write / impl / verify는 서로 다른 컨텍스트다 (TA-COM-AGT-001, SD-COM-VER-003).
 
 const {
@@ -41,7 +41,8 @@ const STAGE_SCHEMA = {
   required: ['step', 'result', 'cwdVerified', 'completedStepsAfter'],
   properties: {
     step: { type: 'string' },
-    result: { type: 'string', enum: ['success', 'failed'] },
+    // awaiting_answers: 사람 확인이 필요한 질문을 context questions에 기록하고 멈춤 (실패가 아니다)
+    result: { type: 'string', enum: ['success', 'failed', 'awaiting_answers'] },
     cwdVerified: { type: 'boolean' },
     completedStepsAfter: { type: 'array', items: { type: 'string' } },
     level: { type: ['string', 'null'], enum: ['L1', 'L2', 'L3', null] },
@@ -131,7 +132,10 @@ const guardHeader = [
     : `- 플러그인 스크립트는 Skill 본문의 script-lookup 규약으로 1회만 해석한다.`,
   `- 이 worktree의 .jira-context.json은 "${worktreeCtx}"다 — 경로를 찾기 위한 ls/find 금지.`,
   `- Jira 호출은 전부 \`python3 "${scriptPath('jira-cli.py')}" ...\`로 한다 (규약: skills/_shared/jira-cli.md). mcp__atlassian__* 도구와 그것을 위한 ToolSearch는 사용하지 마라.`,
-  `- 사용자에게 질문할 수 없다. Skill이 사용자 확인을 요구하는 지점에 오면 추정으로 진행하지 말고 result=failed, failureReason에 무엇을 확인받아야 하는지 적어 반환하라. approach Step 2.5의 질문은 예외다 — 질문을 줄이거나 건너뛰지 말고 기록한 뒤 "답변 대기"로 끝낸다(launcher가 묻는다).`,
+  `- 사용자에게 직접 물을 수 없다. Skill이 사용자 확인을 요구하는 지점(멈추고 묻는다)에 오면 추정으로 진행하지 말고 질문을 기록한 뒤 result=awaiting_answers로 반환하라 — launcher가 묻고, 재실행하면 이 단계부터 다시 돈다. 하던 작업은 되돌리지 않는다.`,
+  `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --questions '[{"artifact":"<이 단계 이름>","class":"<blocking|defaultable>","classReason":"<한 줄>","text":"<질문>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'`,
+  `  선택지 2~4개, 권하는 것을 맨 앞에. 분류 기준은 skills/_shared/question-class.md. 실행 환경 문제(도구 실패·권한·네트워크)는 질문이 아니라 result=failed다.`,
+  `- approach Step 2.5의 질문은 Skill이 정한 경로를 따른다 — 질문을 줄이거나 건너뛰지 말고 기록한 뒤 "답변 대기"로 끝낸다.`,
   `- plan이나 약속 장부에 적힌 선택을 바꿔야 하면(skills/_shared/ledger.md "바꾸기") 바꾸지 말고 장부에 status=changed로 기록한 뒤, result=failed, decisionNeeded에 "<D-NN> 무엇을 → 무엇으로, 이유"를 한 줄로 적어 반환하라. 적히지 않은 부분을 정하는 채우기는 진행한다.`,
 ].join('\n')
 
@@ -176,6 +180,7 @@ async function runStage(step, model, prompt, phase, schema = STAGE_SCHEMA) {
   if (!r.cwdVerified) return { ok: false, reason: `sub-agent cwd가 worktree(${worktreePath})가 아님 — repoRoot 오염 가드` }
   if (r.level) level = r.level
   if (r.decisionNeeded) return { ok: false, decision: r.decisionNeeded, reason: r.failureReason || '사람 결정 필요', r }
+  if (r.result === 'awaiting_answers') return { ok: false, awaitingAnswers: true, reason: '사람 확인 필요', r }
   if (r.result !== 'success') return { ok: false, reason: r.failureReason || '사유 미보고', r }
   return { ok: true, r }
 }
@@ -190,6 +195,11 @@ function abort(stage, reason) {
 // 바꾸기가 생겨 사람 결정을 기다린다 — 실패가 아니라 사람 게이트 (tasks/commitment-ledger-design.md §5)
 function awaitDecision(stage, decision) {
   return { status: 'awaiting_decision', stage, decision, ...base() }
+}
+
+// 단계가 사람 확인이 필요한 질문을 남겼다 — 답이 오면 이 단계부터 다시 돈다 (completedSteps에 없으므로)
+function awaitAnswers(stage) {
+  return { status: 'awaiting_answers', stage, awaitingKind: 'answers', ...base() }
 }
 
 function requireStep(g, step) {
@@ -209,6 +219,7 @@ if (!done.has('start')) {
     ].join('\n')),
     'Start'
   )
+  if (g.awaitingAnswers) return awaitAnswers('start')
   if (!g.ok) return abort('start', g.reason)
   const miss = requireStep(g, 'start')
   if (miss) return abort('start', miss)
@@ -216,7 +227,7 @@ if (!done.has('start')) {
   log(`start 완료 — ${level}`)
 }
 
-if (!level) return { status: 'level_unconfirmed', ...base() }
+if (!level) return { status: 'level_unconfirmed', stage: 'start', ...base() }
 
 // ---------- 2. approach (L2·L3) — 승인이나 답을 기다려야 하면 멈춘다. 본인 승인이면 이어간다 (L3는 intent → spec → plan) ----------
 
@@ -233,12 +244,14 @@ for (let i = 0; level !== 'L1' && !done.has('approach'); i++) {
     'Approach',
     APPROACH_SCHEMA
   )
+  if (g.r) prUrl = g.r.prUrl || prUrl
+  if (g.decision) return awaitDecision('approach', g.decision)
+  if (g.awaitingAnswers || (g.ok && g.r.awaitingKind === 'answers')) return { ...awaitAnswers('approach'), artifact: g.r.awaitingArtifact }
   if (!g.ok) return abort('approach', g.reason)
-  prUrl = g.r.prUrl || prUrl
   if (g.r.completedStepsAfter.includes('approach')) done.add('approach')
   if (g.r.awaitingKind !== 'none') {
-    log(`approach — ${g.r.awaitingArtifact} ${g.r.awaitingKind === 'answers' ? '답변' : '승인'} 대기`)
-    return { status: 'awaiting_approval', artifact: g.r.awaitingArtifact, awaitingKind: g.r.awaitingKind, ...base() }
+    log(`approach — ${g.r.awaitingArtifact} 승인 대기`)
+    return { status: 'awaiting_approval', stage: 'approach', artifact: g.r.awaitingArtifact, awaitingKind: g.r.awaitingKind, ...base() }
   }
   log(`approach — ${g.r.awaitingArtifact} 본인 승인, 이어서 진행`)
 }
@@ -257,10 +270,13 @@ if (!done.has('test-write')) {
     TEST_WRITE_SCHEMA
   )
   if (g.decision) return awaitDecision('test-write', g.decision)
+  if (g.awaitingAnswers) return awaitAnswers('test-write')
   if (g.r && g.r.gateStatus === 'not_approved') {
-    return { status: 'awaiting_approval', artifact: level === 'L2' ? 'spec·plan' : 'plan', awaitingKind: 'approval', gateDetail: g.r.gateDetail || null, ...base() }
+    return { status: 'awaiting_approval', stage: 'test-write', artifact: level === 'L2' ? 'spec·plan' : 'plan', awaitingKind: 'approval', gateDetail: g.r.gateDetail || null, ...base() }
   }
-  if (!g.ok) return abort('test-write', g.r && g.r.gateStatus === 'error' ? `승인 확인 오류: ${g.r.gateDetail || g.reason}` : g.reason)
+  if (g.r && g.r.gateStatus === 'error') return abort('test-write', `승인 확인 오류: ${g.r.gateDetail || g.reason || '사유 미보고'}`)
+  if (!g.ok) return abort('test-write', g.reason)
+  if (level !== 'L1' && g.r.gateStatus !== 'approved') return abort('test-write', `${level}인데 승인 확인 결과가 approved가 아님 (${g.r.gateStatus})`)
   const miss = requireStep(g, 'test-write')
   if (miss) return abort('test-write', miss)
   done.add('test-write')
@@ -277,6 +293,7 @@ if (!done.has('impl')) {
     'Impl'
   )
   if (g.decision) return awaitDecision('impl', g.decision)
+  if (g.awaitingAnswers) return awaitAnswers('impl')
   if (!g.ok) return abort('impl', g.reason)
   const miss = requireStep(g, 'impl')
   if (miss) return abort('impl', miss)
@@ -287,7 +304,14 @@ if (!done.has('impl')) {
 
 // ---------- 5. verify + triage + fix loop ----------
 
-function verifyPrompt(delta) {
+// 통과 여부는 검증 sub-agent의 "기록했다"가 아니라 수치로 정한다 (기준: agents/jira-reviewer.md 결과 어휘).
+// checksPassed null은 검사 명령이 없는 프로젝트. 집계에서 빠진 수용 조건(합이 acTotal보다 작음)은 통과로 보지 않는다.
+function metricsPass(m) {
+  return m.acUnmet === 0 && m.acMet + m.acUnverified >= m.acTotal && m.checksPassed !== false
+    && m.criticalCount === 0 && m.issueResolved !== 'unresolved'
+}
+
+function verifyPrompt(delta, recheck = false) {
   return [
     guardHeader,
     ``,
@@ -295,6 +319,9 @@ function verifyPrompt(delta) {
     ``,
     delta
       ? `이번 검증은 fix loop 재검증이다. Skill Step 1.5(검사)를 다시 실행하고, 통과하면 [verify-delta-mode] 규칙(verifier-mode.md)에 따라 직전 미충족·미확인 AC, Critical, fixSelfCheck.files의 diff를 재검증한다.`
+      : ``,
+    recheck
+      ? `직전 검증은 판정 수치와 context의 verify 기록이 어긋났다. 먼저 \`python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify\`로 기록을 지우고 처음부터 검증한다. verify 기록이 거부되면 그 이유를 unmet에 한 줄씩 넣고 통과로 보고하지 않는다.`
       : ``,
     `Jira task ${taskId}의 verify 단계를 수행하라. ${skillCall('verify')}.`,
     `본 wrapper는 구현과 분리된 새 컨텍스트이고 추가 Agent 권한이 없다 — [verify-self-mode]에 따라 Skill Step 2를 직접 수행한다. 코드를 고치지 않는다.`,
@@ -322,6 +349,8 @@ function fixPrompt(unmet, checksFailed) {
     `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify   # 직전 검증 기록이 있으면 지운다 (남아 있으면 커밋 hook이 막는다)`,
     `수정 대상 (검증 세션이 보고했거나 작업 담당자가 고치라고 한 것 — 이것만 고친다):`,
     ...unmet.map((u) => `- ${u}`),
+    `"${worktreeCtx}"의 questions에 artifact가 "verify-fix"이고 answer가 있는 항목은 사람이 정한 답이다 — 그대로 따른다.`,
+    `항목이 "커밋하지 않은 파일"이면 이 작업에 필요한 파일은 C에서 커밋하고, 실행 중 생긴 산출물이면 지운다. 어느 쪽인지 모르면 지우지 말고 질문으로 남긴다.`,
     `테스트 자체가 틀렸거나 테스트를 더해야 고칠 수 있으면 고치지 말고 testDispute에 어느 테스트가 왜 그런지 적고 result=failed로 반환하라.`,
     `프로젝트 표준을 따른다 — 루트와 수정 파일 폴더의 AGENTS.md(또는 CLAUDE.md)가 정한 설계·코딩 규칙. 기존 코드가 표준과 다르면 그 방식을 옮기지 않는다.`,
     `억제 주석·분석 제외 설정 추가 금지(프로젝트 AGENTS.md가 허용한 형식이면 그대로 쓰고 PR 본문에 적는다). 특정 테스트 값만 통과시키는 분기 금지.`,
@@ -351,19 +380,32 @@ let innerLoopIterations = 0
 let lastMetrics = null
 let fixList = fixItems
 let fixFirst = fixItems.length > 0   // 검증 뒤 수정 요청이면 fix부터 하고 재검증한다
+let recheck = false                  // 수치와 기록이 어긋나 한 번 더 검증하는 중인가
 
 while (!done.has('verify')) {
   let m = lastMetrics
   if (!fixFirst) {
     const verifyModel = level === 'L1' ? 'sonnet' : 'opus'
-    const g = await runStage('verify', verifyModel, verifyPrompt(fixAttempts > 0), 'Verify', VERIFY_SCHEMA)
+    const g = await runStage('verify', verifyModel, verifyPrompt(fixAttempts > 0 && !recheck, recheck), 'Verify', VERIFY_SCHEMA)
+    if (g.decision) return awaitDecision('verify', g.decision)
+    if (g.awaitingAnswers) return awaitAnswers('verify')
     if (!g.ok) return abort('verify', g.reason)
     prUrl = g.r.prUrl || prUrl
 
     m = g.r.metrics
     lastMetrics = m
     fixList = g.r.unmet || []
-    if (g.r.completedStepsAfter.includes('verify')) {
+    const passed = metricsPass(m)
+    const recorded = g.r.completedStepsAfter.includes('verify')
+    if (passed !== recorded) {
+      const detail = `판정 모순: 수치는 ${passed ? '통과' : '미통과'}인데 verify 기록은 ${recorded ? '있음' : '없음'}`
+      if (recheck) return abort('verify', [detail, ...fixList.slice(0, 3)].join(' / '))
+      recheck = true
+      log(`${detail} — 다시 검증`)
+      continue
+    }
+    recheck = false
+    if (passed) {
       done.add('verify')
       log('verify 통과 — 리뷰 요청 준비됨')
       break
@@ -391,6 +433,7 @@ while (!done.has('verify')) {
   const checksFailed = !!(m && m.checksPassed === false)
   const f = await runStage('verify-fix', 'sonnet', fixPrompt(fixList, checksFailed), 'Fix', FIX_SCHEMA)
   if (f.decision) return awaitDecision('verify-fix', f.decision)
+  if (f.awaitingAnswers) return awaitAnswers('verify-fix')
   if (f.r && f.r.testDispute) {
     return { status: 'test_dispute', testDispute: f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }
   }

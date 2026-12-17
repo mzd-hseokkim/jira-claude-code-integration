@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.88.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.94.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -116,18 +116,20 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 - **검증 판정**: 검증 세션은 "증거를 열어보기 전엔 전부 미충족"(Default-FAIL)으로 판정합니다. AC별 판정 수와 Critical 건수가 구조화된 값으로 나오고, 게이트는 이 값을 코드로 판정합니다. 통과 = 미충족 0, 검사 통과, Critical 0, 이슈 해결이 "미해결" 아님.
 - **이슈 해결 판정**: 수용 조건을 모두 충족해도 이슈가 고쳐졌다는 뜻은 아닙니다. 검증 세션이 이슈의 재현 절차·기대 동작과 대조해 해결/미해결/미확인/해당 없음을 따로 냅니다. 재현을 실제로 밟은 증거(e2e·실행 로그·캡처)가 있어야 "해결"이고, 외부 성질을 대역으로 꾸민 테스트는 증거가 아닙니다. "미확인"이면 결과가 "검증 통과 — 이슈 해결 미확인"으로 나오고, 완료 요약 첫 줄에 "이슈 재현은 사람이 확인해야 합니다"가 나옵니다.
 - **fix 루프**: 미통과면 구현 역할의 수정 agent가 lint·typecheck·이 작업의 테스트만 도는 싼 센서 루프(최대 5회)로 수렴시킨 뒤 delta 재검증을 1회 돌립니다. 바깥 루프 상한은 2회. 수정 agent도 테스트는 못 고칩니다 — 테스트가 틀렸다고 판단하면 멈추고 사람에게 넘깁니다(`test_dispute`).
+- **답변 대기**: 어느 단계든 사람이 정해야 할 것을 만나면 실패로 끝내지 않고 질문을 남긴 뒤 멈춥니다. 대화 세션이면 그 자리에서 묻고 이어 가고, 답이 기록된 뒤 다시 실행하면 멈춘 단계부터 이어 갑니다. 답 없는 질문이 남아 있으면 sub-agent를 띄우기 전에 멈춥니다(Ready 확인).
 - **중단 조건**: 미충족 AC가 2건 이상이면서 30%를 넘거나 Critical ≥ 3이거나 이슈가 "미해결"이면 "스코프 누락"으로 보고 fix 루프에 들어가지 않습니다. 설계가 이슈와 어긋난 것은 구현 수정으로 메울 수 없습니다.
 
 제어 흐름 전체는 프롬프트가 아니라 **Workflow 스크립트**(`scripts/auto.workflow.js`)가 결정론적으로 실행합니다.
 
 ### 태스크 루프 (`loop`)
 
-큐를 **사람 게이트 단위 패스**로 돕니다. 인자 없이 부르면 prep → sync → plan → build.
+큐를 **사람 게이트 단위 패스**로 돕니다. 인자 없이 부르면 prep → sync → refine → plan → build.
 
 | 패스 | 대상 | 하는 일 |
 |---|---|---|
 | `prep` | 등급 없는 태스크 | 등급을 표로 제안하고 한 번에 확정 |
 | `sync` | PR이 있는 태스크 | 머지됨 → done, 리뷰 요청됨 → 검토 중, stacked 브랜치 재정렬, base와 충돌하는 PR 격리 |
+| `refine` | L2·L3 approach 전 | 실행 전 질문을 모아 한 번에 받기(세션) 또는 Jira 코멘트로 묻기 |
 | `plan` | L2·L3 승인 전 | 산출물 작성 → 승인 대기 |
 | `build` | L1 + 승인된 L2·L3 | test-write → impl → verify → 리뷰 요청 준비됨 |
 
@@ -148,11 +150,13 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 
 **승인은 PR 코멘트 한 줄**로 남깁니다: `APPROVE plan 3f1b7d5` (L3는 `APPROVE intent …`, `APPROVE spec …`). `scripts/sdlc-gate.py`가 작성자 계정이 승인자인지, 그 SHA 시점의 산출물이 지금(HEAD)과 같은지를 확인합니다. rebase로 SHA가 바뀌어도 내용이 같으면 승인은 유지됩니다. 승인 뒤 산출물을 고치면 다시 승인받아야 합니다. 에이전트는 이 형식의 글을 쓸 수 없습니다(jira-cli·hook이 거부).
 
-**본인이 승인자일 때.** 승인자 목록에 지금 `gh` 계정이 있으면 승인 코멘트를 요구하지 않습니다. 자기 계획을 자기가 승인하는 한 줄은 판단을 담지 못하기 때문입니다. 대신 에이전트가 사람만 정할 수 있는 것을 질문으로 묻고, 답 없는 질문이 남아 있으면 구현으로 넘어가지 않습니다. 질문이 없으면 계획 요약만 보여 주고 이어서 진행합니다. 방향을 바꾸려면 그때 말하면 됩니다. 승인자가 다른 사람이면 지금처럼 승인 코멘트를 기다립니다.
+**본인이 승인자일 때.** 승인자 목록에 지금 `gh` 계정이 있으면 승인 코멘트를 요구하지 않습니다. 자기 계획을 자기가 승인하는 한 줄은 판단을 담지 못하기 때문입니다. 대신 에이전트가 사람만 정할 수 있는 것을 질문으로 묻고, 답 없는 질문이 남아 있으면 구현으로 넘어가지 않습니다. 질문이 없으면 계획 요약만 보여 주고 이어서 진행합니다. 방향을 바꾸려면 그때 말하면 됩니다. 승인자가 다른 사람이면 지금처럼 승인 코멘트를 기다립니다. 무인 실행도 같습니다. 본인 계정으로 돌리는 것을 전제로 하므로, 에이전트 전용 계정으로 돌리면 그 계정이 자기 계획을 승인하게 됩니다.
 
 **승인 요청에서 볼 것.** 승인 요청 코멘트는 바뀌는 동작, 에이전트가 정한 것, 위험을 담습니다. 버그 이슈면 "재현 결과"(이슈 재현 절차를 그대로 밟으면 화면에 무엇이 보이는지)가 더해집니다. 사람이 정해야 하는 것(실패했을 때의 동작, 범위 밖으로 빼는 기대 결과, 다른 자료로 대신 확인하는 경우)은 승인 요청에 적지 않고 질문으로 옵니다. 설계가 확인하지 않은 외부 가정(외부 사이트 화면, 실제 데이터)에 기대면 "위험"에 `미확인 가정 / 틀리면`으로 적힙니다. 에이전트가 볼 수 없는데 설계가 그 가정에 달렸으면 승인 대신 관찰을 요청하는 질문이 옵니다.
 
-**질문에 답하기.** 수용 조건이나 계획이 답에 따라 달라지는데 저장소를 봐서는 알 수 없는 것은 에이전트가 정하지 않고 묻습니다. 질문은 최대 3건이고, 선택지와 각 선택의 결과가 붙으며 첫 선택지가 제안입니다. 답할 사람이 본인이면 그 세션에서 바로 묻고 이어서 진행합니다(`auto`도 같습니다). 다른 승인자가 답해야 하면 PR 코멘트로 묻고 멈춥니다. 답은 spec "결정 사항"과 PR 코멘트에 남습니다.
+**질문에 답하기.** 수용 조건이나 계획이 답에 따라 달라지는데 저장소를 봐서는 알 수 없는 것은 에이전트가 정하지 않고 묻습니다. 질문은 최대 3건이고, 선택지와 각 선택의 결과가 붙으며 첫 선택지가 제안입니다. 답할 사람이 본인이면 그 세션에서 바로 묻고 이어서 진행합니다(`auto`도 같습니다). 다른 승인자가 답해야 하거나 무인 실행이면 Jira 이슈에 코멘트로 묻고 멈춥니다. 답도 Jira 코멘트로 받습니다. 받은 답은 spec "결정 사항"과 PR 코멘트 `## 결정 기록`에 남습니다.
+
+**질문을 미리 받기 (`refine`).** `/jira-task refine`(또는 `loop`의 refine 패스)은 산출물을 쓰기 전에 여러 이슈의 질문을 모읍니다. 본인이 답할 질문은 한 번에 묻고, 다른 사람이 답할 질문은 Jira 코멘트 `## Questions Pending`으로 남깁니다. 답은 Jira 코멘트에 한 줄씩 씁니다: `ANSWER Q-01 2 메모: 팀 리뷰 요청은 빼 주세요`. 작업 담당자 본인(플러그인에 설정한 Jira 토큰의 주인)의 답은 따로 설정하지 않아도 반영됩니다. 다른 사람이 정해야 하는 작업(L3의 제품 결정, 위험 신호가 있는 작업)이 있을 때만 AGENTS.md "## 승인자" 표에 `@po-kim (jira: 5b10ac8d82e05b22cc7d4ef5)`처럼 그 사람의 Jira accountId를 함께 적습니다. accountId는 그 사람이 `jira-cli.py whoami`로 볼 수 있습니다. 이메일도 쓸 수 있지만 Jira 개인정보 설정에 따라 코멘트에 이메일이 나오지 않으면 답이 무시됩니다. 승인자 표는 base 브랜치의 것을 읽으므로 먼저 머지해야 적용됩니다. 질문한 산출물의 승인자가 아닌 사람의 답은 반영하지 않습니다. 질문에는 `blocking`(답이 올 때까지 진행하지 않음)·`defaultable`(틀려도 리뷰에서 고치기 쉬움) 분류가 붙고, 질문이 올라온 뒤 이슈 코멘트에 `DELEGATE defaultable` 한 줄을 남기면 그때까지 물은 `defaultable` 질문은 제안대로 진행합니다. 위험 신호가 있는 이슈에는 적용하지 않습니다. 위임으로 정한 답은 spec 결정 사항·승인 요청·PR 본문에 드러납니다.
 
 ---
 
@@ -289,7 +293,7 @@ A가 `discover`·`create`로 요구사항과 티켓을 만들고 B가 `start`/`a
 
 ### 중단 후 재개
 
-모든 단계는 `.jira-context.json`의 `completedSteps`에 기록됩니다. `auto`나 `loop`를 다시 실행하면 끝난 단계는 건너뛰고, 승인 대기였던 태스크는 승인부터 다시 확인합니다.
+모든 단계는 `.jira-context.json`의 `completedSteps`에 기록됩니다. `auto`나 `loop`를 다시 실행하면 끝난 단계는 건너뛰고, 승인 대기였던 태스크는 승인부터 다시 확인합니다. 답변 대기였던 태스크는 답이 모였는지 먼저 보고 멈춘 단계부터 이어 갑니다. 어디서 왜 멈췄는지는 `docs/run-log/_index.jsonl`의 `stoppedAt`·`awaitingKind`·`questions`에 남습니다.
 
 ### 재오픈된 이슈
 
@@ -341,7 +345,8 @@ v0.69 이하에서 시작한 태스크(`docs/approach/` 산출물)는 옮기지 
 | 명령 | 설명 |
 |---|---|
 | `init [N \| 부모키 \| 자연어]` | 태스크 조회 + worktree 일괄 생성 (큐 구성) |
-| `loop [prep\|plan\|build\|sync]` | 사람 게이트 단위 패스, 끝에 사람 할 일 리포트 |
+| `refine [KEY...] [--pull]` | 실행 전 질문 수확 — 여러 이슈의 질문을 한 번에 받고 Jira 답(`ANSWER Q-01 1`)을 반영 |
+| `loop [prep\|refine\|plan\|build\|sync]` | 사람 게이트 단위 패스, 끝에 사람 할 일 리포트 |
 | `auto <KEY>` | 한 태스크를 다음 사람 게이트까지 (worktree에서) |
 
 **개별 단계**
@@ -452,6 +457,12 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 
 0은 상한 없이 기다린다는 뜻입니다. 프로세스 환경변수로 줘야 합니다 — `settings.json`의 `env`로 넣으면 이 값은 적용되지 않습니다(실측).
 
+사람이 세션에 없는 실행이면 `JIRA_TASK_HEADLESS=1`도 줍니다. `auto`가 묻지 않고, 사람이 답할 질문은 Jira 코멘트로 남긴 뒤 끝납니다. 외부 실행기가 읽을 결과 필드와 재개 신호는 `docs/run-log/README.md` "외부 실행기 계약"에 있습니다.
+
+```bash
+JIRA_TASK_HEADLESS=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task auto PROJ-123"
+```
+
 ### 보호 hook (기본 활성)
 
 | hook | 막는 것 |
@@ -523,7 +534,7 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"
 | `401 Unauthorized` | 토큰 만료·오타. `/jira setup`으로 재등록 |
 | approach가 "원격 저장소와 gh 로그인을 준비"하라며 멈춤 | 표준은 PR로만 반영합니다. `git remote add origin …`, `gh auth login` 후 재실행 |
 | 승인했는데 test-write가 "승인 대기"로 멈춤 | `sdlc-gate.py check <KEY> plan` 출력의 `rejected` 사유 확인 — 승인자 표에 없는 계정, SHA 오타, 승인 뒤 spec·plan 수정(재승인 필요) |
-| approach가 spec을 커밋하지 않고 lint 결과를 보여 줌 | `sdlc-gate.py lint --key` 규칙 위반. `bug-section`·`repro-ac`는 버그 이슈의 재현 절차가 spec에 없는 것, `open-questions`는 intent 미결 질문에 사람의 결정 기록이 없는 것 — 이 경우 에이전트가 질문을 합니다. 본인이 답할 질문은 세션에서, 다른 승인자가 답할 질문은 PR 코멘트로 옵니다 |
+| approach가 spec을 커밋하지 않고 lint 결과를 보여 줌 | `sdlc-gate.py lint --key` 규칙 위반. `bug-section`·`repro-ac`는 버그 이슈의 재현 절차가 spec에 없는 것, `open-questions`는 intent 미결 질문에 사람의 결정 기록이 없는 것 — 이 경우 에이전트가 질문을 합니다. 본인이 답할 질문은 세션에서, 다른 승인자가 답할 질문은 Jira 코멘트로 옵니다 |
 | 재오픈된 이슈에서 approach가 이전 산출물로 넘어감 | start를 다시 실행하지 않아 `supersededPrs`가 없음. `/jira-task start <KEY>`로 재오픈 모드를 거칩니다 |
 | 에이전트가 "테스트 파일을 고치지 않는다"며 거부됨 | 구현 세션의 정상 동작. 테스트가 틀렸으면 사유를 남기고 `/jira-task test-write <KEY>` |
 | auto 실행 시 `scriptPath must be a script path this tool returned…` | 플러그인 경로가 워킹 디렉터리에 없음. `python3 <plugin>/scripts/ensure-workflow-dir.py` 후 세션 재시작(또는 `/add-dir <출력된 dir>`) |

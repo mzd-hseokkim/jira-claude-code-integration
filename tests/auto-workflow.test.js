@@ -1,0 +1,96 @@
+// auto.workflow.js의 제어 흐름을 가짜 agent()로 시험한다. 단계 sub-agent의 보고를 믿지 않고 코드로 판정하는지 본다.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'auto.workflow.js'), 'utf8').replace(/^export const meta/m, 'const meta')
+const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
+
+// handler(step, prompt, n) → 단계 보고. n은 그 단계의 몇 번째 호출인지(1부터)
+async function run(args, handler) {
+  const calls = []
+  const agent = async (prompt, opts) => {
+    const step = opts.label.split(':')[0]
+    calls.push({ step, prompt })
+    return handler(step, prompt, calls.filter((c) => c.step === step).length)
+  }
+  const fn = new AsyncFunction('args', 'agent', 'log', 'phase', SRC)
+  const result = await fn({ taskId: 'K-1', worktreePath: '/w', ctxFiles: ['/w/.jira-context.json'], scriptsDir: '/s', ...args }, agent, () => {}, () => {})
+  return { result, steps: calls.map((c) => c.step), calls }
+}
+
+const ok = (step, extra = {}) => ({ step, result: 'success', cwdVerified: true, completedStepsAfter: [step], ...extra })
+const PASS = { acTotal: 5, acMet: 5, acUnmet: 0, acUnverified: 0, checksPassed: true, criticalCount: 0, warningCount: 0, infoCount: 0, issueResolved: 'resolved' }
+const verify = (metrics, recorded, unmet = []) => ({ ...ok('verify'), completedStepsAfter: recorded ? ['verify'] : [], metrics: { ...PASS, ...metrics }, unmet })
+const fixed = ok('verify-fix', { converged: true, innerLoopIterations: 1 })
+const IMPL_DONE = { level: 'L2', completedSteps: ['start', 'approach', 'test-write', 'impl'] }
+
+test('verify: 수치와 기록이 모두 통과면 완료', async () => {
+  const r = await run(IMPL_DONE, () => verify({}, true))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['verify'])
+})
+
+for (const [name, bad] of Object.entries({
+  '미충족 수용 조건': { acMet: 4, acUnmet: 1 },
+  '집계에서 빠진 수용 조건': { acMet: 3 },
+  Critical: { criticalCount: 1 },
+  '검사 실패': { checksPassed: false },
+  '이슈 미해결': { issueResolved: 'unresolved' },
+})) {
+  test(`verify: 기록은 있지만 수치가 실패(${name})면 완료가 아니다`, async () => {
+    const r = await run(IMPL_DONE, () => verify(bad, true))
+    assert.equal(r.result.status, 'aborted')
+    assert.equal(r.result.failedStage, 'verify')
+    assert.match(r.result.reason, /판정 모순/)
+    assert.ok(!r.result.completedSteps.includes('verify'))
+    assert.deepEqual(r.steps, ['verify', 'verify'])
+    assert.match(r.calls[1].prompt, /--remove-step verify/)
+  })
+}
+
+test('verify: 수치는 통과인데 기록이 빠지면 수정하지 않고 다시 검증한다', async () => {
+  const r = await run(IMPL_DONE, (step, p, n) => verify({}, n > 1))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['verify', 'verify'])
+})
+
+test('verify: 미확인만 남으면 통과로 본다', async () => {
+  const r = await run(IMPL_DONE, () => verify({ acMet: 4, acUnverified: 1, issueResolved: 'unverified', checksPassed: null }, true))
+  assert.equal(r.result.status, 'completed')
+})
+
+test('verify: 미통과면 수정 뒤 재검증, 2회를 넘기면 fix_exhausted', async () => {
+  const r = await run(IMPL_DONE, (step) => (step === 'verify' ? verify({ acMet: 4, acUnmet: 1 }, false, ['AC-02']) : fixed))
+  assert.equal(r.result.status, 'fix_exhausted')
+  assert.deepEqual(r.steps, ['verify', 'verify-fix', 'verify', 'verify-fix', 'verify'])
+})
+
+const APPROVED = { level: 'L2', completedSteps: ['start', 'approach'] }
+for (const gateStatus of ['error', 'not_required']) {
+  test(`test-write: L2가 success여도 gateStatus=${gateStatus}면 impl로 가지 않는다`, async () => {
+    const r = await run(APPROVED, (step) => ok(step, { gateStatus, gateDetail: 'gh 실패' }))
+    assert.equal(r.result.status, 'aborted')
+    assert.equal(r.result.failedStage, 'test-write')
+    assert.deepEqual(r.steps, ['test-write'])
+  })
+}
+
+for (const step of ['start', 'approach', 'test-write', 'impl', 'verify']) {
+  const before = ['start', 'approach', 'test-write', 'impl']
+  const args = { level: 'L2', completedSteps: before.slice(0, step === 'verify' ? 4 : before.indexOf(step)) }
+  const extra = { awaitingArtifact: 'spec', awaitingKind: 'none', gateStatus: 'approved', metrics: PASS, unmet: [] }
+  test(`${step}: 질문을 남기면 답변 대기, 결정 요청이면 결정 대기`, async () => {
+    const asked = await run(args, () => ({ ...ok(step, extra), result: 'awaiting_answers' }))
+    assert.deepEqual([asked.result.status, asked.result.stage, asked.result.awaitingKind], ['awaiting_answers', step, 'answers'])
+    if (step === 'start') return
+    const decide = await run(args, () => ({ ...ok(step, extra), result: 'failed', decisionNeeded: 'D-01 a → b, 이유' }))
+    assert.deepEqual([decide.result.status, decide.result.stage, decide.result.decision], ['awaiting_decision', step, 'D-01 a → b, 이유'])
+  })
+}
+
+test('test-write: L1은 승인 확인 없이 진행한다', async () => {
+  const r = await run({ level: 'L1', completedSteps: ['start'] }, (step) => (step === 'verify' ? verify({}, true) : ok(step, { gateStatus: 'not_required' })))
+  assert.equal(r.result.status, 'completed')
+})
