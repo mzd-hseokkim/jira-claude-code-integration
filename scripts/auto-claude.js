@@ -1,0 +1,204 @@
+#!/usr/bin/env node
+// auto-claude.js: `claude -p "/jira-task auto <KEY>"`를 무인 실행 설정으로 돌리고, 사람을 기다리며 멈추면
+// LLM 없이 재개 신호만 확인하다가 이어서 실행한다. 신호와 status별 행동은 docs/run-log/README.md "외부 실행기 계약".
+//
+// Usage (메인 레포나 작업 worktree에서):
+//   node <scriptsDir>/auto-claude.js <TASK-ID> [--once] [--interval <초>] [--wait-hours <시간>] [--budget <USD>] [--permission-mode <모드>]
+//   --once: 한 번만 실행하고 끝낸다(기다리지 않는다).
+//   --interval: 재개 신호를 확인하는 간격(기본 120초).
+//   --wait-hours: 신호를 기다리는 최대 시간(기본 12). 넘으면 끝내고, 같은 명령으로 이어 간다.
+//   --budget: 실행 한 번의 비용 상한(`claude --max-budget-usd`, 기본 20).
+//   --permission-mode: 기본 acceptEdits.
+// 환경변수: CLAUDE_BIN(기본 claude, .js면 node로 실행), PYTHON(기본 python3)
+// exit: 0 completed·plan_ready, 기다리다 끝냄(--once·대기 시간 초과) / 1 사람이 봐야 하는 중단 / 2 실행 전 중단(인자·worktree·등급)
+
+'use strict'
+
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { spawn, spawnSync } = require('child_process')
+
+const TOOLS = 'Skill,Workflow,Agent,Bash'
+const MAX_RETRY = 3   // 일시적 오류가 이어질 때 다시 실행하는 횟수
+
+function parseArgs(argv) {
+  const opts = { taskId: null, once: false, interval: 120, waitHours: 12, budget: 20, permissionMode: 'acceptEdits' }
+  const num = (flag, v, min) => {
+    const n = Number(v)
+    if (!(n >= min)) throw new Error(`${flag}은 ${min} 이상의 숫자다`)
+    return n
+  }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--once') opts.once = true
+    else if (a === '--interval') opts.interval = num(a, argv[++i], 0)
+    else if (a === '--wait-hours') opts.waitHours = num(a, argv[++i], 0)
+    else if (a === '--budget') opts.budget = num(a, argv[++i], 0)
+    else if (a === '--permission-mode') opts.permissionMode = argv[++i]
+    else if (!a.startsWith('-')) opts.taskId = a
+    else throw new Error(`알 수 없는 옵션: ${a}`)
+  }
+  if (!opts.taskId) throw new Error('TASK-ID를 인자로 넘긴다')
+  return opts
+}
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null }
+}
+
+// cwd가 그 태스크의 worktree면 cwd, 메인 레포면 aggregate tasks[]의 worktreePath
+function findWorktree(cwd, taskId) {
+  const ctx = readJson(path.join(cwd, '.jira-context.json'))
+  if (!ctx) return null
+  if (!Array.isArray(ctx.tasks)) return ctx.taskId === taskId ? cwd : null
+  const t = ctx.tasks.find((x) => (x.taskId || x.key) === taskId)
+  return t && t.worktreePath && fs.existsSync(t.worktreePath) ? t.worktreePath : null
+}
+
+// run-log 한 줄 → 다음 행동. retries는 지금까지 이어진 일시적 오류 횟수
+function decide(entry, retries = 0) {
+  switch (entry.status) {
+    case 'completed':
+    case 'plan_ready':
+      return { action: 'done' }
+    case 'awaiting_answers':
+      return { action: 'wait', signal: 'answers' }
+    case 'awaiting_approval':
+      return { action: 'wait', signal: 'approval', artifacts: String(entry.artifact || 'plan').split('·') }
+    case 'already_running':
+      return { action: 'wait', signal: 'retry' }
+    case 'level_unconfirmed':
+      return { action: 'stop', code: 2 }
+    case 'aborted':
+      if (entry.retryable && retries < MAX_RETRY) return { action: 'wait', signal: 'retry', retry: true }
+      return { action: 'stop', code: 1 }
+    default:
+      return { action: 'stop', code: 1 }
+  }
+}
+
+function lastEntry(logFile, taskId, sinceMs) {
+  let lines
+  try { lines = fs.readFileSync(logFile, 'utf8').trim().split('\n') } catch { return null }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let e
+    try { e = JSON.parse(lines[i]) } catch { continue }
+    if (e.taskId !== taskId || e.kind !== 'auto') continue
+    return Date.parse(e.timestamp) >= sinceMs - 1000 ? e : null   // timestamp는 초 단위
+  }
+  return null
+}
+
+function quoteWin(a) {
+  return /[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a
+}
+
+let running = null
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (running) running.kill(); process.exit(130) })
+
+function runClaude(bin, args, cwd, logFile) {
+  return new Promise((resolve) => {
+    const out = fs.openSync(logFile, 'w')
+    const io = { cwd, stdio: ['ignore', out, 'inherit'],
+      env: { ...process.env, JIRA_TASK_HEADLESS: '1', CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' } }
+    let child
+    if (bin.endsWith('.js')) child = spawn(process.execPath, [bin, ...args], io)
+    else if (process.platform === 'win32') child = spawn([bin, ...args].map(quoteWin).join(' '), { ...io, shell: true })
+    else child = spawn(bin, args, io)
+    running = child
+    const finish = (code) => { if (running !== child) return; running = null; fs.closeSync(out); resolve(code) }
+    child.on('error', () => finish(-1))
+    child.on('close', finish)
+  })
+}
+
+function py(script, args, cwd) {
+  const r = spawnSync(process.env.PYTHON || 'python3', [path.join(__dirname, script), ...args], { cwd, encoding: 'utf8' })
+  if (r.error) throw new Error(`${script}를 실행하지 못했다: ${r.error.message} (PYTHON 환경변수로 python 실행 파일을 지정한다)`)
+  return r
+}
+
+// 재개 신호. LLM을 쓰지 않는다
+function signaled(step, taskId, worktree) {
+  if (step.signal === 'answers') {
+    const r = py('jira-cli.py', ['answers', 'pull', taskId, '--ctx', path.join(worktree, '.jira-context.json')], worktree)
+    try { return JSON.parse(r.stdout).all_answered === true } catch { return false }
+  }
+  if (step.signal === 'approval') {
+    return step.artifacts.every((a) => py('sdlc-gate.py', ['check', taskId, a], worktree).status === 0)
+  }
+  return true   // retry: 간격만 두고 다시 실행한다
+}
+
+function describe(taskId, entry, worktree) {
+  const pr = entry.prUrl ? `\n- PR: ${entry.prUrl}` : ''
+  switch (entry.status) {
+    case 'completed': return `✅ 리뷰 요청 준비됨 — ${taskId}${pr}\n고칠 것은 PR에 \`FIX <고칠 것>\` 코멘트로 남기고 같은 명령을 다시 실행합니다.`
+    case 'plan_ready': return `✅ 계획까지 작성됨 — ${taskId}${pr}`
+    case 'awaiting_answers': {
+      const open = ((readJson(path.join(worktree, '.jira-context.json')) || {}).questions || []).filter((q) => !q.answer)
+      const url = (open.find((q) => q.commentUrl) || {}).commentUrl
+      return `⏸ 답변 대기 — ${taskId} (${entry.stoppedAt || '-'} 단계)\n${open.map((q) => `- ${q.id}. ${q.text}`).join('\n')}${url ? `\nJira 코멘트에 \`ANSWER Q-01 <번호>\` 형식으로 답합니다: ${url}` : ''}`
+    }
+    case 'awaiting_approval': return `⏸ 승인 대기 — ${taskId} (${entry.artifact || 'plan'})${pr}${entry.gateDetail ? `\n- ${entry.gateDetail}` : ''}`
+    case 'already_running': return `⏸ 이미 실행 중 — ${taskId}. ${entry.reason || ''}`
+    case 'level_unconfirmed': return `⏸ 등급이 확정되지 않았습니다. 대화 세션에서 \`/jira-task start ${taskId}\`로 확정한 뒤 다시 실행합니다.`
+    default: return `❌ 중단 — ${taskId} (${entry.status}${entry.failedStage ? `, ${entry.failedStage} 단계` : ''})\n원인: ${entry.reason || '-'}${pr}`
+  }
+}
+
+const sleep = (sec) => new Promise((r) => setTimeout(r, sec * 1000))
+
+async function main() {
+  let opts
+  try { opts = parseArgs(process.argv.slice(2)) } catch (e) { console.error(`❌ ${e.message}`); return 2 }
+  const { taskId } = opts
+  const worktree = findWorktree(process.cwd(), taskId)
+  if (!worktree) { console.error(`❌ ${taskId}의 worktree를 찾지 못했습니다. 메인 레포나 그 작업의 worktree에서 실행하고, 없으면 \`/jira-task start ${taskId}\`부터 합니다.`); return 2 }
+  const ctx = readJson(path.join(worktree, '.jira-context.json')) || {}
+  const logFile = path.join(ctx.repoRoot || worktree, 'docs', 'run-log', '_index.jsonl')
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `jira-auto-${taskId}-`))
+  const bin = process.env.CLAUDE_BIN || 'claude'
+  const args = ['-p', `/jira-task auto ${taskId}`, '--permission-mode', opts.permissionMode, '--allowedTools', TOOLS,
+    '--output-format', 'json', '--max-budget-usd', String(opts.budget)]
+  console.log(`🚀 Auto 무인 실행: ${taskId}\n- worktree: ${worktree}\n- 실행 출력: ${runDir}`)
+
+  let cost = 0, retries = 0
+  for (let n = 1; ; n++) {
+    const t0 = Date.now()
+    const outFile = path.join(runDir, `run-${n}.json`)
+    console.log(`\n▶ 실행 ${n}`)
+    const code = await runClaude(bin, args, worktree, outFile)
+    const out = readJson(outFile) || {}
+    cost += Number(out.total_cost_usd) || 0
+    const entry = lastEntry(logFile, taskId, t0)
+    console.log(`  ${Math.round((Date.now() - t0) / 1000)}s, 비용 $${(Number(out.total_cost_usd) || 0).toFixed(2)} (누적 $${cost.toFixed(2)})`)
+    const denied = (out.permission_denials || []).map((d) => d.tool_name || '?')
+    if (denied.length) console.log(`  ⚠ 권한이 거부된 호출 ${denied.length}건: ${[...new Set(denied)].join(', ')} — 출력: ${outFile}`)
+    if (!entry) {
+      console.error(`❌ 실행 결과가 run-log에 남지 않았습니다 (claude exit ${code}). 권한이 거부된 호출이나 예산 초과일 수 있습니다. 출력: ${outFile}`)
+      return 1
+    }
+    console.log(describe(taskId, entry, worktree))
+    const step = decide(entry, retries)
+    retries = step.retry ? retries + 1 : 0
+    if (step.action === 'done') return 0
+    if (step.action === 'stop') return step.code
+    if (opts.once) return 0
+
+    const until = Date.now() + opts.waitHours * 3600000
+    console.log(`… ${{ answers: '답', approval: '승인', retry: '다시 실행할 때' }[step.signal]}을 기다립니다 (${opts.interval}초 간격). Ctrl+C로 끝내도 같은 명령으로 이어 갑니다.`)
+    for (;;) {
+      await sleep(opts.interval)
+      if (signaled(step, taskId, worktree)) break
+      if (Date.now() >= until) { console.log(`⏸ ${opts.waitHours}시간 동안 신호가 없어 끝냅니다. 같은 명령으로 이어 갑니다.`); return 0 }
+    }
+  }
+}
+
+if (require.main === module) {
+  main().then((code) => process.exit(code), (e) => { console.error(`❌ ${e.stack || e}`); process.exit(1) })
+}
+
+module.exports = { parseArgs, decide, findWorktree, lastEntry }

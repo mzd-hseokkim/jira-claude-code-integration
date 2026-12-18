@@ -2,7 +2,7 @@
   "name": "jira-claude-code-integration",
   "private": true,
   "scripts": {
-    "test:unit": "node --test hooks/scripts/phase-gate.test.js hooks/scripts/guards.test.js tests/auto-codex.test.js tests/auto-workflow.test.js tests/version-sync.test.js",
+    "test:unit": "node --test hooks/scripts/phase-gate.test.js hooks/scripts/guards.test.js tests/auto-codex.test.js tests/auto-claude.test.js tests/auto-workflow.test.js tests/version-sync.test.js",
     "test:scenarios": "node hooks/scripts/phase-gate.scenarios.test.js",
     "test:py": "python -m pytest tests -q",
     "test": "npm run test:unit && npm run test:scenarios && npm run test:py && npm run test:dashboard",

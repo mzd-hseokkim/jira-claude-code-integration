@@ -1,0 +1,105 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { spawnSync } = require('node:child_process')
+const { decide, parseArgs } = require('../scripts/auto-claude.js')
+
+const RUNNER = path.join(__dirname, '..', 'scripts', 'auto-claude.js')
+const FAKE = path.join(__dirname, 'fixtures', 'fake-claude.js')
+
+function worktree(ctx = {}) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-'))
+  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'DEMO-1', worktreePath: d, repoRoot: d, ...ctx }))
+  return d
+}
+
+function run(cwd, statuses, argv = [], repo = cwd) {
+  const log = path.join(repo, 'calls.jsonl')
+  const p = spawnSync(process.execPath, [RUNNER, 'DEMO-1', '--interval', '0', ...argv], {
+    cwd, encoding: 'utf8',
+    env: { ...process.env, CLAUDE_BIN: FAKE, FAKE_CLAUDE_LOG: log, FAKE_CLAUDE_STATUSES: statuses, FAKE_CLAUDE_REPO: repo },
+  })
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse) : []
+  return { code: p.status, out: p.stdout + p.stderr, calls }
+}
+
+test('decide: status별 다음 행동', () => {
+  assert.deepEqual(decide({ status: 'completed' }), { action: 'done' })
+  assert.deepEqual(decide({ status: 'awaiting_answers' }), { action: 'wait', signal: 'answers' })
+  assert.deepEqual(decide({ status: 'awaiting_approval', artifact: 'spec·plan' }), { action: 'wait', signal: 'approval', artifacts: ['spec', 'plan'] })
+  assert.deepEqual(decide({ status: 'awaiting_approval' }).artifacts, ['plan'])
+  assert.equal(decide({ status: 'level_unconfirmed' }).code, 2)
+  assert.equal(decide({ status: 'aborted', retryable: true }, 0).action, 'wait')
+  assert.equal(decide({ status: 'aborted', retryable: true }, 3).action, 'stop')
+  assert.equal(decide({ status: 'aborted' }).action, 'stop')
+  assert.equal(decide({ status: 'fix_exhausted' }).action, 'stop')
+})
+
+test('parseArgs: TASK-ID가 없거나 모르는 옵션이면 거부', () => {
+  assert.throws(() => parseArgs([]))
+  assert.throws(() => parseArgs(['DEMO-1', '--nope']))
+  assert.equal(parseArgs(['DEMO-1', '--once']).once, true)
+})
+
+test('완료: 무인 실행 설정으로 한 번 실행하고 exit 0', () => {
+  const d = worktree()
+  const r = run(d, 'completed')
+  assert.equal(r.code, 0, r.out)
+  assert.equal(r.calls.length, 1)
+  const c = r.calls[0]
+  assert.equal(c.headless, '1')
+  assert.equal(c.ceiling, '0')
+  assert.deepEqual(c.argv.slice(0, 2), ['-p', '/jira-task auto DEMO-1'])
+  assert.ok(c.argv.includes('acceptEdits') && c.argv.includes('--max-budget-usd'))
+  assert.match(r.out, /리뷰 요청 준비됨/)
+  assert.match(r.out, /누적 \$1\.50/)
+})
+
+test('--once: 답변 대기면 기다리지 않고 exit 0', () => {
+  const r = run(worktree(), 'awaiting_answers', ['--once'])
+  assert.equal(r.code, 0, r.out)
+  assert.equal(r.calls.length, 1)
+  assert.match(r.out, /답변 대기/)
+})
+
+test('일시적 오류: 다시 실행해 완료하면 exit 0', () => {
+  const r = run(worktree(), 'aborted!,aborted!,completed')
+  assert.equal(r.code, 0, r.out)
+  assert.equal(r.calls.length, 3)
+})
+
+test('일시적 오류가 이어지면 3번 다시 실행한 뒤 exit 1', () => {
+  const r = run(worktree(), 'aborted!')
+  assert.equal(r.code, 1, r.out)
+  assert.equal(r.calls.length, 4)
+})
+
+test('다시 실행해도 되는 오류가 아니면 바로 exit 1', () => {
+  const r = run(worktree(), 'fix_exhausted')
+  assert.equal(r.code, 1, r.out)
+  assert.equal(r.calls.length, 1)
+})
+
+test('run-log에 결과가 없으면 exit 1', () => {
+  const r = run(worktree(), 'none')
+  assert.equal(r.code, 1, r.out)
+  assert.match(r.out, /run-log에 남지 않았습니다/)
+})
+
+test('메인 레포에서 실행하면 aggregate의 worktree에서 claude를 돌린다', () => {
+  const main = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-main-'))
+  const wt = worktree({ repoRoot: main })
+  fs.writeFileSync(path.join(main, '.jira-context.json'), JSON.stringify({ tasks: [{ key: 'DEMO-1', worktreePath: wt }] }))
+  const r = run(main, 'completed', [], main)
+  assert.equal(r.code, 0, r.out)
+  assert.equal(fs.realpathSync(r.calls[0].cwd), fs.realpathSync(wt))
+})
+
+test('worktree를 찾지 못하면 exit 2', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-none-'))
+  const r = run(d, 'completed')
+  assert.equal(r.code, 2, r.out)
+  assert.equal(r.calls.length, 0)
+})

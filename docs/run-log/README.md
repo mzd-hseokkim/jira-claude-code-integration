@@ -65,7 +65,7 @@ docs/run-log/
 
 ### 외부 실행기 계약
 
-외부 실행기(예: flightdeck 실행기)가 `claude -p "/jira-task auto <KEY>"`로 돌릴 때 플러그인이 지키는 약속이다.
+외부 실행기(예: flightdeck 실행기, 플러그인의 `scripts/auto-claude.js`)가 `claude -p "/jira-task auto <KEY>"`로 돌릴 때 플러그인이 지키는 약속이다.
 
 | 항목 | 약속 |
 |---|---|

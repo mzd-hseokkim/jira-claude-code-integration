@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.94.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.95.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -482,6 +482,27 @@ JIRA_TASK_HEADLESS=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 \
   claude -p "/jira-task auto PROJ-123" \
   --permission-mode acceptEdits --allowedTools "Skill Workflow Agent Bash" \
   --max-budget-usd 20 --output-format json
+```
+
+**실행기 (`auto-claude.js`).** 위 설정과 다시 실행하기를 대신하는 실행기입니다. 메인 레포나 작업 worktree의 터미널에서 이슈 키만 줍니다.
+
+```bash
+node <plugin>/scripts/auto-claude.js PROJ-123
+```
+
+- 환경 변수, 권한 옵션, 비용 상한(기본 20달러, `--budget`)을 채워 `claude -p "/jira-task auto PROJ-123"`를 실행합니다.
+- 질문이나 승인을 기다리며 멈추면 끝내지 않고 재개 신호만 확인합니다(기본 120초 간격, `--interval`). 이 확인에는 LLM을 쓰지 않습니다. Jira에 답이 달리거나 PR에 승인이 달리면 이어서 실행합니다.
+- 일시적인 오류는 세 번까지 다시 실행합니다. 그 밖의 중단은 원인을 보여 주고 끝납니다.
+- 실행마다 걸린 시간과 비용, 누적 비용을 출력합니다.
+- 리뷰 요청 준비까지 가면 끝납니다. PR에 `FIX`를 남긴 뒤에는 같은 명령을 다시 실행합니다.
+- 12시간(`--wait-hours`) 동안 신호가 없으면 끝납니다. 터미널을 닫았을 때도 같은 명령으로 이어 갑니다. 상태는 context 파일과 Jira·GitHub에 있습니다.
+- `--once`는 한 번만 실행하고 기다리지 않습니다.
+- 등급은 미리 확정해 둡니다(`/jira-task start`). 질문은 `/jira-task refine`으로 미리 받아 두면 왕복이 줄어듭니다.
+
+PowerShell 프로필에 아래 함수를 두면 `jira-auto PROJ-123`으로 실행합니다.
+
+```powershell
+function jira-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-claude.js" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName @args }
 ```
 
 허용 도구 목록과 금액은 예시입니다. Workflow가 띄운 sub-agent에 같은 허용 목록이 적용되는지는 실제 실행으로 확인하지 않았습니다. 처음에는 연습용 저장소에서 한 건을 돌려 거부된 호출이 없는지 확인합니다.
