@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
-const { decide, parseArgs } = require('../scripts/auto-claude.js')
+const { decide, parseArgs, changes, stageLines } = require('../scripts/auto-claude.js')
 
 const RUNNER = path.join(__dirname, '..', 'scripts', 'auto-claude.js')
 const FAKE = path.join(__dirname, 'fixtures', 'fake-claude.js')
@@ -35,6 +35,24 @@ test('decide: status별 다음 행동', () => {
   assert.equal(decide({ status: 'aborted', retryable: true }, 3).action, 'stop')
   assert.equal(decide({ status: 'aborted' }).action, 'stop')
   assert.equal(decide({ status: 'fix_exhausted' }).action, 'stop')
+})
+
+test('changes: 새로 끝난 단계, 바뀐 역할, 새 커밋만 알린다', () => {
+  const a = { steps: ['start'], role: null, head: 'aaa1 spec' }
+  assert.deepEqual(changes(a, a), [])
+  assert.deepEqual(changes(a, { steps: ['start', 'test-write'], role: 'implementer', head: 'bbb2 feat' }),
+    ['단계 완료: test-write', '구현 중', '커밋 bbb2 feat'])
+  assert.deepEqual(changes({ ...a, role: 'implementer' }, a), [])   // 역할이 지워진 것은 알리지 않는다
+})
+
+test('stageLines: workflow 기록에서 단계 시작과 결과를 한 줄씩 만든다', () => {
+  assert.deepEqual(stageLines([
+    { type: 'launched' },
+    { type: 'started', agentId: 'a1', label: 'impl:K-1' },
+    { type: 'result', agentId: 'a1', result: { step: 'impl', result: 'failed', testDispute: 'a.test.ts가\nspec과 반대다' } },
+    { type: 'started', agentId: 'a2', label: 'test-write:K-1' },
+    { type: 'result', agentId: 'a2', result: { step: 'test-write', result: 'success' } },
+  ]), ['▶ impl 단계 시작', '⏸ impl 멈춤: 테스트 이견 — a.test.ts가 spec과 반대다', '▶ test-write 단계 시작', '✓ test-write 끝'])
 })
 
 test('parseArgs: TASK-ID가 없거나 모르는 옵션이면 거부', () => {

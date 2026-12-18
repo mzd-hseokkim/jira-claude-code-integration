@@ -158,6 +158,64 @@ function describe(taskId, entry, worktree) {
 
 const sleep = (sec) => new Promise((r) => setTimeout(r, sec * 1000))
 
+// 실행 중 진행 표시. `claude -p`는 끝날 때만 출력하므로 worktree의 context와 커밋이 바뀌는 것을 읽어 보여 준다
+const ROLES = { 'test-writer': '테스트 작성', implementer: '구현', verifier: '검증' }
+
+function snapshot(worktree) {
+  const ctx = readJson(path.join(worktree, '.jira-context.json')) || {}
+  const git = spawnSync('git', ['log', '-1', '--format=%h %s'], { cwd: worktree, encoding: 'utf8' })
+  return { steps: ctx.completedSteps || [], role: ctx.activeRole || null, head: (git.stdout || '').trim() }
+}
+
+function changes(prev, cur) {
+  const out = cur.steps.filter((s) => !prev.steps.includes(s)).map((s) => `단계 완료: ${s}`)
+  if (cur.role && cur.role !== prev.role) out.push(`${ROLES[cur.role] || cur.role} 중`)
+  if (cur.head && cur.head !== prev.head) out.push(`커밋 ${cur.head}`)
+  return out
+}
+
+// Workflow가 단계마다 남기는 기록(~/.claude/projects/<경로>/<세션>/subagents/workflows/<실행>/journal.jsonl).
+// Claude Code 내부 형식이라 못 읽으면 조용히 건너뛴다
+function journal(worktree, t0) {
+  try {
+    const dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', path.resolve(worktree).replace(/[^A-Za-z0-9]/g, '-'))
+    const files = fs.readdirSync(dir).flatMap((s) => {
+      const w = path.join(dir, s, 'subagents', 'workflows')
+      return fs.existsSync(w) ? fs.readdirSync(w).map((r) => path.join(w, r, 'journal.jsonl')) : []
+    }).filter((f) => fs.existsSync(f) && fs.statSync(f).mtimeMs >= t0)
+    files.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs)
+    if (!files.length) return []
+    return fs.readFileSync(files[files.length - 1], 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return {} } })
+  } catch { return [] }
+}
+
+function stageLines(events) {
+  const names = new Map()
+  return events.flatMap((e) => {
+    if (e.type === 'started') { names.set(e.agentId, String(e.label || '').split(':')[0]); return [`▶ ${names.get(e.agentId)} 단계 시작`] }
+    if (e.type !== 'result') return []
+    const r = e.result || {}
+    const why = String(r.testDispute ? `테스트 이견 — ${r.testDispute}` : r.failureReason || '').replace(/\s+/g, ' ').slice(0, 160)
+    return [`${r.result === 'success' ? '✓' : '⏸'} ${names.get(e.agentId) || r.step || '단계'} ${r.result === 'success' ? '끝' : '멈춤'}${why ? `: ${why}` : ''}`]
+  })
+}
+
+function watch(worktree, t0) {
+  let prev = snapshot(worktree), quiet = 0, shown = 0
+  const min = () => `${Math.round((Date.now() - t0) / 60000)}분`
+  const timer = setInterval(() => {
+    const cur = snapshot(worktree)
+    const stages = stageLines(journal(worktree, t0))
+    const lines = [...stages.slice(shown), ...changes(prev, cur)]
+    shown = Math.max(shown, stages.length)
+    prev = cur
+    quiet = lines.length ? 0 : quiet + 1
+    for (const l of lines) console.log(`  · [${min()}] ${l}`)
+    if (quiet && quiet % 20 === 0) console.log(`  · [${min()}] 진행 중 (${quiet / 4}분째 새 커밋·단계 기록 없음)`)
+  }, 15000)
+  return () => clearInterval(timer)
+}
+
 async function main() {
   let opts
   try { opts = parseArgs(process.argv.slice(2)) } catch (e) { console.error(`❌ ${e.message}`); return 2 }
@@ -177,7 +235,9 @@ async function main() {
     const t0 = Date.now()
     const outFile = path.join(runDir, `run-${n}.json`)
     console.log(`\n▶ 실행 ${n}`)
+    const unwatch = watch(worktree, t0)
     const code = await runClaude(bin, args, worktree, outFile)
+    unwatch()
     const out = readJson(outFile) || {}
     cost += Number(out.total_cost_usd) || 0
     const entry = lastEntry(logFile, taskId, t0)
@@ -209,4 +269,4 @@ if (require.main === module) {
   main().then((code) => process.exit(code), (e) => { console.error(`❌ ${e.stack || e}`); process.exit(1) })
 }
 
-module.exports = { parseArgs, decide, findWorktree, lastEntry }
+module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, stageLines }

@@ -123,12 +123,21 @@ test('impl: 테스트를 고쳤다고 하고 커밋이 없으면 중단한다', 
   assert.match(r.result.reason, /커밋이 없다/)
 })
 
-test('사람이 테스트를 고치기로 한 이견은 다시 도는 test-write에 넘기고, 같은 이견이 또 올라오면 바로 묻는다', async () => {
-  const r = await run({ level: 'L2', completedSteps: ['start', 'approach'], testDisputes: ['b.test.ts가 옛 모델을 전제로 한다'] },
-    (step) => (step === 'test-write' ? ruled() : dispute))
-  assert.match(r.calls[0].prompt, /b\.test\.ts가 옛 모델을 전제로 한다/)
-  assert.deepEqual(r.steps, ['test-write', 'impl'])
+test('impl: 테스트를 고친 뒤 올라온 다른 이견도 다시 판정하고, 3회를 채우면 사람에게 묻는다', async () => {
+  const r = await run(TESTS_DONE, (step) => (step === 'test-write' ? ruled({ disputeRuling: 'fixed', disputeCommit: 'abc1234' }) : dispute))
+  assert.deepEqual(r.steps, ['impl', 'test-write', 'impl', 'test-write', 'impl', 'test-write', 'impl'])
   assert.equal(r.result.status, 'test_dispute')
+  assert.match(r.calls[1].prompt, /같은 원인으로 깨질 다른 테스트/)
+})
+
+test('사람이 테스트를 고치기로 한 이견은 다시 도는 test-write에 넘기고, 그 뒤 올라온 이견은 테스트 작성 세션이 판정한다', async () => {
+  const r = await run({ level: 'L2', completedSteps: ['start', 'approach'], testDisputes: ['b.test.ts가 옛 모델을 전제로 한다'] },
+    (step, _p, n) => (step === 'verify' ? verify({}, true)
+      : step === 'test-write' ? ruled(n > 1 ? { disputeRuling: 'fixed', disputeCommit: 'abc1234' } : {})
+      : n === 1 ? dispute : ok('impl')))
+  assert.match(r.calls[0].prompt, /b\.test\.ts가 옛 모델을 전제로 한다/)
+  assert.deepEqual(r.steps, ['test-write', 'impl', 'test-write', 'impl', 'verify'])
+  assert.equal(r.result.status, 'completed')
 })
 
 test('verify-fix: 테스트 이견에 멈춘 단계를 남긴다', async () => {

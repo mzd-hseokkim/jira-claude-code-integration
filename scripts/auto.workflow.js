@@ -323,7 +323,11 @@ if (!done.has('test-write')) {
 
 // ---------- 4. impl — test-write와 다른 컨텍스트 ----------
 
-// 테스트 이견은 먼저 테스트 작성 세션이 명세로 판정한다. 그 뒤에도 같은 이견이 올라오면 사람에게 묻는다.
+// 테스트 이견은 먼저 테스트 작성 세션이 명세로 판정한다. 테스트를 고친 뒤 올라온 이견은 다시 판정하고,
+// 테스트가 맞다는 판정 뒤에도 올라오거나 판정이 MAX_RULINGS회를 채우면 사람에게 묻는다.
+const MAX_RULINGS = 3
+let rulings = 0
+let upheld = false
 let ruling = testDisputes.length ? '작업 담당자가 테스트를 고치기로 정했고 test-write가 다시 돌았다' : null
 while (!done.has('impl')) {
   const g = await runStage(
@@ -340,7 +344,7 @@ while (!done.has('impl')) {
   if (g.decision) return awaitDecision('impl', g.decision)
   if (g.awaitingAnswers) return awaitAnswers('impl')
   if (g.r && g.r.testDispute) {
-    if (ruling) return { status: 'test_dispute', stage: 'impl', testDispute: `${g.r.testDispute}\n앞선 판정: ${ruling}`, ...base() }
+    if (upheld || rulings >= MAX_RULINGS) return { status: 'test_dispute', stage: 'impl', testDispute: `${g.r.testDispute}\n앞선 판정: ${ruling}`, ...base() }
     const t = await runStage(
       'test-write',
       'sonnet',
@@ -348,6 +352,7 @@ while (!done.has('impl')) {
         `3. 이번 실행은 구현 세션이 올린 테스트 이견을 판정하러 온 것이다. 새 테스트를 더 쓰지 말고 아래 이견만 다룬다. gateStatus는 승인을 이미 확인했으므로 "approved"(L1은 "not_required")로 반환하라.`,
         `   이견: ${g.r.testDispute}`,
         `4. spec·plan을 기준으로 판정하라. 테스트가 명세와 어긋나거나 plan이 없애거나 바꾸는 것에 기대면 그 테스트를 고치거나 지워 커밋·push하고 disputeRuling="fixed", disputeCommit에 그 커밋 SHA를 반환하라.`,
+        `   고칠 때는 같은 원인으로 깨질 다른 테스트(plan이 없애거나 바꾸는 표·열·필드·API를 쓰는 테스트와 픽스처)를 저장소 전체에서 찾아 함께 고친다.`,
         `   테스트가 명세대로면 고치지 말고 disputeRuling="upheld", disputeReason에 근거(spec의 AC 번호)를 한 줄로 적어라. 구현 코드는 건드리지 않는다.`,
       ].join('\n')),
       'Test-write',
@@ -357,6 +362,8 @@ while (!done.has('impl')) {
     if (t.awaitingAnswers) return awaitAnswers('test-write')
     if (!t.ok) return abort('test-write', t.reason, t.retryable)
     if (t.r.disputeRuling === 'fixed' && !t.r.disputeCommit) return abort('test-write', '테스트를 고쳤다고 보고했지만 커밋이 없다')
+    rulings += 1
+    upheld = t.r.disputeRuling !== 'fixed'
     ruling = t.r.disputeRuling === 'fixed'
       ? `테스트 작성 세션이 테스트를 고쳤다 (${t.r.disputeCommit})`
       : `테스트 작성 세션은 테스트가 맞다고 봤다 — ${t.r.disputeReason || '근거 미보고'}`
