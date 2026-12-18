@@ -240,7 +240,10 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
             remove = ["test-write", "impl", "verify"]
             # 다시 도는 test-write가 무엇을 고칠지 알고, 고치지 않으면 기록되지 않게 한다 (jira-context-update.py)
             items = [*((ctx.get("pendingTestDispute") or {}).get("items") or []), q["text"]]
-            extra = {"pendingTestDispute": {"items": items, "head": _git(Path(files[0]).parent, "rev-parse", "HEAD") or None}}
+            # 기준은 이견이 올라온 때의 커밋이다. 답하기 전에 사람이 직접 고쳐 둔 커밋도 고친 것으로 센다
+            root = Path(files[0]).parent
+            head = (_git(root, "rev-list", "-1", f"--before={q['askedAt']}", "HEAD") if q.get("askedAt") else "") or _git(root, "rev-parse", "HEAD")
+            extra = {"pendingTestDispute": {"items": items, "head": head or None}}
         if q["artifact"] == "decision" and a["choice"] in (first, second):
             did = q.get("ledgerId")
             if any(e.get("id") == did for e in ctx.get("ledger") or []):

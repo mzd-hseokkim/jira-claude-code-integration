@@ -10,7 +10,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import importlib.util
+import os
+
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+spec = importlib.util.spec_from_file_location("auto_run_dispute", SCRIPTS / "auto-run.py")
+auto_run = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(auto_run)
 
 
 class TestDisputeRecordTest(unittest.TestCase):
@@ -57,6 +63,22 @@ class TestDisputeRecordTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("test-write", self.ctx()["completedSteps"])
         self.assertNotIn("pendingTestDispute", self.ctx())
+
+    def test_fix_committed_before_the_answer_counts(self):
+        # 이견이 올라온 뒤, 답을 반영하기 전에 사람이 직접 고쳐 커밋했다. 다시 도는 test-write는 고칠 것이 없어도 기록된다
+        old = {**os.environ, "GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z"}
+        subprocess.run(["git", "commit", "-q", "--amend", "--no-edit"], cwd=self.wt, check=True, env=old)
+        asked_head = self.git("rev-parse", "HEAD")
+        opts = [{"label": "테스트를 고친다"}, {"label": "테스트가 맞다"}]
+        self.ctx(completedSteps=["start", "approach", "test-write"], questions=[{
+            "id": "Q-01", "artifact": "test-dispute", "stage": "impl", "text": "a.test.ts가 옛 모델을 전제로 한다", "options": opts,
+            "askedAt": "2021-01-01T00:00:00Z", "answer": {"choice": "테스트를 고친다"}}])
+        self.commit("a.test.ts", "fixed by hand\n")
+        f = str(self.wt / ".jira-context.json")
+        auto_run.apply_rulings("K-1", [f], self.ctx())
+        self.assertEqual(self.ctx()["pendingTestDispute"]["head"], asked_head)
+        self.assertNotIn("test-write", self.ctx()["completedSteps"])
+        self.assertEqual(self.record().returncode, 0)
 
     def test_without_pending_dispute_records_as_before(self):
         self.ctx(level="L1")
