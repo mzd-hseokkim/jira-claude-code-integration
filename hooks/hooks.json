@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/session-start.js",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/session-start.js\"",
             "timeout": 10
           }
         ]
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh SessionStart",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh\" SessionStart",
             "timeout": 2
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh SessionEnd",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh\" SessionEnd",
             "timeout": 2
           }
         ]
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stop-ingest.sh",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stop-ingest.sh\"",
             "timeout": 2
           }
         ]
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh UserPromptSubmit",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh\" UserPromptSubmit",
             "timeout": 2
           }
         ]
@@ -60,17 +60,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-worktree-remove.js",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-worktree-remove.js\"",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-approval.js",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-approval.js\"",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-task-commands.js",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-task-commands.js\"",
             "timeout": 15
           }
         ]
@@ -80,7 +80,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/phase-gate.js",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/phase-gate.js\"",
             "timeout": 5
           }
         ]
@@ -90,7 +90,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-test-files.js",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-test-files.js\"",
             "timeout": 5
           }
         ]
@@ -99,7 +99,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh PreToolUse",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh\" PreToolUse",
             "timeout": 2
           }
         ]
@@ -110,7 +110,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/post-tool-ingest.sh",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/post-tool-ingest.sh\"",
             "timeout": 2
           }
         ]
@@ -121,7 +121,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh SubagentStop",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh\" SubagentStop",
             "timeout": 2
           }
         ]
@@ -132,7 +132,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh Notification",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dashboard-ingest.sh\" Notification",
             "timeout": 2
           }
         ]

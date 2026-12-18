@@ -26,6 +26,7 @@ Why step 1 exists (verified 2026-08-26, git 2.53 / Windows):
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import stat
@@ -196,11 +197,13 @@ def load_context(repo_root):
     return {}
 
 
-def save_context(repo_root, ctx):
-    """Save .jira-context.json to repo root."""
-    ctx_path = os.path.join(repo_root, ".jira-context.json")
-    with open(ctx_path, "w", encoding="utf-8") as f:
-        json.dump(ctx, f, indent=2, ensure_ascii=False)
+def context_store():
+    """jira-context-update.py — context 파일의 잠금과 교체 쓰기를 같이 쓴다."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira-context-update.py")
+    spec = importlib.util.spec_from_file_location("jira_context_update", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def remove_mcp_config(worktree_path):
@@ -234,6 +237,41 @@ def remove_mcp_config(worktree_path):
             print(f"  No MCP config found for {target}")
     else:
         print(f"  No ~/.claude.json entry for {target}")
+
+
+def clean_context(store, ctx_path, task_id, dry_run):
+    """메인 레포 context에서 이 태스크를 지운다 (잠금 안에서 부른다)."""
+    ctx = store.read_ctx(ctx_path)
+
+    is_aggregate = isinstance(ctx.get("tasks"), list)
+
+    if is_aggregate:
+        before = len(ctx["tasks"])
+        ctx["tasks"] = [t for t in ctx["tasks"] if t.get("taskId") != task_id]
+        removed = before - len(ctx["tasks"])
+        # 메인 컨텍스트 최상위에 워크트리 필드가 섞여 들어간 경우(과거 스킬의 사이드 이펙트) 정리
+        wt_field_keys = ("taskId", "branch", "worktreePath", "summary",
+                         "priority", "status", "completedSteps",
+                         "startedAt", "mergedAt", "completedAt", "cachedIssue")
+        stale_keys = [k for k in wt_field_keys
+                      if k in ctx and (k != "taskId" or ctx.get(k) == task_id)]
+        for k in stale_keys:
+            ctx.pop(k, None)
+        if not dry_run and (removed or stale_keys):
+            store.write_ctx(ctx_path, ctx)
+        if removed:
+            print(f"  Removed {task_id} entry from aggregate .jira-context.json ({before} → {len(ctx['tasks'])})")
+        else:
+            print(f"  No {task_id} entry in aggregate .jira-context.json")
+        if stale_keys:
+            print(f"  Cleaned stale top-level keys: {stale_keys}")
+    elif ctx.get("taskId") == task_id:
+        print(f"  Clearing worktree-style .jira-context.json (taskId: {task_id})")
+        if not dry_run:
+            os.remove(ctx_path)
+            print(f"  Context file removed.")
+    else:
+        print(f"  .jira-context.json belongs to {ctx.get('taskId', '?')}, skipping")
 
 
 def clean_task(repo_root, task_id, dry_run=False):
@@ -313,38 +351,9 @@ def clean_task(repo_root, task_id, dry_run=False):
     # 워크트리 컨텍스트가 우연히 repo root에 있는 경우(taskId 일치)에만 파일 자체를 삭제.
     ctx_path = os.path.join(repo_root, ".jira-context.json")
     if os.path.exists(ctx_path):
-        with open(ctx_path, "r", encoding="utf-8") as f:
-            ctx = json.load(f)
-
-        is_aggregate = isinstance(ctx.get("tasks"), list)
-
-        if is_aggregate:
-            before = len(ctx["tasks"])
-            ctx["tasks"] = [t for t in ctx["tasks"] if t.get("taskId") != task_id]
-            removed = before - len(ctx["tasks"])
-            # 메인 컨텍스트 최상위에 워크트리 필드가 섞여 들어간 경우(과거 스킬의 사이드 이펙트) 정리
-            wt_field_keys = ("taskId", "branch", "worktreePath", "summary",
-                             "priority", "status", "completedSteps",
-                             "startedAt", "mergedAt", "completedAt", "cachedIssue")
-            stale_keys = [k for k in wt_field_keys
-                          if k in ctx and (k != "taskId" or ctx.get(k) == task_id)]
-            for k in stale_keys:
-                ctx.pop(k, None)
-            if not dry_run and (removed or stale_keys):
-                save_context(repo_root, ctx)
-            if removed:
-                print(f"  Removed {task_id} entry from aggregate .jira-context.json ({before} → {len(ctx['tasks'])})")
-            else:
-                print(f"  No {task_id} entry in aggregate .jira-context.json")
-            if stale_keys:
-                print(f"  Cleaned stale top-level keys: {stale_keys}")
-        elif ctx.get("taskId") == task_id:
-            print(f"  Clearing worktree-style .jira-context.json (taskId: {task_id})")
-            if not dry_run:
-                os.remove(ctx_path)
-                print(f"  Context file removed.")
-        else:
-            print(f"  .jira-context.json belongs to {ctx.get('taskId', '?')}, skipping")
+        store = context_store()
+        with store.file_lock(store.lock_file(ctx_path)):
+            clean_context(store, ctx_path, task_id, dry_run)
 
     # Also clean worktree-local context
     wt_ctx_path = os.path.join(worktree_path, ".jira-context.json")

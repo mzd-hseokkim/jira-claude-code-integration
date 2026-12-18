@@ -15,6 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { readContext } = require('./read-context');
 const { record } = require('./deny-log');
 
 const MAX_UPWARD_LEVELS = 6;
@@ -82,7 +83,7 @@ function findContextFile(startDir) {
 
 function loadJsonSafe(filePath) {
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return readContext(filePath);
   } catch {
     return null;
   }

@@ -48,8 +48,9 @@ Display the available workflow commands:
 | `/jira-task create [힌트]` | 신규 Jira 이슈를 대화형으로 생성 (서브태스크/의존성/에픽 연결 포함) |
 | `/jira-task init [N]` | Fetch my top N assigned tasks and create worktrees for each |
 | `/jira-task auto <TASK-ID>` | 다음 사람 게이트까지 자동 진행 (L2·L3 승인 대기 / 리뷰 요청 준비됨에서 멈춤) |
-| `/jira-task loop [prep\|plan\|build\|sync]` | init된 큐를 사람 게이트 단위 패스로 처리, 끝에 사람 할 일 리포트 |
+| `/jira-task loop [prep\|refine\|plan\|build\|sync]` | init된 큐를 사람 게이트 단위 패스로 처리, 끝에 사람 할 일 리포트 |
 | `/jira-task start <TASK-ID>` | 작업 시작 — worktree, 등급(L1/L2/L3) 확정, In Progress 전이 |
+| `/jira-task refine [TASK-ID...]` | 실행 전 질문 수확 — 여러 이슈의 질문을 한 번에 받고, Jira 코멘트 답(`ANSWER Q-01 1`)을 반영 |
 | `/jira-task approach <TASK-ID>` | L2·L3 산출물(`work/<KEY>/` intent·spec·plan) 작성, draft PR 승인 요청 |
 | `/jira-task test-write <TASK-ID>` | 승인 확인 후 수용 조건별 실패 테스트를 먼저 커밋 |
 | `/jira-task impl <TASK-ID>` | 테스트를 통과시키는 구현 (테스트 수정 불가), 지속 지식 옮기기 |

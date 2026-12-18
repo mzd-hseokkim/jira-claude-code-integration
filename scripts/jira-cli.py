@@ -23,6 +23,14 @@ Subcommands (MCP 도구 1:1):
     attach <KEY> <file> [<file>...] [--artifact]   첨부 업로드. --artifact: 이름을 <KEY>.<파일명>으로 올리고,
                                        본인이 올린 같은 이름의 기존 첨부를 지운다 (산출물 갱신용, v0.70.0)
     download <DIR> <ATTACHMENT-ID>...  첨부 다운로드 → DIR/<filename> (id는 get의 attachments[].id)
+    answers ask <KEY> [--all] [--ctx <file>]  답 없는 `via: jira` 질문을 이슈 코멘트 `## Questions Pending` 하나로 올리고
+                                       질문마다 commentUrl을 기록 (v0.94.0). 이미 올린 질문은 건너뛴다. --all이면 session 질문도
+                                       jira로 바꿔 올린다(묻지 않는 실행). 출력 {key, asked, url}
+    answers pull <KEY> [--ctx <file>]  이슈 코멘트의 답(`ANSWER Q-NN <번호> [메모: …]`)과 위임(`DELEGATE defaultable`)을
+                                       worktree context questions에 기록 (v0.92.0). 작업 담당자(이 Jira 토큰의 주인)와
+                                       base 브랜치 AGENTS.md 승인자 표에 `(jira: <accountId|email>)`로 병기된 사람 중 그 산출물의 승인자만 인정.
+                                       질문을 묻기 전 코멘트는 무시. 위험 신호가 있는 이슈에는 위임을 적용하지 않는다.
+                                       출력 {key, all_answered, open, applied, delegated, ignored}. --ctx 기본 ./.jira-context.json
 
 Output: 기본 압축 JSON (LLM 소비용 — avatar/self URL/reporter/worklog는 절대 포함하지 않음).
         --fields로 raw 필드 추가, --raw로 API 응답 전체.
@@ -49,6 +57,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,7 +70,7 @@ _CRED_KEYS = ("JIRA_URL", "JIRA_USERNAME", "JIRA_API_TOKEN")
 
 def _git_toplevel() -> str | None:
     try:
-        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=5)
+        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
         return out.stdout.strip() or None if out.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None
@@ -78,7 +87,7 @@ def _env_from_mcp_block(obj: dict) -> dict | None:
 def _git_main_root() -> str | None:
     """worktree에서도 메인 레포 루트를 돌려준다 (--git-common-dir의 부모)."""
     try:
-        out = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=5)
+        out = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
         if out.returncode != 0 or not out.stdout.strip():
             return None
         common = out.stdout.strip()
@@ -106,10 +115,10 @@ def _context_candidates() -> list[str]:
 
 
 def _creds_from_context() -> dict | None:
+    upd = _load_script("jira-context-update.py")
     for path in _context_candidates():
         try:
-            with open(path, encoding="utf-8") as f:
-                j = (json.load(f).get("jira") or {})
+            j = json.loads(upd.read_text(path)).get("jira") or {}
         except (OSError, ValueError):
             continue
         if j.get("url") and j.get("username") and j.get("apiToken"):
@@ -136,6 +145,18 @@ def _ensure_gitignored(root: str) -> bool:
     return True
 
 
+def _write_jira_block(path: str, block: dict) -> None:
+    """context의 jira 블록만 바꾼다. 읽지 못한 파일은 덮어쓰지 않는다 — 큐와 단계 기록이 들어 있다."""
+    upd = _load_script("jira-context-update.py")
+    with upd.file_lock(upd.lock_file(path)):
+        try:
+            ctx = upd.read_ctx(path) if os.path.exists(path) else {}
+        except upd.ContextError as e:
+            raise SystemExit(f"jira-cli: {e}")
+        ctx["jira"] = block
+        upd.write_ctx(path, ctx)
+
+
 def _persist_to_context(creds: dict, source: str) -> None:
     """jira 블록이 없을 때 env/레거시에서 찾은 자격증명을 메인 레포 .jira-context.json에 1회 기입 (자동 마이그레이션)."""
     root = _git_main_root() or _git_toplevel()
@@ -144,20 +165,10 @@ def _persist_to_context(creds: dict, source: str) -> None:
     _ensure_gitignored(root)
     path = os.path.join(root, ".jira-context.json")
     try:
-        with open(path, encoding="utf-8") as f:
-            ctx = json.load(f)
-    except (OSError, ValueError):
-        ctx = {}
-    if (ctx.get("jira") or {}).get("apiToken"):
-        return
-    ctx["jira"] = {"url": creds["JIRA_URL"].rstrip("/"), "username": creds["JIRA_USERNAME"],
-                   "apiToken": creds["JIRA_API_TOKEN"], "project": creds.get("JIRA_DEFAULT_PROJECT")}
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(ctx, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+        _write_jira_block(path, {"url": creds["JIRA_URL"].rstrip("/"), "username": creds["JIRA_USERNAME"],
+                                 "apiToken": creds["JIRA_API_TOKEN"], "project": creds.get("JIRA_DEFAULT_PROJECT")})
         print(f"jira-cli: 자격증명을 {source}에서 찾아 {path}의 jira 블록에 기입함 (다음부터 이 파일이 정본)", file=sys.stderr)
-    except OSError as e:
+    except (OSError, SystemExit) as e:
         print(f"jira-cli: jira 블록 기입 실패 — {e}", file=sys.stderr)
 
 
@@ -202,9 +213,13 @@ class JiraError(Exception):
     def __init__(self, code: int, reason: str, body: str):
         super().__init__(f"{code} {reason}")
         self.code, self.reason, self.body = code, reason, body
+        self.retry_after = 0
 
 
 _HINTS = {401: "토큰/이메일 확인 (/jira setup)", 403: "권한 없음", 404: "이슈 키/엔드포인트 확인", 400: "요청 필드 확인"}
+
+
+RETRY_DELAYS = (1, 4)   # 초. 일시적인 오류면 이 간격으로 다시 시도한다
 
 
 class Client:
@@ -225,7 +240,21 @@ class Client:
             headers["Content-Type"] = "application/json"
         if extra_headers:
             headers.update(extra_headers)
-        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        for delay in (*RETRY_DELAYS, None):
+            req = urllib.request.Request(url, data=data, method=method, headers=headers)
+            try:
+                return self._send(req, binary)
+            except JiraError as e:
+                # 쓰기는 서버가 처리하지 않은 것이 확실한 429만 다시 보낸다 — 코멘트가 두 번 달리지 않게
+                if delay is None or not (e.code == 429 or (method == "GET" and e.code >= 500)):
+                    raise
+                delay = max(delay, e.retry_after)
+            except OSError as e:
+                if delay is None or method != "GET":
+                    raise SystemExit(f"jira-cli: 네트워크 오류 — {getattr(e, 'reason', e)}") from None
+            time.sleep(delay)
+
+    def _send(self, req, binary: bool):
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 if binary:
@@ -233,9 +262,10 @@ class Client:
                 text = resp.read().decode("utf-8")
                 return json.loads(text) if text.strip() else {}
         except urllib.error.HTTPError as e:
-            raise JiraError(e.code, e.reason, e.read().decode("utf-8", "replace")) from None
-        except urllib.error.URLError as e:
-            raise SystemExit(f"jira-cli: 네트워크 오류 — {e.reason}") from None
+            err = JiraError(e.code, e.reason, e.read().decode("utf-8", "replace"))
+            wait = (e.headers.get("Retry-After") or "") if e.headers else ""
+            err.retry_after = min(int(wait), 30) if wait.isdigit() else 0
+            raise err from None
 
 
 # ---------------------------------------------------------------- markdown → wiki
@@ -381,14 +411,224 @@ def _read_text_arg(s: str) -> str:
 _APPROVAL_RE = re.compile(r"^[ \t>*_`]*APPROVE[ \t]+(intent|spec|plan)[ \t]+[0-9a-fA-F]{7,40}\b", re.I | re.M)
 
 
+# 질문의 답과 사전 위임 (v0.92.0). 승인과 같이 사람이 직접 남긴다 — 에이전트가 쓰는 코멘트에는 이 줄이 들어갈 수 없다.
+# 앞부분은 목록·인용·코드 서식(`{{…}}`)을 허용한다. 안내문에서 복사하거나 목록으로 적은 답도 사람의 답이다.
+_LINE_HEAD = r"^[ \t>*_`#{+-]*(?:\d+\.[ \t]+)?"
+_ANSWER_RE = re.compile(_LINE_HEAD + r"ANSWER[ \t]+(Q-\d+)(?:[ \t]*[:.,][ \t]*|[ \t]+)(\d+)(?!\d)번?(.*)$", re.I)
+_ANSWER_LIKE_RE = re.compile(_LINE_HEAD + r"ANSWER[ \t:]+Q-?\d", re.I | re.M)
+_DELEGATE_RE = re.compile(_LINE_HEAD + r"DELEGATE[ \t]+defaultable[ \t*_`}.]*$", re.I)
+_DELEGATE_LIKE_RE = re.compile(_LINE_HEAD + r"DELEGATE[ \t]+defaultable\b", re.I | re.M)
+# 번호 뒤에 이런 말이 있으면 고른 선택지가 번호와 다를 수 있다 ("1 말고 2", "1은 안 됩니다")
+_UNCLEAR_RE = re.compile(r"\d|말고|아니|않|안 |취소|보류|\bnot\b|\bor\b", re.I)
+
+
+def parse_answers(body: str) -> tuple[list[tuple[str, int, str]], bool, list[str]]:
+    """코멘트 본문 → ([(Q-NN, 번호, 메모)], 위임 여부, 뜻을 정할 수 없어 쓰지 않은 줄)."""
+    answers, delegated, unread = [], False, []
+    for line in (body or "").splitlines():
+        if _DELEGATE_RE.match(line):
+            delegated = True
+            continue
+        m = _ANSWER_RE.match(line)
+        if m:
+            rest = m.group(3).strip(" \t*_`}.,")
+            memo = re.match(r"메모[ \t]*:[ \t]*(.*)$", rest)
+            if memo or not _UNCLEAR_RE.search(rest):
+                answers.append((f"Q-{int(m.group(1)[2:]):02d}", int(m.group(2)), memo.group(1) if memo else rest))
+                continue
+        if m or _ANSWER_LIKE_RE.match(line) or _DELEGATE_LIKE_RE.match(line):
+            unread.append(line.strip())
+    return answers, delegated, unread
+
+
 def cmd_comment(c: Client, a: list[str], opt: dict):
     key = _arg(a, 0, "KEY")
     text = _read_text_arg(_arg(a, 1, "markdown"))
     if _APPROVAL_RE.search(text):
         raise SystemExit("jira-cli: 승인 토큰(APPROVE <intent|spec|plan> <SHA>) 줄이 든 코멘트는 쓸 수 없다 — 승인은 승인자가 직접 남긴다")
     body = md_to_wiki(text)
+    # 변환한 본문도 본다 — "- ANSWER …"는 변환 뒤 목록이 되어 답으로 읽힌다
+    if any(r.search(t) for r in (_ANSWER_LIKE_RE, _DELEGATE_LIKE_RE) for t in (text, body)):
+        raise SystemExit("jira-cli: 답(ANSWER Q-NN <번호>)·위임(DELEGATE defaultable) 줄이 든 코멘트는 쓸 수 없다 — 답과 위임은 사람이 직접 남긴다. "
+                         "안내 문장 안에 형식을 적을 때는 줄 맨 앞에 두지 않는다")
     data = c.request("POST", f"/rest/api/2/issue/{key}/comment", body={"body": body})
     return {"id": data.get("id"), "created": data.get("created")}
+
+
+def _load_script(name: str):
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_").removesuffix(".py"), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _ts(value: str | None):
+    """Jira created(2026-12-17T10:00:00.000+0900)·context(2026-12-17T01:00:00Z) → aware datetime."""
+    from datetime import datetime
+    if not value:
+        return None
+    v = re.sub(r"\.\d+", "", value).replace("Z", "+0000")
+    try:
+        return datetime.strptime(v, "%Y-%m-%dT%H:%M:%S%z")
+    except ValueError:
+        return None
+
+
+def worker_accounts(c: Client, login: str) -> list[dict]:
+    """작업 담당자 본인의 Jira 계정. 본인 작업이면 승인자 표에 적지 않아도 답을 인정한다."""
+    if not login:
+        return []
+    me = cmd_whoami(c, [], {})
+    return [{"role": "작업 담당자", "login": login, "jira": str(v).lower()} for v in (me["accountId"], me["email"]) if v]
+
+
+def collect_answers(questions: list[dict], comments: list[dict], approvers: list[dict], base_url: str, key: str,
+                    allowed=None, risk: bool = False):
+    """코멘트에서 답·위임을 골라 context --questions 항목으로 만든다 → (entries, delegated ids, ignored).
+
+    allowed(question) → 그 질문에 답할 수 있는 login 집합. None이면 승인자 표의 모든 사람.
+    """
+    by_jira = {x["jira"]: x["login"] for x in approvers}
+    known = {q["id"]: q for q in questions}
+    pending = {i: q for i, q in known.items() if not q.get("answer")}
+    can = allowed or (lambda q: set(by_jira.values()))
+    found: dict[str, dict] = {}
+    delegations, ignored = [], []
+    for cm in sorted(comments, key=lambda x: (_ts(x.get("created")) is None, _ts(x.get("created")) or 0)):
+        url = f"{base_url}/browse/{key}?focusedCommentId={cm.get('id')}"
+        answers, delegates, unread = parse_answers(cm.get("body") or "")
+        if not (answers or delegates or unread):
+            continue
+        author = cm.get("author") or {}
+        ids = {str(author.get(k) or "").lower() for k in ("accountId", "emailAddress")} - {""}
+        login = next((by_jira[i] for i in ids if i in by_jira), None)
+        if login is None:
+            ignored.append({"url": url, "reason": f"작성자 {author.get('displayName') or '?'}는 작업 담당자도, AGENTS.md 승인자 표에 Jira 계정이 적힌 사람도 아니다"})
+            continue
+        ignored += [{"url": url, "reason": f"형식을 읽지 못했다: {line[:80]}"} for line in unread]
+        at = _ts(cm.get("created"))
+        if delegates:
+            delegations.append({"url": url, "by": login, "at": at})
+        for qid, num, memo in answers:
+            q = known.get(qid)
+            if q is None:
+                ignored.append({"url": url, "reason": f"{qid} 질문이 없다"})
+                continue
+            opts = q.get("options") or []
+            if not 1 <= num <= len(opts):
+                ignored.append({"url": url, "reason": f"{qid} 선택지 번호 {num}이 없다 (1~{len(opts)})"})
+                continue
+            choice = opts[num - 1]["label"]
+            if qid not in pending:
+                answered = _ts(q.get("answeredAt"))
+                if answered and at and at > answered and choice != (q.get("answer") or {}).get("choice"):
+                    ignored.append({"url": url, "reason": f"{qid}는 이미 다른 답으로 반영했다. 바꾸려면 작업 담당자가 세션에서 정한다"})
+                continue
+            asked = _ts(q.get("askedAt"))
+            if asked and at and at < asked:
+                ignored.append({"url": url, "reason": f"{qid} 질문을 묻기 전 코멘트"})
+                continue
+            if login not in can(q):
+                ignored.append({"url": url, "reason": f"@{login}은 {qid}({q.get('artifact') or '-'})의 승인자가 아니다"})
+                continue
+            found[qid] = {"id": qid, "answer": {"choice": choice, "note": memo, "source": "jira", "url": url, "by": login}}
+    delegated = []
+    if delegations and risk:
+        ignored.append({"url": delegations[-1]["url"], "reason": "위험 신호가 있는 이슈에는 사전 위임을 적용하지 않는다"})
+    elif delegations:
+        for qid, q in pending.items():
+            if qid in found or q.get("class") != "defaultable" or not q.get("options"):
+                continue
+            # 사람이 질문과 분류를 본 뒤에 남긴 위임만 쓴다
+            asked = _ts(q.get("askedAt"))
+            d = next((d for d in reversed(delegations) if asked and d["at"] and d["at"] >= asked and d["by"] in can(q)), None)
+            if d is None:
+                ignored.append({"url": delegations[-1]["url"], "reason": f"{qid}에는 위임을 적용하지 않는다 (질문보다 먼저 썼거나 이 질문의 승인자가 아니다)"})
+                continue
+            found[qid] = {"id": qid, "answer": {"choice": q["options"][0]["label"], "note": "사전 위임 — 권하는 선택지",
+                                                "source": "delegated", "url": d["url"], "by": d["by"]}}
+            delegated.append(qid)
+    return list(found.values()), delegated, ignored
+
+
+def _all_comments(c: Client, key: str) -> list[dict]:
+    out: list[dict] = []
+    while True:
+        data = c.request("GET", f"/rest/api/2/issue/{key}/comment",
+                         query={"startAt": len(out), "maxResults": 100, "orderBy": "created"})
+        page = data.get("comments") or []
+        out += page
+        if not page or len(out) >= (data.get("total") or 0):
+            return out
+
+
+def questions_comment(questions: list[dict], logins: list[str]) -> str:
+    out = ["## Questions Pending", "", "정할 것이 있어 작업을 멈췄습니다. 답이 모이면 이어서 진행합니다.", ""]
+    for q in questions:
+        out.append(f"- {q['id']}. {q.get('text')} ({q.get('class') or 'blocking'})")
+        out += [f"  - {i}번: {o.get('label')}" + (f" — {o['effect']}" if o.get("effect") else "") + (" (제안)" if i == 1 else "")
+                for i, o in enumerate(q.get("options") or [], 1)]
+    first = questions[0]["id"]
+    out += ["", f"답은 이 이슈에 코멘트로 남겨 주세요. 질문마다 한 줄씩 `ANSWER {first} 1`처럼 번호로 답합니다. "
+                f"덧붙일 말은 `ANSWER {first} 2 메모: <내용>`처럼 씁니다."]
+    if any(q.get("class") == "defaultable" for q in questions):
+        out.append("")
+        out.append("defaultable 질문을 모두 제안대로 진행해도 되면 `DELEGATE defaultable` 한 줄만 남겨도 됩니다.")
+    out += ["", f"답할 사람: {', '.join('@' + x for x in logins)}" if logins else
+            "답할 사람의 Jira 계정을 알 수 없습니다. AGENTS.md 승인자 표의 계정 옆에 `(jira: <accountId>)`를 적어 base 브랜치에 머지해 주세요."]
+    return "\n".join(out)
+
+
+def ask_questions(c: Client, key: str, ctx_file: str, ctx: dict, include_session: bool) -> dict:
+    todo = [q for q in ctx.get("questions") or [] if not q.get("answer") and not q.get("commentUrl")
+            and (include_session or q.get("via") == "jira")]
+    if not todo:
+        return {"key": key, "asked": [], "url": None}
+    gate = _load_script("sdlc-gate.py")
+    agents_md, _ = gate.base_agents(os.path.dirname(ctx_file), ctx)
+    can = gate.answerers(ctx, agents_md)
+    mapped = [gate.current_login(), *(x["login"] for x in gate.parse_approver_jira(agents_md))]
+    who = sorted({x for q in todo for x in can(q)} & set(mapped))
+    made = cmd_comment(c, [key, questions_comment(todo, who)], {})
+    url = f"{c.base}/browse/{key}?focusedCommentId={made['id']}"
+    upd = _load_script("jira-context-update.py")
+    upd.update_context(ctx_file, key, "-", "-", upd._now_utc_iso(),
+                       questions=[{"id": q["id"], "via": "jira", "commentUrl": url} for q in todo])
+    return {"key": key, "asked": [q["id"] for q in todo], "url": url}
+
+
+def cmd_answers(c: Client, a: list[str], opt: dict):
+    sub = _arg(a, 0, "ask|pull")
+    if sub not in ("ask", "pull"):
+        raise SystemExit("jira-cli: answers 서브커맨드는 ask, pull이다")
+    key = _arg(a, 1, "KEY")
+    ctx_file = os.path.abspath(opt.get("ctx") or ".jira-context.json")
+    try:
+        ctx = json.loads(_load_script("jira-context-update.py").read_text(ctx_file))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"jira-cli: context를 읽지 못함 — {ctx_file}: {e}")
+    if sub == "ask":
+        return ask_questions(c, key, ctx_file, ctx, bool(opt.get("all")))
+    questions = ctx.get("questions") or []
+    entries, delegated, ignored = [], [], []
+    if any(not q.get("answer") for q in questions):
+        gate = _load_script("sdlc-gate.py")
+        agents_md, _ = gate.base_agents(os.path.dirname(ctx_file), ctx)
+        approvers = worker_accounts(c, gate.current_login()) + gate.parse_approver_jira(agents_md)
+        entries, delegated, ignored = collect_answers(
+            questions, _all_comments(c, key), approvers, c.base, key,
+            gate.answerers(ctx, agents_md), bool(ctx.get("riskSignals")))
+        if not approvers:
+            ignored.append({"url": None, "reason": "gh 로그인을 확인하지 못했고 승인자 표에도 Jira 계정이 없어 답한 사람을 확인할 수 없다"})
+    if entries:
+        upd = _load_script("jira-context-update.py")
+        upd.update_context(ctx_file, key, "-", "-", upd._now_utc_iso(), questions=entries)
+        questions = upd.read_ctx(ctx_file).get("questions") or []
+    open_ids = [q.get("id") for q in questions if not q.get("answer")]
+    return {"key": key, "all_answered": not open_ids, "open": open_ids,
+            "applied": [e["id"] for e in entries if e["id"] not in delegated], "delegated": delegated, "ignored": ignored}
 
 
 def cmd_transitions(c: Client, a: list[str], opt: dict):
@@ -554,12 +794,9 @@ def cmd_config(c, a: list[str], opt: dict):
     if sub == "set":
         url, user, token = _arg(a, 1, "url"), _arg(a, 2, "username"), _arg(a, 3, "token")
         project = a[4] if len(a) > 4 else (ctx.get("jira") or {}).get("project")
-        ctx["jira"] = {"url": url.rstrip("/"), "username": user, "apiToken": token, "project": project}
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(ctx, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+        _write_jira_block(path, {"url": url.rstrip("/"), "username": user, "apiToken": token, "project": project})
         added = _ensure_gitignored(root)
-        return {"path": path, "url": ctx["jira"]["url"], "username": user, "project": project,
+        return {"path": path, "url": url.rstrip("/"), "username": user, "project": project,
                 "gitignored": True, "gitignoreUpdated": added}
     raise SystemExit("jira-cli: config <set|show>")
 
@@ -569,7 +806,7 @@ COMMANDS = {
     "transition": cmd_transition, "whoami": cmd_whoami, "assign": cmd_assign, "update": cmd_update,
     "create": cmd_create, "link": cmd_link, "epic-link": cmd_epic_link, "boards": cmd_boards,
     "sprints": cmd_sprints, "projects": cmd_projects, "link-types": cmd_link_types, "attach": cmd_attach,
-    "download": cmd_download, "config": cmd_config,
+    "download": cmd_download, "config": cmd_config, "answers": cmd_answers,
 }
 
 
@@ -591,9 +828,9 @@ def parse_argv(argv: list[str]) -> tuple[str, list[str], dict]:
     cmd, positional, opt = argv[0], [], {}
     it = iter(argv[1:])
     for tok in it:
-        if tok in ("--raw", "--artifact"):
+        if tok in ("--raw", "--artifact", "--all"):
             opt[tok[2:]] = True
-        elif tok in ("--fields", "--limit"):
+        elif tok in ("--fields", "--limit", "--ctx"):
             opt[tok[2:]] = next(it, None)
         elif tok.startswith("--"):
             raise SystemExit(f"jira-cli: 알 수 없는 옵션 {tok}")

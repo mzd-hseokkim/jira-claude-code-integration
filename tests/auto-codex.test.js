@@ -15,11 +15,11 @@ function worktree(ctx) {
   return d
 }
 
-function run(cwd, scenario = 'pass', argv = []) {
+function run(cwd, scenario = 'pass', argv = [], env = {}) {
   const log = path.join(cwd, 'calls.jsonl')
   const p = spawnSync(process.execPath, [RUNNER, ...argv], {
     cwd, encoding: 'utf8',
-    env: { ...process.env, CODEX_BIN: FAKE, FAKE_CODEX_LOG: log, FAKE_CODEX_SCENARIO: scenario },
+    env: { ...process.env, CODEX_BIN: FAKE, FAKE_CODEX_LOG: log, FAKE_CODEX_SCENARIO: scenario, ...env },
   })
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse) : []
   return { code: p.status, out: p.stdout + p.stderr, calls }
@@ -120,4 +120,83 @@ test('worktree가 아닌 곳에서 실행하면 중단', () => {
   const r = run(d)
   assert.equal(r.code, 2)
   assert.equal(r.calls.length, 0)
+})
+
+test('후반 단계 질문: impl이 질문을 남기면 aborted가 아니라 답변 대기, 재실행은 impl부터', () => {
+  const d = worktree({ level: 'L1', completedSteps: ['start', 'test-write'] })
+  // fake codex는 질문을 기록하지 않으므로 impl 호출 뒤에 기록되는 것처럼 미리 넣지 않고, 렌더링만 본다
+  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({
+    ...JSON.parse(fs.readFileSync(path.join(d, '.jira-context.json'), 'utf8')),
+    questions: [{ id: 'Q-01', artifact: 'impl', text: '만료 토큰은 401입니까 403입니까?', via: 'session', options: [{ label: '401' }, { label: '403' }] }],
+  }))
+  // Ready 확인을 지나도록 질문은 impl이 실행되는 동안 기록된 것으로 둔다
+  const ctxFile = path.join(d, '.jira-context.json')
+  const asked = JSON.parse(fs.readFileSync(ctxFile, 'utf8')).questions
+  fs.writeFileSync(ctxFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(ctxFile, 'utf8')), questions: [] }))
+  const r = run(d, 'ask', [], { FAKE_CODEX_QUESTIONS: JSON.stringify(asked) })
+  assert.equal(r.code, 0, r.out)
+  assert.deepEqual(r.calls.map((c) => c.step), ['impl'])
+  assert.match(r.out, /만료 토큰은 401입니까/)
+  assert.match(r.calls[0].prompt, /result=awaiting_answers/)
+  assert.match(r.out, /답변 대기 — DEMO-1 \(impl 단계\)/)
+  const log = fs.readFileSync(path.join(d, 'docs', 'run-log', '_index.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
+  assert.equal(log.at(-1).stoppedAt, 'impl')
+  assert.equal(log.at(-1).awaitingKind, 'answers')
+})
+
+test('Ready 확인: 답 없는 질문이 있으면 codex를 띄우지 않고 답변 대기, run-log에 남긴다', () => {
+  const d = worktree({
+    level: 'L2', completedSteps: ['start'],
+    questions: [{ id: 'Q-01', artifact: 'spec', origin: 'refine', via: 'session', class: 'blocking', text: '담당자 매핑 기준은?', options: [{ label: '이메일' }, { label: '수동 매핑' }] }],
+  })
+  const r = run(d)
+  assert.equal(r.code, 0, r.out)
+  assert.equal(r.calls.length, 0)
+  assert.match(r.out, /답변 대기 — DEMO-1 \(approach 단계\)/)
+  assert.match(r.out, /Q-01\. 담당자 매핑 기준은\?/)
+  const log = fs.readFileSync(path.join(d, 'docs', 'run-log', '_index.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
+  assert.deepEqual([log[0].status, log[0].stoppedAt, log[0].questions.open], ['awaiting_answers', 'approach', 1])
+})
+
+test('Ready 확인: 질문에 답이 있으면 그대로 진행', () => {
+  const d = worktree({
+    level: 'L2', completedSteps: ['start'],
+    questions: [{ id: 'Q-01', artifact: 'spec', via: 'session', text: 'x', options: [{ label: 'a' }, { label: 'b' }], answer: { choice: 'a' } }],
+  })
+  const r = run(d)
+  assert.equal(r.code, 0, r.out)
+  assert.deepEqual(r.calls.map((c) => c.step), ['approach'])
+})
+
+test('실행 중인 runner가 있으면 codex를 띄우지 않고, 끝난 실행의 잠금은 다음 실행을 막지 않는다', () => {
+  const d = worktree({ level: 'L1' })
+  fs.writeFileSync(path.join(d, '.jira-auto.lock'), JSON.stringify({ token: 't', pid: process.pid }))
+  const busy = run(d)
+  assert.equal(busy.code, 1, busy.out)
+  assert.equal(busy.calls.length, 0)
+  assert.match(busy.out, /이미 실행 중/)
+  const forced = run(d, 'pass', ['--force'])
+  assert.equal(forced.code, 0, forced.out)
+  assert.ok(!fs.existsSync(path.join(d, '.jira-auto.lock')))
+})
+
+test('수정 요청은 실행이 끝나지 못해도 남아 다음 실행이 이어 간다', () => {
+  const d = worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl', 'verify'] })
+  run(d, 'checks-open', ['--fix', 'a.ts:10 문구'])
+  fs.rmSync(path.join(d, 'calls.jsonl'), { force: true })
+  const r = run(d)
+  assert.deepEqual(r.calls.map((c) => c.step), ['verify-fix', 'verify'])
+  assert.match(r.calls[0].prompt, /a\.ts:10 문구/)
+})
+
+test('단계가 제한 시간을 넘으면 띄운 프로세스까지 끝내고, 다시 실행할 수 있게 멈춘다', async () => {
+  const d = worktree({ level: 'L1' })
+  const pidFile = path.join(d, 'pid')
+  const r = run(d, 'hang', ['--stage-timeout', '0.05'], { FAKE_CODEX_PID: pidFile })
+  assert.equal(r.code, 1, r.out)
+  assert.match(r.out, /시간 초과/)
+  assert.match(r.out, /다시 실행해도 됩니다/)
+  await new Promise((ok) => setTimeout(ok, 500))
+  assert.throws(() => process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0))
+  assert.ok(!fs.existsSync(path.join(d, '.jira-auto.lock')))
 })

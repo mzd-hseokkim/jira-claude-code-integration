@@ -75,28 +75,33 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ca
 
 ### Step 2.5: 질문
 
-수용 조건이나 계획이 답에 따라 달라지고 저장소·이슈·첨부를 봐서는 알 수 없는 것만 묻는다. 없으면 건너뛴다 — 질문을 만들어 내지 않는다. context `questions`가 이미 있으면 새로 뽑지 않고 3번부터 한다.
+수용 조건이나 계획이 답에 따라 달라지고 저장소·이슈·첨부를 봐서는 알 수 없는 것만 묻는다. 없으면 건너뛴다 — 질문을 만들어 내지 않는다. 답이 있는 질문은 다시 묻지 않는다. context `questions`에 이번 산출물로 approach가 물은 질문(`origin`이 `refine`이 아닌 것)이 있으면 새로 뽑지 않고 3번부터 한다. refine이 받은 질문만 있으면 1번을 하되 거기서 다루지 않은 것만 더 묻고, 없으면 바로 4번으로 간다.
 
-1. **고르기**: 사람이 정해야 하는 것을 모은다 — Step 1.5·2의 미결 질문과 결정 요청, 설계가 달린 미확인 가정, 사용자가 겪는 동작의 선택(실패했을 때 어떻게 되는지, 상한을 넘으면 어떻게 되는지), 이슈 기대 동작 중 범위 밖으로 빼거나 수용 조건으로 확인하지 않는 것, 이슈가 말한 자료·환경이 없어 다른 것으로 확인하는 경우. 그 가운데 틀렸을 때 가장 비싼 것부터 최대 3건. 측정해서 조정할 기본값과 내부 구현 선택은 묻지 않고 에이전트가 정한다. 나머지는 가정으로 두고 승인 요청 "위험"에 `미확인 가정: … / 틀리면: …`로 적는다. 질문마다 선택지 2~4개와 각 선택의 결과를 붙이고, 권하는 선택지를 맨 앞에 둔다.
-2. **기록**: `via`는 답할 사람(Step 5-2의 승인자)이 지금 gh 계정(`gh api user -q .login`)이면 `session`, 아니면 `pr`. 스크립트가 `Q-NN`을 붙이고, 답 없는 질문이 3건을 넘으면 거부한다.
+1. **고르기**: 사람이 정해야 하는 것을 모은다 — Step 1.5·2의 미결 질문과 결정 요청, 설계가 달린 미확인 가정, 사용자가 겪는 동작의 선택(실패했을 때 어떻게 되는지, 상한을 넘으면 어떻게 되는지), 이슈 기대 동작 중 범위 밖으로 빼거나 수용 조건으로 확인하지 않는 것, 이슈가 말한 자료·환경이 없어 다른 것으로 확인하는 경우. 그 가운데 틀렸을 때 가장 비싼 것부터 최대 3건. 질문마다 `class`·`classReason`을 붙인다(`skills/_shared/question-class.md`). 측정해서 조정할 기본값과 내부 구현 선택은 묻지 않고 에이전트가 정한다. 나머지는 가정으로 두고 승인 요청 "위험"에 `미확인 가정: … / 틀리면: …`로 적는다. 질문마다 선택지 2~4개와 각 선택의 결과를 붙이고, 권하는 선택지를 맨 앞에 둔다.
+2. **기록**: `via`는 답할 사람(Step 5-2의 승인자)이 지금 gh 계정(`gh api user -q .login`)이고 사람이 세션에 있으면 `session`, 아니면 `jira`(무인 실행이면 항상 `jira`). 스크립트가 `Q-NN`을 붙이고, 답 없는 질문이 3건을 넘으면 거부한다.
    ```bash
-   python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --questions '[{"artifact":"<spec|plan>","text":"<질문>","via":"<session|pr>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'
+   python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --questions '[{"artifact":"<spec|plan>","class":"<blocking|defaultable>","classReason":"<한 줄>","text":"<질문>","via":"<session|jira>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'
    ```
 3. **답 받기**
    - `session`: `skills/_shared/conventions.md`의 "사람에게 묻기"로 한 번에 묻는다. 사용자에게 물을 수 없는 세션(auto의 단계 에이전트)이면 묻지 않고 Step 7 "답변 대기"로 끝낸다 — launcher가 묻고 답을 기록한다.
-   - `pr`: 권하는 선택지로 초안을 써 Step 4·5-1까지 한 뒤 아래 양식의 PR 코멘트로 묻는다. 코멘트 URL을 `--questions '{"id":"Q-01","commentUrl":"<URL>"}'`로 남기고 Jira에 `## Questions Pending`(질문 목록, PR 링크)을 남긴 뒤 "답변 대기"로 끝낸다. 재실행 때 `gh pr view feature/<TASK-ID> --json comments`에서 그 코멘트 뒤에 답할 사람 계정이 남긴 답을 찾는다. 하나라도 없으면 "답변 대기"로 끝낸다.
-   - 받은 답은 `--questions '{"id":"Q-01","answer":{"choice":"<고른 선택지>","note":"<덧붙인 말>"}}'`로 기록한다.
-4. **결정 기록**: 답을 Step 3에 반영하고 spec "결정 사항"에 옮긴다. `session`으로 받은 답은 PR 코멘트 `## 결정 기록`(질문과 고른 답을 한 줄씩)으로 남기고 그 URL을 쓴다. PR이 아직 없으면(L2 첫 실행) 결정 사항 없이 Step 4·5-1까지 한 뒤 코멘트를 남기고, 결정 사항을 넣어 한 번 더 커밋한다 — Step 5-3의 대상 커밋은 이 커밋이다.
+   - `jira`: 먼저 답을 반영하고, 남은 질문을 이슈에 올린다. 질문과 답은 Jira에서만 주고받는다. PR에서 답을 찾지 않는다.
+     ```bash
+     python3 "<scripts>/jira-cli.py" answers pull <TASK-ID> --ctx "<worktree>/.jira-context.json"   # 답과 위임을 기록. 출력 all_answered가 true면 4번으로
+     python3 "<scripts>/jira-cli.py" answers ask <TASK-ID> --ctx "<worktree>/.jira-context.json"    # 아직 안 올린 질문을 코멘트 하나로 올린다
+     ```
+     `all_answered`가 `false`면 산출물을 쓰지 않고 Step 7 "답변 대기"로 끝낸다. `ignored`의 이유는 요약에 옮긴다.
+   - `session`으로 받은 답만 `--questions '{"id":"Q-01","answer":{"choice":"<고른 선택지>","note":"<덧붙인 말>","source":"session"}}'`로 기록한다. Jira 답은 `answers pull`만 기록할 수 있다.
+4. **결정 기록**: 답을 Step 3에 반영하고 spec "결정 사항"에 옮긴다. 결정자와 URL은 Jira 답이면 `answer.by`와 `answer.url`(답 코멘트), `session` 답이면 아래 PR 코멘트 URL이다. `delegated`는 줄 끝에 ` — 위임`을 붙이고 승인 요청·계획 확정 요약의 "에이전트가 정한 것"에 한 줄씩 적는다.
+   받은 답은 출처와 관계없이 PR 코멘트로도 남긴다. PR이 아직 없으면(첫 실행) 결정 사항 없이 Step 4·5-1까지 한 뒤 코멘트를 남기고, 결정 사항을 넣어 한 번 더 커밋한다 — Step 5-3의 대상 커밋은 이 커밋이다. 이미 남긴 답은 다시 남기지 않는다.
 
 ```markdown
-## 확인 요청: <spec·plan | spec | plan> 작성 전 질문
+## 결정 기록
 
-- 대상 커밋: <SHA> (초안)
+아래와 같이 답을 받아 반영했습니다.
+
 - Q-01. <질문>
-  1. <선택지> — <결과> (제안)
-  2. <선택지> — <결과>
-
-번호나 답을 코멘트로 남겨 주시면 spec "결정 사항"에 기록하고 승인을 요청하겠습니다.
+  - 답: <고른 선택지> (<덧붙인 말>)
+  - 답한 사람: @<login>, <Jira 코멘트 링크 | 작업 세션>
 ```
 
 ### Step 3: 산출물 쓰기
@@ -128,7 +133,6 @@ SHA=$(git rev-parse --short HEAD)
 
 1. `Read skills/_shared/pr-body.md` 후 push, draft PR 생성 또는 본문 갱신.
 
-**5-a. `via`가 `pr`인 질문에 답이 없으면 승인 요청 대신 질문만 하고 멈춘다**(Step 2.5-3).
 2. 승인자 계정: 프로젝트 `AGENTS.md` "## 승인자" 표의 `@계정`. intent·spec(L3)은 제품 책임자, plan은 작업 담당자(PR 작성자) — 위험 신호가 있으면 기술 책임자. 표가 없으면 PR 작성자·CODEOWNERS로 보고 경고를 코멘트에 넣는다. 승인자가 PR 작성자가 아니면 `gh pr edit feature/<TASK-ID> --add-reviewer <login>`.
 2-1. **본인 승인 확인**: `python3 "<scripts>/sdlc-gate.py" check <TASK-ID> <plan|intent|spec>`. exit 0이고 출력 `mode`가 `self`면 승인을 요청하지 않는다. 3번 코멘트를 제목 `## 계획 요약`으로 바꾸고 "검토 후 승인하시면" 이하를 빼고 남긴다. 그 밖(exit 1)이면 3번대로 승인을 요청한다.
 3. PR 코멘트(`gh pr comment feature/<TASK-ID> --body-file <파일>`):
@@ -220,7 +224,7 @@ python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> approach "-" \
 ---
 ⏸ **답변 대기** — <TASK-ID> (<L2|L3>)
 
-- 질문 <n>건 — 답할 사람: @<login> (<PR 코멘트 URL | 이 세션에서 답하기>)
+- 질문 <n>건 — 답할 사람: @<login> (<Jira 코멘트 URL | 이 세션에서 답하기>)
 - 답이 오면 `/jira-task approach <TASK-ID>`가 spec에 반영하고 승인을 요청합니다
 ---
 ```

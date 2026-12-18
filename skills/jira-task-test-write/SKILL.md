@@ -45,6 +45,13 @@ allowed-tools:
    python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --patch '{"activeRole":"test-writer"}'
    ```
 
+4. **테스트 이견으로 다시 온 경우**: context `questions`에 `artifact`가 `test-dispute`이고 "테스트를 고친다"로 답한 항목이 있으면 그 질문에 적힌 테스트만 고친다. 나머지 테스트와 구현 코드는 건드리지 않고, 커밋하지 않은 운영 코드가 있어도 되돌리거나 커밋하지 않는다.
+   - 근거는 `testExpectationChanges`의 `reason`에 질문 id와 답(Jira 답이면 URL)을 함께 적는다.
+   - 구현이 이미 있어 고친 테스트가 통과하면 Step 3에서 `--guards-only`를 붙인다.
+   - Step 5의 `testWrite.tests`에는 기존 목록을 모두 남긴다.
+
+5. **중단된 실행 이어 가기**: context에 `testWrite`가 없는데 `git log --format=%h --grep='^test(<TASK-ID>)' origin/<base>..HEAD`에 커밋이 있으면 테스트를 새로 쓰지 않는다. 커밋이 수용 조건을 모두 다루는지만 보고, 빠진 것이 있으면 더 쓴다. 그다음 Step 3의 판정과 Step 5의 기록을 한다(L2·L3는 push도).
+
 ### Step 1: 테스트 대상 정리
 
 - **L2·L3**: `work/<TASK-ID>/spec.md`의 수용 조건과 `plan.md`의 "검증 방법" 표. 표에 테스트 이름·위치가 있으면 따른다.
@@ -73,7 +80,7 @@ allowed-tools:
 ```bash
 python3 "<scripts>/test-failure-check.py" <보고서…> --tests <테스트 파일…>
 ```
-exit 1이면 `bad`의 실패를 아래 표대로 고치고 다시 돌린다. exit 2면 보고서를 다시 만든다. exit 0이어야 테스트를 커밋할 수 있다 — `guard-task-commands.js`가 커밋 때 파일 내용을 판정 기록과 대조한다. 프로젝트 고유의 단언 표지는 `AGENTS.md` "## 프로젝트 정보"의 `- 단언 실패 표지:` 줄이 정한다.
+exit 1이면 `bad`의 실패를 아래 표대로 고치고 다시 돌린다. exit 2면 보고서를 다시 만든다. exit 3이면 실패한 테스트가 없는 것이다. 새 동작의 테스트가 실행됐는지 확인하고, 이번에 쓴 것이 회귀 방지 테스트뿐이면 `--guards-only`를 붙인다. exit 0이어야 테스트를 커밋할 수 있다 — `guard-task-commands.js`가 커밋 때 파일 내용을 판정 기록과 대조한다. 프로젝트 고유의 단언 표지는 `AGENTS.md` "## 프로젝트 정보"의 `- 단언 실패 표지:` 줄이 정한다.
 
 | 결과 | 판단 |
 |---|---|

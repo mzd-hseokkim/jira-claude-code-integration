@@ -19,26 +19,75 @@ docs/run-log/
 
 ## `_index.jsonl` 라인 스키마
 
-각 줄은 아래 필드를 포함하는 JSON 객체다.
+각 줄은 아래 필드를 포함하는 JSON 객체다. 외부 실행기가 읽는 계약이므로 필드를 바꾸면 `schemaVersion`을 올린다. 필드가 없는 옛 줄은 v1로 읽는다.
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
+| `schemaVersion` | integer | 줄 스키마 버전. 현재 `2`(v0.94.0) |
 | `taskId` | string | Jira 이슈 키 (예: `MAE-453`). `loop-run`이면 `"-"` 허용 |
 | `timestamp` | string | ISO8601 UTC, suffix `Z` (기록 시각) |
 | `kind` | string | `auto` \| `loop-run` |
 | `status` | string \| null | Workflow 반환 `status` (예: `completed`, `aborted`) |
 | `failedStage` | string \| null | 실패한 단계명 (성공 시 `null`) |
-| `reason` | string \| null | `aborted` 사유 — loop 격리 분류·인프라 시그니처 판정 입력 |
+| `reason` | string \| null | `aborted` 사유 — loop 격리 분류·인프라 시그니처 판정 입력. 테스트 이견·결정 요청으로 `awaiting_answers`가 됐으면 그 내용 |
+| `retryable` | boolean \| null | `aborted`일 때, 고칠 것 없이 나중에 다시 실행하면 될 실패로 보이는지(사용량 한도, 네트워크, sub-agent 비정상 종료, 시간 초과) |
+| `stoppedAt` | string \| null | 멈춘 단계(`start`·`approach`·`test-write`·`impl`·`verify`·`verify-fix`). `completed`면 `null` |
+| `awaitingKind` | string \| null | `awaiting_approval`·`awaiting_answers`의 대기 종류: `approval`(승인) \| `answers`(질문의 답) |
+| `artifact` | string \| null | 승인·답을 기다리는 산출물(`intent`·`spec`·`plan`·`spec·plan`) |
+| `gateDetail` | string \| null | test-write의 승인 확인이 미통과·오류일 때 스크립트 출력 요약 |
+| `questions` | object \| null | context `questions` 개수 `{ open, answered, byArtifact: {<artifact>: n} }`. 본문은 넣지 않는다. 질문이 없으면 `null` |
+| `prUrl` | string \| null | draft PR URL |
+| `completedSteps` | string[] | 반환 시점의 완료 단계(`init` 포함) |
+| `costUsd` | number \| object \| null | 실행 비용. 실행기가 알 때만. 단계별이면 `{<stage>: n}` |
+| `durationSec` | number \| object \| null | 실행 시간. auto는 `auto-run.py`가 시작부터 끝까지 잰다. sub-agent를 띄우지 않고 멈췄으면 `null` |
 | `stagesRun` | string[] | 실제 수행한 PDCA 단계 목록 (`init` 제외) |
 | `skipped` | object | `{ user: string[], pdca: string[] }` — 사용자 지정/오케스트레이터 스킵 단계 |
 | `fixAttempts` | integer | inner loop에서 시도한 수정 횟수 |
 | `innerLoopIterations` | integer \| null | inner sensor loop 반복 횟수 |
-| `breakdownLevel` | string \| null | L1/L2/L3 (`.jira-context.json.breakdownLevel` 우선, 없으면 result 폴백) |
+| `level` | string \| null | L1/L2/L3 (context `level` 우선, 없으면 result 폴백). v0.70.0 이전 줄은 `breakdownLevel` |
 | `metrics` | object \| null | 예: `{ matchRate, criticalCount, warningCount, infoCount }` (review 결과) |
 | `stageDurationsSec` | object | 단계별 소요 초. 키는 `queueWaitSec`(init→start 간격 = 큐 대기, 단계 소요 아님)\|`approach`\|`impl`\|`test`\|`review`, 값은 정수 또는 `null`(측정 불가). v0.57.0 이전 줄은 `queueWaitSec` 대신 `start` 키를 썼다 |
 | `harnessVersion` | string | 기록 시점 `.claude-plugin/plugin.json`의 `version` |
 | `quarantined` | array \| null | `loop-run` 전용 — 격리된 태스크 목록, 요소는 `{taskId, deferredKind}`. `auto`에서는 항상 `null` |
 | `passed` | array \| null | `loop-run` 전용 — 로컬 병합 성공한 `taskId` 문자열 목록. `auto`에서는 항상 `null` |
+| `passes`·`awaiting`·`decision`·`decisionStage` | — | `loop-run`의 패스 결과·승인 대기 목록, 결정 요청의 바꾸기 한 줄과 단계 |
+
+### 지표
+
+| 지표 | 계산 |
+|---|---|
+| 완주율 | 이슈 단위로 센다. 이슈(`taskId`)마다 `kind=auto`의 마지막 줄을 보고, `completed`인 이슈 수를 끝난 이슈 수로 나눈다. 끝난 이슈는 마지막 줄이 `completed`·`scope_shortfall`·`fix_exhausted`·`fix_unconverged`이거나 `retryable`이 아닌 `aborted`인 이슈다. 마지막 줄이 대기(`awaiting_*`·`level_unconfirmed`·`plan_ready`·`already_running`)이거나 다시 실행하면 되는 중단이면 진행 중으로 보고 분모에서 뺀다 |
+| 이슈당 실행 횟수 | 이슈마다 `kind=auto` 줄 수(`already_running` 제외). 사람을 몇 번 기다렸는지 보인다 |
+| 멈춤 사유 분포 | `status`·`awaitingKind`·`stoppedAt`, `aborted`는 `reason` 분류 |
+| 이슈당 질문 수 | `questions.open + questions.answered`의 이슈별 최댓값 |
+| 질문 응답 시간 | worktree context `questions[].answeredAt − askedAt` (run-log에는 없다) |
+| 권장안 채택률 | context `questions[]` 가운데 사람이 답한 것(`answer.source`가 `delegated`가 아님)에서 `answer.choice`가 `options[0].label`과 같은 비율. 위임한 답은 항상 첫 선택지라 뺀다 |
+
+### 외부 실행기 계약
+
+외부 실행기(예: flightdeck 실행기)가 `claude -p "/jira-task auto <KEY>"`로 돌릴 때 플러그인이 지키는 약속이다.
+
+| 항목 | 약속 |
+|---|---|
+| 묻지 않기 | 환경 변수 `JIRA_TASK_HEADLESS=1`이면 auto는 `AskUserQuestion`을 부르지 않는다. 등급이 없으면 `level_unconfirmed`로 반환한다. 사람이 답할 질문은 Jira 코멘트 `## Questions Pending`으로 남긴다 |
+| 결과 | 실행마다 이 파일의 한 줄. 최소 필드: `schemaVersion`, `status`, `awaitingKind`, `stoppedAt`, `questions`, `prUrl`, `completedSteps`. 비용은 실행기가 `claude -p --output-format json` 결과의 `total_cost_usd`로 얻는다 |
+| 고정비 | 답 없는 질문이 있으면 sub-agent를 띄우기 전에 `awaiting_answers`로 끝난다(`auto-run.py begin`) |
+| 중복 실행 | 같은 worktree에서 이미 돌고 있으면 `already_running`으로 끝난다. 죽은 실행의 잠금은 다음 실행이 회수한다. 실행한 프로세스를 알 수 없는 환경이면 2시간 동안 변화가 없을 때 회수한다 |
+| 재개 신호 — 답 | `python3 scripts/jira-cli.py answers pull <KEY> --ctx <worktree>/.jira-context.json` 출력의 `all_answered`가 `true` |
+| 재개 신호 — 승인 | worktree에서 `python3 scripts/sdlc-gate.py check <KEY> <intent\|spec\|plan>`의 exit code 0 |
+| 재개 신호 — 수정 요청 | worktree에서 `python3 scripts/sdlc-gate.py pr-state <KEY>` 출력의 `fixRequests`가 1 이상 |
+| 재개 | 같은 명령을 다시 실행한다. 멈춘 단계부터 이어 간다 |
+
+| `status` | 다음 행동 |
+|---|---|
+| `completed` | 사람이 draft를 풀어 리뷰를 요청하거나 PR에 `FIX <고칠 것>`을 남긴다 |
+| `awaiting_answers` | 답 재개 신호를 기다린다. 테스트가 틀렸다는 보고와 계획을 바꾸자는 요청도 질문으로 올라온다 |
+| `awaiting_approval` | 승인 재개 신호를 기다린다 |
+| `level_unconfirmed` | 사람이 세션에서 등급을 확정한다 |
+| `already_running` | 먼저 시작한 실행이 끝나기를 기다린다 |
+| `plan_ready` | `--stop-after approach`로 계획까지만 실행했다. 이어서 구현을 실행한다 |
+| `aborted`이고 `retryable`이 `true` | 간격을 두고 다시 실행한다. 3회 연속이면 사람이 확인한다 |
+| 그 밖의 `aborted`·`scope_shortfall`·`fix_unconverged`·`fix_exhausted` | 사람 확인. 자동 재시도하지 않는다 |
 
 ### `stageDurationsSec` 계산 규칙
 
@@ -63,3 +112,4 @@ docs/run-log/
 | 날짜 | 변경 내용 |
 |---|---|
 | 2026-08-23 | 초기 스키마 문서 작성 (MAE-455) |
+| 2026-12-17 | v2 — `schemaVersion`·멈춤 필드·질문 개수·비용 필드·`retryable` 추가, 질문 대기 상태를 `awaiting_answers`로 통합, 지표 정의 (v0.94.0) |

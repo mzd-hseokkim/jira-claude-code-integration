@@ -13,6 +13,9 @@
  *     `work/<KEY>/` 밖 파일을 올리는 `git commit` 거부. 검증 기록을 먼저 지워야 한다 (v0.87.0)
  *   - 테스트는 올바른 이유로 실패할 때만 커밋한다 → test-writer가 테스트 파일을 올리는 `git commit`은
  *     `test-failure-check.py`가 남긴 판정 기록의 내용 해시와 파일마다 같아야 한다 (v0.89.0)
+ *   - 테스트는 test-write 단계만 고친다 → test-write가 끝난 뒤 test-writer가 아닌 세션이 테스트 파일을
+ *     올리는 `git commit` 거부. 셸로 고친 테스트(`git checkout <rev> -- tests/…` 등)를 여기서 잡는다
+ *   - context 파일이 깨져 있으면 커밋을 거부한다 — 위 판정을 할 수 없는 상태다
  *
  * 적용 범위: cwd(또는 상위)의 `.jira-context.json`이 진행 중인 태스크의 context일 때만
  * (`taskId`가 있고 `done`이 기록되지 않음). 플러그인을 설치만 한 저장소의 일반 작업과
@@ -28,32 +31,26 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { isTestFile } = require('./guard-test-files');
+const { findContext } = require('./read-context');
 const { record } = require('./deny-log');
 
-const MAX_UPWARD_LEVELS = 6;
 const ADD_ALL = new Set(['.', './', ':/', '*', '--all', '--update']);
 const GIT_GLOBAL_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree']);
+const GH_WITH_VALUE = new Set(['-R', '--repo', '--hostname']);
 
 function activeTask(cwd) {
-  let dir = cwd;
-  for (let i = 0; i <= MAX_UPWARD_LEVELS; i++) {
-    try {
-      const c = JSON.parse(fs.readFileSync(path.join(dir, '.jira-context.json'), 'utf8'));
-      const done = Array.isArray(c.completedSteps) && c.completedSteps.includes('done');
-      if (typeof c.taskId !== 'string' || done) return null;
-      return {
-        taskId: c.taskId,
-        verified: Array.isArray(c.completedSteps) && c.completedSteps.includes('verify'),
-        role: c.activeRole || null,
-      };
-    } catch {
-      // 이 디렉터리에는 context가 없다 — 위로 올라간다
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return null;
+  const found = findContext(cwd);
+  if (!found) return null;
+  if (found.broken) return { broken: path.join(found.dir, '.jira-context.json') };
+  const c = found.ctx;
+  const steps = Array.isArray(c.completedSteps) ? c.completedSteps : [];
+  if (typeof c.taskId !== 'string' || steps.includes('done')) return null;
+  return {
+    taskId: c.taskId,
+    verified: steps.includes('verify'),
+    testsWritten: steps.includes('test-write'),
+    role: c.activeRole || null,
+  };
 }
 
 function segments(command) {
@@ -61,6 +58,7 @@ function segments(command) {
     .replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2\b/g, ' ') // heredoc 본문
     .replace(/@(['"])[\s\S]*?\n\1@/g, ' ') // PowerShell here-string
     .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, ' QUOTED ')
+    .replace(/[\\`]\r?\n/g, ' ') // 줄 이어 쓰기
     .replace(/[(){}`]/g, ' ')
     .split(/\n|;|&&|\|\||\||&/)
     .map((s) => s.trim().split(/\s+/))
@@ -82,11 +80,23 @@ function judge(tokens) {
   let t = tokens.slice();
   while (/^[A-Za-z_]\w*=/.test(t[0] || '')) t.shift(); // VAR=x git …
 
-  if (t[0] === 'gh' && t[1] === 'pr' && (t[2] === 'ready' || t[2] === 'merge')) {
-    if (t[2] === 'ready' && t.includes('--undo')) return null;
-    return t[2] === 'ready'
-      ? ['gh-pr-ready', '에이전트는 draft를 풀지 않는다 (SD-COM-ROL-005). 검증 결과를 보고하고, `gh pr ready`는 작업 담당자가 실행한다.']
-      : ['gh-pr-merge', '에이전트는 PR을 머지하지 않는다 (SD-COM-ROL-003). 머지는 코드 오너가 한다.'];
+  if (t[0] === 'gh') {
+    // `gh -R o/r pr merge`처럼 옵션이 앞에 와도 하위 명령을 찾는다
+    const pos = [];
+    for (let i = 1; i < t.length; i++) {
+      if (GH_WITH_VALUE.has(t[i])) i++;
+      else if (!t[i].startsWith('-')) pos.push(t[i]);
+    }
+    const merge = ['gh-pr-merge', '에이전트는 PR을 머지하지 않는다 (SD-COM-ROL-003). 머지는 코드 오너가 한다.'];
+    if (pos[0] === 'pr' && (pos[1] === 'ready' || pos[1] === 'merge')) {
+      if (pos[1] === 'ready' && t.includes('--undo')) return null;
+      return pos[1] === 'ready'
+        ? ['gh-pr-ready', '에이전트는 draft를 풀지 않는다 (SD-COM-ROL-005). 검증 결과를 보고하고, `gh pr ready`는 작업 담당자가 실행한다.']
+        : merge;
+    }
+    const put = t.some((a, i) => /^(-X|--method)$/.test(a) ? /^put$/i.test(t[i + 1] || '') : /^(-X|--method=)put$/i.test(a));
+    if (pos[0] === 'api' && put && pos.some((p) => /\/pulls\/\d+\/merge\b/.test(p))) return merge;
+    return null;
   }
   if (t[0] !== 'git') return null;
 
@@ -170,6 +180,22 @@ function afterVerify(segs, cwd, taskId) {
     `수정은 구현 단계(\`/jira-task impl ${taskId}\`, auto는 fixItems)에 맡기고, 끝나면 \`/jira-task verify ${taskId}\`로 다시 검증한다.`;
 }
 
+// test-write가 끝난 뒤에는 test-writer만 테스트 파일을 커밋한다. 편집 도구와 리다이렉트는
+// guard-test-files.js가 막고, 그 밖의 방법으로 바뀐 테스트는 스테이징된 파일로 여기서 잡는다.
+function testsAfterTestWrite(segs, cwd) {
+  const git = (...a) => (spawnSync('git', ['-c', 'core.quotepath=off', ...a], { cwd, encoding: 'utf8' }).stdout || '')
+    .split('\n').map((f) => f.trim()).filter(Boolean);
+  const args = addArgs(segs);
+  const files = new Set([
+    ...git('diff', '--cached', '--name-only', '--no-renames'),
+    ...(args.length ? git('ls-files', '--full-name', '-m', '-o', '-d', '--exclude-standard', '--', ...args) : []),
+  ]);
+  const tests = [...files].filter(isTestFile);
+  if (!tests.length) return null;
+  return `test-write가 끝난 뒤에 테스트 파일을 바꾸는 커밋이다: ${tests.slice(0, 5).join(', ')}. 테스트는 test-write 단계만 고친다 ` +
+    '(TA-COM-AGT-005). 테스트 변경을 커밋에서 빼고(`git restore --staged --worktree <파일>`), 테스트가 틀렸다고 판단되면 멈추고 사유를 보고한다.';
+}
+
 // test-writer가 올리는 테스트 파일(스테이징됨 + 같은 명령의 add 대상)마다 test-failure-check.py가
 // exit 0으로 남긴 내용 해시와 같아야 한다. 판정 뒤 테스트를 고쳤으면 다시 판정해야 한다.
 function testFailureCheck(segs, cwd) {
@@ -217,14 +243,30 @@ function main() {
 
   const segs = segments(command);
   const committing = segs.some(isCommit);
+  if (task.broken) {
+    const hit = segs.map(judge).find(Boolean) || (committing
+      ? ['context-broken', `${task.broken}을 읽지 못해 이 작업의 단계와 역할을 확인할 수 없다. 커밋하지 않고 멈춘 뒤 context 파일이 깨졌다고 보고한다.`]
+      : null);
+    if (hit) {
+      const [rule, reason] = hit;
+      record(input, { guard: 'task-commands', rule });
+      process.stdout.write(JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
+      }));
+    }
+    return;
+  }
   const lintReason = committing ? artifactLint(command, input.cwd || process.cwd(), taskId) : null;
   const verifyReason = committing && task.verified ? afterVerify(segs, input.cwd || process.cwd(), taskId) : null;
   const testReason = committing && task.role === 'test-writer' ? testFailureCheck(segs, input.cwd || process.cwd()) : null;
+  const roleReason = committing && task.role !== 'test-writer' && (task.role === 'implementer' || task.testsWritten)
+    ? testsAfterTestWrite(segs, input.cwd || process.cwd()) : null;
   const found = [
     ...segs.map(judge),
     lintReason && ['artifact-lint', lintReason],
     verifyReason && ['commit-after-verify', verifyReason],
     testReason && ['test-failure-unchecked', testReason],
+    roleReason && ['test-after-test-write', roleReason],
   ];
   for (const hit of found) {
     if (!hit) continue;
