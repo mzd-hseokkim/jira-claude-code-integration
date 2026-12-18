@@ -19,7 +19,9 @@ function run(cwd, scenario = 'pass', argv = [], env = {}) {
   const log = path.join(cwd, 'calls.jsonl')
   const p = spawnSync(process.execPath, [RUNNER, ...argv], {
     cwd, encoding: 'utf8',
-    env: { ...process.env, CODEX_BIN: FAKE, FAKE_CODEX_LOG: log, FAKE_CODEX_SCENARIO: scenario, ...env },
+    // 실행한 사람의 Jira 설정으로 실제 Jira를 부르지 않게 한다
+    env: { ...process.env, JIRA_URL: '', JIRA_USERNAME: '', JIRA_API_TOKEN: '', HOME: cwd, USERPROFILE: cwd,
+      CODEX_BIN: FAKE, FAKE_CODEX_LOG: log, FAKE_CODEX_SCENARIO: scenario, ...env },
   })
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse) : []
   return { code: p.status, out: p.stdout + p.stderr, calls }

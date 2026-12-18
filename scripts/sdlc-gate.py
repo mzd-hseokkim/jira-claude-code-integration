@@ -14,7 +14,7 @@ Usage (작업 worktree에서 실행):
                                                 intent 미결 질문마다 spec "결정 사항"의 결정 기록도 본다
 
 수정 요청 형식 (PR 코멘트, 리뷰 본문, 코드 줄에 단 코멘트):
-    FIX <고칠 것>          빈 줄이나 다음 FIX 전까지가 한 건이다. 작업 담당자(지금 gh 계정·PR 작성자), 승인자 표, CODEOWNERS의 계정만 인정한다.
+    FIX <고칠 것>          Jira 이슈 코멘트에 남긴 것도 같이 센다(jira-cli.py `fixes pull`). 빈 줄이나 다음 FIX 전까지가 한 건이다. 작업 담당자(지금 gh 계정·PR 작성자), 승인자 표, CODEOWNERS의 계정만 인정한다.
                            auto-run.py가 구현이 끝난 작업에서 읽어 수정 단계로 넘기고 답글을 단다
 
 승인 코멘트 형식 (PR 코멘트나 리뷰 본문의 한 줄):
@@ -575,6 +575,16 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
                "warnings": warnings, "howto": f"PR에 'APPROVE {artifact} <커밋 SHA>' 코멘트"}
 
 
+def jira_fix_count(root: Path, key: str) -> int:
+    """Jira 코멘트에 남은 수정 요청 수 (형식·인정 범위는 jira-cli.py `fixes pull`). 읽지 못하면 0 — 실행할 때 auto-run.py가 다시 읽고 실패를 알린다."""
+    cli = _jira_cli()
+    try:
+        out = cli.cmd_fixes(cli.Client(cli.load_credentials()), ["pull", key], {"ctx": str(root / ".jira-context.json")})
+    except (SystemExit, Exception):
+        return 0
+    return sum(len(f["items"]) for f in out["fixes"])
+
+
 def pr_state(key: str) -> dict:
     root = _repo_root()
     ctx = load_context(root)
@@ -586,7 +596,8 @@ def pr_state(key: str) -> dict:
     # 구현 전의 요청은 구현이 끝난 뒤에 읽는다
     todo, ignored = fix_requests(root, ctx, pr) if st == "OPEN" and "impl" in (ctx.get("completedSteps") or []) else ([], [])
     return {"state": state, "number": pr.get("number"), "url": pr.get("url"),
-            "fixRequests": sum(len(f["items"]) for f in todo), "fixIgnored": ignored,
+            "fixRequests": sum(len(f["items"]) for f in todo) + (jira_fix_count(root, key) if st == "OPEN" and "impl" in (ctx.get("completedSteps") or []) else 0),
+            "fixIgnored": ignored,
             "base": pr.get("baseRefName"), "head": pr.get("headRefName"),
             # MERGEABLE | CONFLICTING | UNKNOWN — 열린 PR이 base와 충돌하는지 (loop sync가 격리 판단에 쓴다)
             "mergeable": pr.get("mergeable"),

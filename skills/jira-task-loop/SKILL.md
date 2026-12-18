@@ -28,7 +28,7 @@ init된 태스크 큐를 **사람 게이트 단위의 패스**로 돈다. `auto`
 | `prep` | 등급 없는 태스크 | 등급을 표로 제안하고 한 번에 확정 |
 | `refine` | L2·L3 중 approach 전이고 질문을 아직 모으지 않은 태스크 | 질문을 한 번에 모아 받는다(`jira-task-refine`). 답이 남은 태스크는 plan 패스에서 auto가 sub-agent 없이 건너뛴다 |
 | `plan` | L2·L3 중 plan 승인 전 | 태스크마다 auto(approach까지) → 승인 대기. 승인자가 본인이면 구현 준비됨이 되고 build 패스가 이어 간다 (L1은 건너뜀) |
-| `build` | L1 + plan 승인된 L2·L3, PR에 수정 요청(`FIX`)이 있는 태스크 | 태스크마다 auto → 리뷰 요청 준비됨 |
+| `build` | L1 + plan 승인된 L2·L3, Jira나 PR에 수정 요청(`FIX`)이 있는 태스크 | 태스크마다 auto → 리뷰 요청 준비됨 |
 | `sync` | PR이 있는 태스크 | PR 상태 → Jira 반영(검토 중·완료), stacked 브랜치 재정렬 |
 
 인자 없이 부르면 `prep → sync → refine → plan → build` 순서로 모두 돈다. 패스 이름을 주면 그 패스만 돈다.
@@ -77,7 +77,7 @@ cd "<worktreePath>" && python3 "<sdlc-gate.py>" pr-state <KEY>
 | draft·ready + `mergeable: "CONFLICTING"` (`stackedOn` 없음) | 격리 `base-conflict` — 앞서 머지된 PR과 충돌. 사람이 해결을 지시하면 `skills/_shared/base-conflict.md` (rebase → 역할별 해결 → 재검증). 위 행의 처리(pr 기록 등)는 그대로 한다 |
 | closed | 격리 `pr-closed` |
 
-출력의 `fixRequests`가 1 이상이면 PR에 사람이 남긴 수정 요청이 있다. build 대상으로 기억한다(이번 run에 build가 없으면 리포트 "수정 요청 있음"). `fixIgnored`는 권한이 없는 사람의 요청이다. 리포트에 작성자와 URL을 한 줄로 남긴다.
+출력의 `fixRequests`가 1 이상이면 Jira나 PR에 사람이 남긴 수정 요청이 있다. build 대상으로 기억한다(이번 run에 build가 없으면 리포트 "수정 요청 있음"). `fixIgnored`는 권한이 없는 사람의 요청이다. 리포트에 작성자와 URL을 한 줄로 남긴다.
 
 `mergeable`이 `UNKNOWN`이면 GitHub가 아직 계산 중이다 — 이번 run에서는 판단하지 않는다.
 
@@ -194,7 +194,7 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
 2. plan 승인 대기
    <KEY>  <PR URL> — 승인자 @<login>: PR에 `APPROVE <name> <SHA>` (실제 값: auto의 승인 대기와 같은 방법으로 채운다)
 3. draft 해제 대기 (리뷰 요청 준비됨)
-   <KEY>  <PR URL> — AC <n>/<n> 충족. 확인 후 `gh pr ready <번호>`, 고칠 것은 PR에 `FIX <고칠 것>`
+   <KEY>  <PR URL> — AC <n>/<n> 충족. 확인 후 `gh pr ready <번호>`, 고칠 것은 Jira 코멘트나 PR에 `FIX <고칠 것>`
    <KEY>  <PR URL> — stacked on <앞 KEY>
 4. 질문 답변 대기
    <KEY>  <Q-NN> <질문 요지> (<stage 또는 산출물>) — <이 세션에서 답하기 | Jira 코멘트 URL>
@@ -216,7 +216,7 @@ sync 결과: 완료 <KEY...> / 검토 중 <KEY...> / 재정렬 <KEY...>
 | kind | 권장 |
 |---|---|
 | scope-shortfall | 계획 수정 후 재승인, 직접 보완 후 `/jira-task verify`, 또는 미충족 범위를 새 이슈로 |
-| gate-exhausted | `work/<KEY>/evidence/verification.md` 확인 → PR에 `FIX <고칠 것>`을 남기고 loop 재실행, 또는 worktree에서 직접 수정 → `/jira-task verify` |
+| gate-exhausted | `work/<KEY>/evidence/verification.md` 확인 → Jira 코멘트나 PR에 `FIX <고칠 것>`을 남기고 loop 재실행, 또는 worktree에서 직접 수정 → `/jira-task verify` |
 | stage-failed | 실패 단계부터 직접: `/jira-task <단계> <KEY>` |
 | gate-error | `sdlc-gate.py check` 오류 확인(AGENTS.md 승인자 표, gh 로그인) |
 | restack-conflict | worktree에서 rebase 충돌 해결(원격에만 있는 커밋이 사유면 내용을 확인해 합치기) 후 loop 재실행 |

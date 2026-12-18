@@ -26,6 +26,9 @@ Subcommands (MCP 도구 1:1):
     answers ask <KEY> [--all] [--ctx <file>]  답 없는 `via: jira` 질문을 이슈 코멘트 `## Questions Pending` 하나로 올리고
                                        질문마다 commentUrl을 기록 (v0.94.0). 이미 올린 질문은 건너뛴다. --all이면 session 질문도
                                        jira로 바꿔 올린다(묻지 않는 실행). 출력 {key, asked, url}
+    fixes pull <KEY> [--ctx <file>]    이슈 코멘트의 수정 요청(`FIX <고칠 것>`, 빈 줄이나 다음 FIX 전까지가 한 건)을 읽는다 (v0.96.0).
+                                       작업 담당자와 승인자 표에 Jira 계정이 적힌 사람만 인정. `## Fix Result` 답글이 달린 요청은 뺀다.
+                                       출력 {key, fixes: [{id, url, items}], ignored}. context는 auto-run.py가 기록한다
     answers pull <KEY> [--ctx <file>]  이슈 코멘트의 답(`ANSWER Q-NN <번호> [메모: …]`)과 위임(`DELEGATE defaultable`)을
                                        worktree context questions에 기록 (v0.92.0). 작업 담당자(이 Jira 토큰의 주인)와
                                        base 브랜치 AGENTS.md 승인자 표에 `(jira: <accountId|email>)`로 병기된 사람 중 그 산출물의 승인자만 인정.
@@ -419,6 +422,10 @@ _ANSWER_RE = re.compile(_LINE_HEAD + r"ANSWER[ \t]+(Q-\d+)(?:[ \t]*[:.,][ \t]*|[
 _ANSWER_LIKE_RE = re.compile(_LINE_HEAD + r"ANSWER[ \t:]+Q-?\d", re.I | re.M)
 _DELEGATE_RE = re.compile(_LINE_HEAD + r"DELEGATE[ \t]+defaultable[ \t*_`}.]*$", re.I)
 _DELEGATE_LIKE_RE = re.compile(_LINE_HEAD + r"DELEGATE[ \t]+defaultable\b", re.I | re.M)
+# 수정 요청 (v0.96.0). PR의 `FIX`(sdlc-gate.py)와 같은 뜻이고 대문자만 읽는다.
+_FIX_RE = re.compile(_LINE_HEAD + r"FIX(?:[ \t]*:|[ \t])[ \t]*(\S.*)$")
+_FIX_LIKE_RE = re.compile(_LINE_HEAD + r"FIX(?:[ \t]*:|[ \t])[ \t]*\S", re.M)
+FIX_RESULT = "Fix Result"   # 답글 제목. Jira는 제목 표기를 바꿔 저장하므로 글자만 본다
 # 번호 뒤에 이런 말이 있으면 고른 선택지가 번호와 다를 수 있다 ("1 말고 2", "1은 안 됩니다")
 _UNCLEAR_RE = re.compile(r"\d|말고|아니|않|안 |취소|보류|\bnot\b|\bor\b", re.I)
 
@@ -442,6 +449,22 @@ def parse_answers(body: str) -> tuple[list[tuple[str, int, str]], bool, list[str
     return answers, delegated, unread
 
 
+def parse_fixes(body: str) -> list[str]:
+    """코멘트 본문의 `FIX <고칠 것>` 목록. 이어진 줄은 같은 요청이다."""
+    out: list[str] = []
+    more = False
+    for line in (body or "").splitlines():
+        m = _FIX_RE.match(line)
+        if m:
+            out.append(m.group(1).strip(" \t*_`}"))
+            more = True
+        elif more and line.strip():
+            out[-1] += " " + line.strip()
+        else:
+            more = False
+    return out
+
+
 def cmd_comment(c: Client, a: list[str], opt: dict):
     key = _arg(a, 0, "KEY")
     text = _read_text_arg(_arg(a, 1, "markdown"))
@@ -452,6 +475,8 @@ def cmd_comment(c: Client, a: list[str], opt: dict):
     if any(r.search(t) for r in (_ANSWER_LIKE_RE, _DELEGATE_LIKE_RE) for t in (text, body)):
         raise SystemExit("jira-cli: 답(ANSWER Q-NN <번호>)·위임(DELEGATE defaultable) 줄이 든 코멘트는 쓸 수 없다 — 답과 위임은 사람이 직접 남긴다. "
                          "안내 문장 안에 형식을 적을 때는 줄 맨 앞에 두지 않는다")
+    if any(_FIX_LIKE_RE.search(t) for t in (text, body)):
+        raise SystemExit("jira-cli: `FIX`로 시작하는 줄이 든 코멘트는 쓸 수 없다 — 수정 요청은 사람이 직접 남긴다. 알릴 내용이면 다른 말로 시작한다")
     data = c.request("POST", f"/rest/api/2/issue/{key}/comment", body={"body": body})
     return {"id": data.get("id"), "created": data.get("created")}
 
@@ -632,6 +657,55 @@ def cmd_answers(c: Client, a: list[str], opt: dict):
             "applied": [e["id"] for e in entries if e["id"] not in delegated], "delegated": delegated, "ignored": ignored}
 
 
+def collect_fixes(comments: list[dict], approvers: list[dict], base_url: str, key: str) -> tuple[list[dict], list[dict]]:
+    """코멘트의 수정 요청 → (아직 답글이 없는 요청, 인정하지 않은 요청). 코멘트 하나가 한 항목이다."""
+    allowed = {x["jira"] for x in approvers}
+    done = {i for cm in comments if FIX_RESULT in (cm.get("body") or "")
+            for i in re.findall(r"focusedCommentId=(\d+)", cm["body"])}
+    todo, ignored = [], []
+    for cm in comments:
+        items = [] if str(cm.get("id")) in done or FIX_RESULT in (cm.get("body") or "") else parse_fixes(cm.get("body") or "")
+        if not items:
+            continue
+        url = f"{base_url}/browse/{key}?focusedCommentId={cm.get('id')}"
+        author = cm.get("author") or {}
+        if not {str(author.get(k) or "").lower() for k in ("accountId", "emailAddress")} & allowed:
+            ignored.append({"url": url, "reason": f"작성자 {author.get('displayName') or '?'}는 작업 담당자도, AGENTS.md 승인자 표에 Jira 계정이 적힌 사람도 아니다"})
+            continue
+        todo.append({"id": f"j{cm.get('id')}", "url": url, "thread": None, "items": items})
+    return todo, ignored
+
+
+def fix_reply(c: Client, key: str, url: str, text: str) -> None:
+    """수정 요청에 결과를 답한다. 이 답글이 있으면 그 요청은 끝난 것으로 읽는다."""
+    cmd_comment(c, [key, f"## {FIX_RESULT}\n\n{text}\n\n요청: {url}"], {})
+
+
+def cmd_fixes(c: Client, a: list[str], opt: dict):
+    if _arg(a, 0, "pull") != "pull":
+        raise SystemExit("jira-cli: fixes 서브커맨드는 pull이다")
+    key = _arg(a, 1, "KEY")
+    ctx_file = os.path.abspath(opt.get("ctx") or ".jira-context.json")
+    try:
+        ctx = json.loads(_load_script("jira-context-update.py").read_text(ctx_file))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"jira-cli: context를 읽지 못함 — {ctx_file}: {e}")
+    try:
+        comments = _all_comments(c, key)
+    except JiraError as e:
+        if e.code != 404:
+            raise
+        comments = []   # Jira에 없는 이슈(연습용 저장소) — 읽을 요청도 없다
+    if not any(_FIX_LIKE_RE.search(cm.get("body") or "") for cm in comments):
+        return {"key": key, "fixes": [], "ignored": []}
+    gate = _load_script("sdlc-gate.py")
+    agents_md, _ = gate.base_agents(os.path.dirname(ctx_file), ctx)
+    approvers = worker_accounts(c, gate.current_login()) + gate.parse_approver_jira(agents_md)
+    todo, ignored = collect_fixes(comments, approvers, c.base, key)
+    done = {f.get("id") for f in ctx.get("prFixes") or [] if f.get("doneAt")}   # 고쳤지만 답글을 아직 못 단 요청
+    return {"key": key, "fixes": [f for f in todo if f["id"] not in done], "ignored": ignored}
+
+
 def cmd_transitions(c: Client, a: list[str], opt: dict):
     key = _arg(a, 0, "KEY")
     data = c.request("GET", f"/rest/api/2/issue/{key}/transitions")
@@ -807,7 +881,7 @@ COMMANDS = {
     "transition": cmd_transition, "whoami": cmd_whoami, "assign": cmd_assign, "update": cmd_update,
     "create": cmd_create, "link": cmd_link, "epic-link": cmd_epic_link, "boards": cmd_boards,
     "sprints": cmd_sprints, "projects": cmd_projects, "link-types": cmd_link_types, "attach": cmd_attach,
-    "download": cmd_download, "config": cmd_config, "answers": cmd_answers,
+    "download": cmd_download, "config": cmd_config, "answers": cmd_answers, "fixes": cmd_fixes,
 }
 
 

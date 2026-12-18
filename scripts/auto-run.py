@@ -14,7 +14,7 @@ begin: 실행 잠금을 잡고 Jira 답을 반영한 뒤 실행할 수 있는지
     {ready: false, result, open, notes, runLog}   실행하지 않는다. run-log까지 남겼으므로 result만 보여 준다
     --no-ask 또는 JIRA_TASK_HEADLESS=1이면 ask를 돌려주지 않는다.
     --fix는 context `pendingFix`에 남아, 중간에 멈춰도 다음 begin이 수정부터 이어 간다.
-    구현이 끝난 작업이면 PR의 `FIX <고칠 것>` 코멘트도 읽어 같은 길로 넘긴다(형식·인정 범위는 sdlc-gate.py).
+    구현이 끝난 작업이면 Jira와 PR의 `FIX <고칠 것>` 코멘트도 읽어 같은 길로 넘긴다(형식·인정 범위는 jira-cli.py, sdlc-gate.py).
     처리한 요청에는 end가 답글을 달고 context `prFixes`에 남긴다. PR을 읽지 못하면 실행하지 않는다(retryable).
 
 end: 테스트 이견(test_dispute)과 결정 요청(awaiting_decision)을 질문으로 바꾸고, 답할 사람이 세션에 없는 질문을
@@ -286,26 +286,44 @@ def stage_of(questions: list[dict]) -> str:
     return next((s for q in questions for s in (q.get("stage"), q.get("artifact")) if s in STAGES), "approach")
 
 
-# ---------------------------------------------------------------- PR의 수정 요청
+# ---------------------------------------------------------------- Jira와 PR의 수정 요청
 
 def _pr(gate, ctx: dict, key: str) -> dict | None:
     pr = gate.fetch_pr(ctx.get("branch") or f"feature/{key}", ctx.get("supersededPrs"))
     return pr if pr and (pr.get("state") or "").upper() == "OPEN" else None
 
 
+def jira_fixes(key: str, ctx_file: Path, notes: list[str]) -> list[dict]:
+    cli = _load("jira-cli.py")
+    try:
+        client = cli.Client(cli.load_credentials())
+    except SystemExit:   # Jira 설정이 없는 저장소 — 읽을 요청도 없다
+        return []
+    try:
+        out = cli.cmd_fixes(client, ["pull", key], {"ctx": str(ctx_file)})
+    except SystemExit as e:
+        raise RunError(str(e))
+    notes += [f"반영하지 않은 수정 요청: {i['reason']} ({i['url']})" for i in out["ignored"]]
+    return out["fixes"]
+
+
 def collect_fixes(key: str, ctx_file: Path, root: Path, notes: list[str]) -> list[str]:
-    """PR의 새 수정 요청을 context `prFixes`에 적고 고칠 것을 돌려준다."""
+    """Jira와 PR의 새 수정 요청을 context `prFixes`에 적고 고칠 것을 돌려준다. Jira 요청의 id는 `j`로 시작한다."""
     ctx = read_ctx(ctx_file)
-    if "impl" not in (ctx.get("completedSteps") or []) or not _git(root, "remote"):   # 원격이 없으면 PR도 없다
+    if "impl" not in (ctx.get("completedSteps") or []):
         return []
-    gate = _load("sdlc-gate.py")
-    pr = _pr(gate, ctx, key)
-    if not pr:
-        return []
-    todo, ignored = gate.fix_requests(root, ctx, pr)
-    notes += [f"반영하지 않은 수정 요청: @{i['author']}는 작업 담당자나 코드 오너가 아니다 ({i['url']})" for i in ignored]
+    todo = jira_fixes(key, ctx_file, notes)
+    pr = None
+    if _git(root, "remote"):   # 원격이 없으면 PR도 없다
+        gate = _load("sdlc-gate.py")
+        pr = _pr(gate, ctx, key)
+    if pr:
+        mine, ignored = gate.fix_requests(root, ctx, pr)
+        todo += mine
+        notes += [f"반영하지 않은 수정 요청: @{i['author']}는 작업 담당자나 코드 오너가 아니다 ({i['url']})" for i in ignored]
     known = ctx.get("prFixes") or []
-    new = [{**f, "pr": pr["number"], "head": _git(root, "rev-parse", "HEAD")} for f in todo if f["id"] not in {k["id"] for k in known}]
+    new = [{**f, "pr": pr["number"] if pr else None, "head": _git(root, "rev-parse", "HEAD")}
+           for f in todo if f["id"] not in {k["id"] for k in known}]
     if not new:
         return []
     items = [f"{i} (요청: {f['url']})" for f in new for i in f["items"]]
@@ -314,7 +332,7 @@ def collect_fixes(key: str, ctx_file: Path, root: Path, notes: list[str]) -> lis
     # 한 번에 적는다 — 요청만 적히고 pendingFix가 빠지면 처리한 것으로 보인다
     upd.update_context(str(ctx_file), key, "-", "-", ts,
                        {"prFixes": [*known, *new], "pendingFix": {"items": pending, "requestedAt": ts}, "fixAttempts": None})
-    notes.append(f"PR 수정 요청 {len(items)}건을 읽었다")
+    notes.append(f"수정 요청 {len(items)}건을 읽었다")
     return items
 
 
@@ -339,8 +357,13 @@ def settle_fixes(key: str, ctx_file: Path, root: Path, status: str | None, notes
         text = (f"수정했습니다: {', '.join(f['commits'])}. {verdict}" if f["commits"]
                 else "코드를 바꾸지 않고 끝났습니다. 원하는 결과가 아니면 새 코멘트에 `FIX`로 다시 적어 주세요.")
         try:
-            _load("sdlc-gate.py").reply_fix(f["pr"], f, text)
-        except Exception as e:
+            if f["id"].startswith("j"):
+                cli = _load("jira-cli.py")
+                cli.fix_reply(cli.Client(cli.load_credentials()), key, f["url"], text)
+                text = f"Jira에서 받은 수정 요청입니다. {text}"   # PR에는 받은 요청과 결과를 기록으로 남긴다
+            if f.get("pr"):
+                _load("sdlc-gate.py").reply_fix(f["pr"], f, text)
+        except (SystemExit, Exception) as e:
             notes.append(f"수정 요청 답글 실패 ({f['url']}): {e}")
             continue
         f["repliedAt"] = upd._now_utc_iso()
@@ -399,7 +422,7 @@ def begin(key: str, ctx_file: Path, opt: dict) -> dict:
         try:
             collect_fixes(key, ctx_file, root, notes)
         except Exception as e:   # 읽지 못한 채 진행하면 요청을 남겨 두고 완료로 끝난다
-            return stop("aborted", retryable=True, reason=f"PR의 수정 요청을 읽지 못했다: {e}")
+            return stop("aborted", retryable=True, reason=f"수정 요청을 읽지 못했다: {e}")
         ctx = read_ctx(ctx_file)
         items = list(dict.fromkeys([*((ctx.get("pendingFix") or {}).get("items") or []), *opt["fix"]]))
         if opt["fix"]:

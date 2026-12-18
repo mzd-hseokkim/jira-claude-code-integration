@@ -386,6 +386,51 @@ class AnswersPullTest(unittest.TestCase):
                 m.cmd_comment(c, ["T-1", body], {})
         self.assertEqual(calls, [])
 
+    def test_comment_rejects_fix_lines(self):
+        c, calls = CommandTest._client(self, [])
+        for body in ("FIX 문구를 고친다", "- FIX: 문구", "[~accountid:1] FIX 문구"):
+            with self.assertRaises(SystemExit):
+                m.cmd_comment(c, ["T-1", body], {})
+        self.assertEqual(calls, [])
+
+
+class FixesPullTest(unittest.TestCase):
+    ME = [{"role": "작업 담당자", "login": "dev", "jira": "me"}]
+
+    def pull(self, *comments):
+        return m.collect_fixes(list(comments), self.ME, "https://x", "T-1")
+
+    def test_reads_requests_with_continuation_and_mention(self):
+        todo, ignored = self.pull(_cm("7", "검증 결과를 봤습니다.\n\n[~accountid:9] FIX 재검증 작업을 넣는다\nAC-12, AC-17\n\nFIX: 30분 미만 예약은 점검하지 않는다\n\n고맙습니다", account="me"))
+        self.assertEqual(ignored, [])
+        self.assertEqual(todo, [{"id": "j7", "url": "https://x/browse/T-1?focusedCommentId=7", "thread": None,
+                                 "items": ["재검증 작업을 넣는다 AC-12, AC-17", "30분 미만 예약은 점검하지 않는다"]}])
+
+    def test_ignores_other_authors_and_lowercase(self):
+        todo, ignored = self.pull(_cm("7", "FIX 문구", account="stranger"), _cm("8", "fix 문구\nFix the bug", account="me"))
+        self.assertEqual((todo, len(ignored)), ([], 1))
+
+    def test_answered_request_is_done(self):
+        reply = _cm("8", "h2. Fix Result\n\n수정했습니다: abc1234.\n\n요청: https://x/browse/T-1?focusedCommentId=7".replace("h2. ", "## "), account="me")
+        self.assertEqual(self.pull(_cm("7", "FIX 문구", account="me"), reply)[0], [])
+
+    def test_reply_is_a_comment_the_reader_recognizes(self):
+        c, calls = CommandTest._client(self, [{"id": "8"}])
+        m.fix_reply(c, "T-1", "https://x/browse/T-1?focusedCommentId=7", "수정했습니다: abc1234.")
+        body = calls[0][2]["body"]
+        self.assertEqual(self.pull(_cm("7", "FIX 문구", account="me"), _cm("8", body, account="me"))[0], [])
+
+
+    def test_issue_missing_in_jira_has_no_requests(self):
+        with tempfile.TemporaryDirectory() as d:
+            ctx = Path(d) / ".jira-context.json"
+            ctx.write_text("{}", encoding="utf-8")
+            c = m.Client(CREDS)
+
+            def missing(*a, **k):
+                raise m.JiraError(404, "Not Found", "")
+            c.request = missing
+            self.assertEqual(m.cmd_fixes(c, ["pull", "T-1"], {"ctx": str(ctx)})["fixes"], [])
 
 if __name__ == "__main__":
     unittest.main()

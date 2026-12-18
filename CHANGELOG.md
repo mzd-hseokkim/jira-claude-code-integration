@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-19
+
+### Added
+- 수정 요청(`FIX <고칠 것>`)을 Jira 이슈 코멘트에 남길 수 있다. 전에는 PR에 남긴 것만 읽어서, 질문과 답은 Jira에서 하고 수정 요청만 PR로 가야 했다. 작업 담당자와 승인자 표에 Jira 계정이 적힌 사람의 요청을 인정하고, 고친 뒤 Jira에 `Fix Result` 답글을 달고 PR에도 받은 요청과 결과를 기록한다. PR의 `FIX`는 전과 같이 읽는다.
+- 검증 미통과(`scope_shortfall` 등)로 멈춘 작업도 Jira에 `FIX`를 남기고 다시 실행하면 수정부터 이어 간다. PR이 없는 작업에서도 된다.
+- `jira-cli.py fixes pull <KEY>`, `sdlc-gate.py pr-state`의 `fixRequests`가 Jira의 요청도 센다(loop가 대상을 고를 때 쓴다).
+
+### Changed
+- 에이전트는 `FIX`로 시작하는 줄이 든 Jira 코멘트를 쓸 수 없다(jira-cli가 거부).
+
 ## [0.95.5] - 2026-12-19
 
 ### Fixed

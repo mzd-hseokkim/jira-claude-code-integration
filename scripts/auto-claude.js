@@ -148,7 +148,7 @@ const VERIFY_STOPS = {
 function verdict(entry, taskId) {
   const m = entry.metrics
   if (!VERIFY_STOPS[entry.status] || !m) return null
-  return `검증 미통과 — 수용 조건 ${m.acTotal}건 중 미충족 ${m.acUnmet}, 미확인 ${m.acUnverified}, Critical ${m.criticalCount}건. ${VERIFY_STOPS[entry.status]}.\n지적 내용: Jira의 Verification 코멘트와 work/${taskId}/evidence/verification.md\n보완한 뒤 대화 세션에서 \`/jira-task verify ${taskId}\`로 다시 검증합니다.`
+  return `검증 미통과 — 수용 조건 ${m.acTotal}건 중 미충족 ${m.acUnmet}, 미확인 ${m.acUnverified}, Critical ${m.criticalCount}건. ${VERIFY_STOPS[entry.status]}.\n지적 내용: Jira의 Verification 코멘트와 work/${taskId}/evidence/verification.md\n고칠 것을 Jira 코멘트에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다. 직접 보완했으면 대화 세션에서 \`/jira-task verify ${taskId}\`로 다시 검증합니다.`
 }
 
 function describe(taskId, entry, worktree) {

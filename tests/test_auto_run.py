@@ -56,6 +56,7 @@ class FakeGate:
 class FakeCli:
     def __init__(self, answers=None, fail=False):
         self.calls, self.answers, self.fail = [], answers or {}, fail
+        self.fixes, self.fix_replies = [], []
 
     def load_credentials(self):
         if self.fail:
@@ -79,6 +80,12 @@ class FakeCli:
         if entries:
             m.upd.update_context(opt["ctx"], key, "-", "-", m.upd._now_utc_iso(), questions=entries)
         return {"ignored": []}
+
+    def cmd_fixes(self, c, a, opt):
+        return {"fixes": [dict(f) for f in self.fixes], "ignored": []}
+
+    def fix_reply(self, c, key, url, text):
+        self.fix_replies.append((url, text))
 
 
 class AutoRunTest(unittest.TestCase):
@@ -308,6 +315,24 @@ class AutoRunTest(unittest.TestCase):
             self.assertRegex(FakeGate.replies[0][1], r"수정했습니다: [0-9a-f]+\. 재검증을 통과")
             again = self.begin()
         self.assertEqual((again["args"]["fixItems"], len(FakeGate.replies)), ([], 1))
+
+    def test_jira_request_is_fixed_once_and_answered_in_jira_with_a_pr_record(self):
+        self.pr_fix()
+        self.cli.fixes = [{"id": "j9", "url": "https://j/9", "thread": None, "items": ["재검증 작업을 넣는다"]}]
+        out = self.begin()
+        self.assertEqual(out["args"]["fixItems"], ["재검증 작업을 넣는다 (요청: https://j/9)"])
+        self.git_commit("fix(K-1): 검증 지적 수정")
+        self.patch_ctx(pendingFix=None)
+        self.end(out["token"], status="completed")
+        self.assertEqual([u for u, _ in self.cli.fix_replies], ["https://j/9"])
+        self.assertRegex(self.cli.fix_replies[0][1], r"^수정했습니다: [0-9a-f]+\. 재검증을 통과")
+        self.assertRegex(FakeGate.replies[0][1], r"^Jira에서 받은 수정 요청입니다\. 수정했습니다")
+        self.assertEqual((self.begin()["args"]["fixItems"], len(self.cli.fix_replies)), ([], 1))
+
+    def test_jira_request_works_without_a_pr(self):
+        self.write(completedSteps=["start", "test-write", "impl"])
+        self.cli.fixes = [{"id": "j9", "url": "https://j/9", "thread": None, "items": ["x"]}]
+        self.assertEqual(self.begin()["args"]["fixItems"], ["x (요청: https://j/9)"])
 
     def test_interrupted_request_survives_and_is_not_answered_early(self):
         self.pr_fix("c1")
