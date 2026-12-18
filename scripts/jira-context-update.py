@@ -476,6 +476,15 @@ def _update_locked(ctx_file: str, task_id: str, step: str, status: str, ts: str,
         errors = _verify_errors(ctx, ctx_file, task_id, patch)
         if errors:
             raise VerifyError("verify를 기록할 수 없다: " + " / ".join(errors))
+    if step == "test-write" and ctx.get("pendingTestDispute"):
+        # 테스트 이견으로 다시 온 test-write: 그 뒤로 커밋이 없으면 아무것도 고치지 않은 것이다
+        head = (ctx["pendingTestDispute"] or {}).get("head")
+        now = subprocess.run(["git", "rev-parse", "HEAD"], cwd=os.path.dirname(os.path.abspath(ctx_file)),
+                             capture_output=True, text=True).stdout.strip()
+        if head and now == head:
+            raise GuardError("test-write를 기록할 수 없다: 테스트 이견으로 다시 온 실행인데 테스트를 고친 커밋이 없다. "
+                             "context `pendingTestDispute.items`에 적힌 테스트를 고치거나 지워 커밋한다")
+        ctx.pop("pendingTestDispute", None)
     if remove_steps:
         _remove_steps(ctx, remove_steps)
     if step != "-":

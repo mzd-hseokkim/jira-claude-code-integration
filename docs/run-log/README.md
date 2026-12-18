@@ -81,7 +81,7 @@ docs/run-log/
 | `status` | 다음 행동 |
 |---|---|
 | `completed` | 사람이 draft를 풀어 리뷰를 요청하거나 PR에 `FIX <고칠 것>`을 남긴다 |
-| `awaiting_answers` | 답 재개 신호를 기다린다. 테스트가 틀렸다는 보고와 계획을 바꾸자는 요청도 질문으로 올라온다 |
+| `awaiting_answers` | 답 재개 신호를 기다린다. 계획을 바꾸자는 요청과, 테스트 작성 세션의 판정 뒤에도 남은 테스트 이견도 질문으로 올라온다 |
 | `awaiting_approval` | 승인 재개 신호를 기다린다 |
 | `level_unconfirmed` | 사람이 세션에서 등급을 확정한다 |
 | `already_running` | 먼저 시작한 실행이 끝나기를 기다린다 |

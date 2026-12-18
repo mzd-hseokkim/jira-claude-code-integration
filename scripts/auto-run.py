@@ -235,15 +235,18 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
             continue
         ts = upd._now_utc_iso()
         first, second = (o["label"] for o in q["options"][:2])
-        remove, ledger = None, None
+        remove, ledger, extra = None, None, {}
         if q["artifact"] == "test-dispute" and a["choice"] == first:
             remove = ["test-write", "impl", "verify"]
+            # 다시 도는 test-write가 무엇을 고칠지 알고, 고치지 않으면 기록되지 않게 한다 (jira-context-update.py)
+            items = [*((ctx.get("pendingTestDispute") or {}).get("items") or []), q["text"]]
+            extra = {"pendingTestDispute": {"items": items, "head": _git(Path(files[0]).parent, "rev-parse", "HEAD") or None}}
         if q["artifact"] == "decision" and a["choice"] in (first, second):
             did = q.get("ledgerId")
             if any(e.get("id") == did for e in ctx.get("ledger") or []):
                 who = f"{a['choice']} — {a.get('by') or '작업 담당자'}, {a.get('url') or q['id']}"
                 ledger = [{"id": did, "status": "decided" if a["choice"] == first else "open", "evidence": who}]
-        upd.update_context(files[0], key, "-", "-", ts, {"fixAttempts": None} if remove else None, remove, ledger,
+        upd.update_context(files[0], key, "-", "-", ts, {"fixAttempts": None, **extra} if remove else None, remove, ledger,
                            questions=[{"id": q["id"], "appliedAt": ts}])
         if remove:
             for f in files[1:]:
@@ -418,7 +421,8 @@ def begin(key: str, ctx_file: Path, opt: dict) -> dict:
         return {"ready": True, "token": token, "notes": notes, "args": {
             "taskId": key, "worktreePath": root.as_posix(), "completedSteps": ctx.get("completedSteps") or [],
             "level": level, "ctxFiles": files, "scriptsDir": Path(__file__).resolve().parent.as_posix(), "fixItems": items,
-            "fixAttempts": ctx.get("fixAttempts") or 0, "stopAfter": opt["stop_after"]}}
+            "fixAttempts": ctx.get("fixAttempts") or 0, "stopAfter": opt["stop_after"],
+            "testDisputes": (ctx.get("pendingTestDispute") or {}).get("items") or []}}
     finally:
         if not keep:
             release(lock, token)

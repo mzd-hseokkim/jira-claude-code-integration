@@ -232,7 +232,11 @@ class AutoRunTest(unittest.TestCase):
             self.assertEqual((out["result"]["status"], out["result"]["stage"]), ("awaiting_answers", stage))
             self.assertIn("a.test.ts가 spec과 반대다", out["open"][0]["text"])
             self.answer("테스트를 고친다")
-            self.assertEqual(self.begin()["args"]["completedSteps"], ["start", "approach"])
+            args = self.begin()["args"]
+            self.assertEqual(args["completedSteps"], ["start", "approach"])
+            # 다시 도는 test-write가 무엇을 고칠지 알게 이견을 넘긴다
+            self.assertIn("a.test.ts가 spec과 반대다", args["testDisputes"][-1])
+            self.assertEqual(self.ctx()["pendingTestDispute"]["items"], args["testDisputes"])
             self.assertTrue(self.ctx()["questions"][0]["appliedAt"])
             # 반영은 한 번만 한다 — 다시 쓴 테스트를 또 지우지 않는다
             c = self.ctx()

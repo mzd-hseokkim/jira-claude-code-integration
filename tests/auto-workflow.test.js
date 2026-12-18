@@ -95,9 +95,40 @@ test('test-write: L1은 승인 확인 없이 진행한다', async () => {
   assert.equal(r.result.status, 'completed')
 })
 
-test('impl: 테스트가 틀렸다는 보고는 실패가 아니라 테스트 이견으로 멈춘다', async () => {
-  const r = await run({ level: 'L2', completedSteps: ['start', 'approach', 'test-write'] }, (step) => ({ ...ok(step), result: 'failed', testDispute: 'a.test.ts가 spec과 반대다' }))
-  assert.deepEqual([r.result.status, r.result.stage, r.result.testDispute], ['test_dispute', 'impl', 'a.test.ts가 spec과 반대다'])
+const TESTS_DONE = { level: 'L2', completedSteps: ['start', 'approach', 'test-write'] }
+const dispute = { ...ok('impl'), result: 'failed', testDispute: 'a.test.ts가 spec과 반대다' }
+const ruled = (extra) => ok('test-write', { gateStatus: 'approved', ...extra })
+
+test('impl: 테스트 이견은 사람에게 묻지 않고 테스트 작성 세션이 고친 뒤 구현을 이어 간다', async () => {
+  const r = await run(TESTS_DONE, (step, _p, n) => (step === 'verify' ? verify({}, true)
+    : step === 'test-write' ? ruled({ disputeRuling: 'fixed', disputeCommit: 'abc1234' })
+    : n === 1 ? dispute : ok('impl')))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['impl', 'test-write', 'impl', 'verify'])
+  assert.match(r.calls[1].prompt, /a\.test\.ts가 spec과 반대다/)
+  assert.match(r.calls[2].prompt, /테스트를 고쳤다 \(abc1234\)/)
+})
+
+test('impl: 테스트 작성 세션이 테스트가 맞다고 본 뒤에도 이견이 올라오면 양쪽 의견과 함께 사람에게 묻는다', async () => {
+  const r = await run(TESTS_DONE, (step) => (step === 'test-write' ? ruled({ disputeRuling: 'upheld', disputeReason: 'AC-03' }) : dispute))
+  assert.deepEqual([r.result.status, r.result.stage], ['test_dispute', 'impl'])
+  assert.deepEqual(r.steps, ['impl', 'test-write', 'impl'])
+  assert.match(r.result.testDispute, /a\.test\.ts가 spec과 반대다/)
+  assert.match(r.result.testDispute, /테스트가 맞다고 봤다 — AC-03/)
+})
+
+test('impl: 테스트를 고쳤다고 하고 커밋이 없으면 중단한다', async () => {
+  const r = await run(TESTS_DONE, (step) => (step === 'test-write' ? ruled({ disputeRuling: 'fixed', disputeCommit: null }) : dispute))
+  assert.deepEqual([r.result.status, r.result.failedStage], ['aborted', 'test-write'])
+  assert.match(r.result.reason, /커밋이 없다/)
+})
+
+test('사람이 테스트를 고치기로 한 이견은 다시 도는 test-write에 넘기고, 같은 이견이 또 올라오면 바로 묻는다', async () => {
+  const r = await run({ level: 'L2', completedSteps: ['start', 'approach'], testDisputes: ['b.test.ts가 옛 모델을 전제로 한다'] },
+    (step) => (step === 'test-write' ? ruled() : dispute))
+  assert.match(r.calls[0].prompt, /b\.test\.ts가 옛 모델을 전제로 한다/)
+  assert.deepEqual(r.steps, ['test-write', 'impl'])
+  assert.equal(r.result.status, 'test_dispute')
 })
 
 test('verify-fix: 테스트 이견에 멈춘 단계를 남긴다', async () => {

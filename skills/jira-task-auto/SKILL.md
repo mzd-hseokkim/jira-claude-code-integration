@@ -82,7 +82,7 @@ python3 "<scriptsDir>/auto-run.py" end <TASK-ID> --token <token> <<'JSON'
 <Workflow 반환 객체 JSON 그대로>
 JSON
 ```
-출력 `result`(테스트 이견과 결정 요청은 질문으로 바뀌어 `awaiting_answers`가 된다), `open`(답 없는 질문), `approveLine`, `notes`로 Step 5를 한다. `runLog`가 `false`면 경고 한 줄만 남긴다(loop가 부른 경우 loop가 대신 기록한다).
+출력 `result`(결정 요청과, 테스트 작성 세션의 판정 뒤에도 남은 테스트 이견은 질문으로 바뀌어 `awaiting_answers`가 된다), `open`(답 없는 질문), `approveLine`, `notes`로 Step 5를 한다. `runLog`가 `false`면 경고 한 줄만 남긴다(loop가 부른 경우 loop가 대신 기록한다).
 
 `scriptPath must be a script path this tool returned, or a file you can already read …`로 거부되면 플러그인 경로가 워킹 디렉터리에 없는 것이다. 등록하고 `{"status":"aborted","reason":"Workflow 경로 거부"}`로 `end`를 실행한 뒤 중단한다(재시도하지 않는다 — settings는 세션 시작 시 읽힌다):
 

@@ -29,6 +29,7 @@ const {
   fixItems = [],                // 검증 뒤 작업 담당자가 고치라고 한 항목 — launcher가 직접 고치지 않고 fix 단계로 넘긴다
   fixAttempts: priorFixAttempts = 0,   // 끊긴 실행까지 합쳐 검증 미통과로 고친 횟수
   stopAfter = null,             // 'approach'면 구현으로 넘어가지 않고 멈춘다 (loop plan — build가 base를 맞춘 뒤 잇는다)
+  testDisputes = [],            // 사람이 "테스트를 고친다"고 답한 이견 — 다시 도는 test-write에 그대로 넘긴다
 } = args
 
 const codex = harness === 'codex'
@@ -85,6 +86,17 @@ const TEST_WRITE_SCHEMA = {
     // sdlc-gate.py check 결과: L1은 'not_required', 재실행(planApproval 있음)은 'approved'
     gateStatus: { type: 'string', enum: ['approved', 'not_approved', 'error', 'not_required'] },
     gateDetail: { type: ['string', 'null'] },   // not_approved/error면 스크립트 출력의 사유·승인자·howto 요약
+  },
+}
+
+const DISPUTE_SCHEMA = {
+  type: 'object',
+  required: [...TEST_WRITE_SCHEMA.required, 'disputeRuling'],
+  properties: {
+    ...TEST_WRITE_SCHEMA.properties,
+    disputeRuling: { type: 'string', enum: ['fixed', 'upheld'] },   // 테스트를 고쳤다 / 테스트가 명세대로다
+    disputeCommit: { type: ['string', 'null'] },                    // fixed면 테스트를 고친 커밋
+    disputeReason: { type: ['string', 'null'] },                    // upheld면 근거 (spec의 AC 번호)
   },
 }
 
@@ -287,6 +299,10 @@ if (!done.has('test-write')) {
     skillStagePrompt('test-write', [
       `3. Skill Step 0의 sdlc-gate.py 결과를 gateStatus로 반환하라: exit 0 → "approved", exit 1 → "not_approved", exit 2 → "error", L1 → "not_required", context에 planApproval이 이미 있어 확인을 건너뛰었으면 "approved".`,
       `   not_approved·error면 운영 코드도 테스트도 쓰지 말고 result=failed로 반환하고, 스크립트 출력의 사유·승인자·howto를 gateDetail에 2줄 이내로 적어라.`,
+      ...(testDisputes.length ? [
+        `4. 이번 실행은 테스트 이견으로 다시 온 것이다. 아래에 적힌 테스트를 spec·plan에 맞게 고치거나 지워 커밋하라. 커밋이 없으면 test-write가 기록되지 않는다.`,
+        ...testDisputes.map((d) => `   - ${d}`),
+      ] : []),
     ].join('\n')),
     'Test-write',
     TEST_WRITE_SCHEMA
@@ -307,20 +323,46 @@ if (!done.has('test-write')) {
 
 // ---------- 4. impl — test-write와 다른 컨텍스트 ----------
 
-if (!done.has('impl')) {
+// 테스트 이견은 먼저 테스트 작성 세션이 명세로 판정한다. 그 뒤에도 같은 이견이 올라오면 사람에게 묻는다.
+let ruling = testDisputes.length ? '작업 담당자가 테스트를 고치기로 정했고 test-write가 다시 돌았다' : null
+while (!done.has('impl')) {
   const g = await runStage(
     'impl',
     'sonnet',
     skillStagePrompt('impl', [
       `3. draft PR URL을 prUrl로 반환하라.`,
       `4. 테스트가 틀렸다고 판단하면 질문으로 기록하지 말고 어느 테스트가 왜 틀렸는지 testDispute에 적고, activeRole을 null로 지운 뒤 result=failed로 반환하라. 하던 구현은 되돌리지 않는다.`,
+      ...(ruling ? [`5. 앞서 올라온 테스트 이견의 판정: ${ruling}. 같은 이견을 다시 올리지 말고 이어서 구현하라. 그래도 구현할 수 없을 때만 판정과 어긋나는 이유를 testDispute에 적는다.`] : []),
     ].join('\n')),
     'Impl',
     IMPL_SCHEMA
   )
   if (g.decision) return awaitDecision('impl', g.decision)
   if (g.awaitingAnswers) return awaitAnswers('impl')
-  if (g.r && g.r.testDispute) return { status: 'test_dispute', stage: 'impl', testDispute: g.r.testDispute, ...base() }
+  if (g.r && g.r.testDispute) {
+    if (ruling) return { status: 'test_dispute', stage: 'impl', testDispute: `${g.r.testDispute}\n앞선 판정: ${ruling}`, ...base() }
+    const t = await runStage(
+      'test-write',
+      'sonnet',
+      skillStagePrompt('test-write', [
+        `3. 이번 실행은 구현 세션이 올린 테스트 이견을 판정하러 온 것이다. 새 테스트를 더 쓰지 말고 아래 이견만 다룬다. gateStatus는 승인을 이미 확인했으므로 "approved"(L1은 "not_required")로 반환하라.`,
+        `   이견: ${g.r.testDispute}`,
+        `4. spec·plan을 기준으로 판정하라. 테스트가 명세와 어긋나거나 plan이 없애거나 바꾸는 것에 기대면 그 테스트를 고치거나 지워 커밋·push하고 disputeRuling="fixed", disputeCommit에 그 커밋 SHA를 반환하라.`,
+        `   테스트가 명세대로면 고치지 말고 disputeRuling="upheld", disputeReason에 근거(spec의 AC 번호)를 한 줄로 적어라. 구현 코드는 건드리지 않는다.`,
+      ].join('\n')),
+      'Test-write',
+      DISPUTE_SCHEMA
+    )
+    if (t.decision) return awaitDecision('test-write', t.decision)
+    if (t.awaitingAnswers) return awaitAnswers('test-write')
+    if (!t.ok) return abort('test-write', t.reason, t.retryable)
+    if (t.r.disputeRuling === 'fixed' && !t.r.disputeCommit) return abort('test-write', '테스트를 고쳤다고 보고했지만 커밋이 없다')
+    ruling = t.r.disputeRuling === 'fixed'
+      ? `테스트 작성 세션이 테스트를 고쳤다 (${t.r.disputeCommit})`
+      : `테스트 작성 세션은 테스트가 맞다고 봤다 — ${t.r.disputeReason || '근거 미보고'}`
+    log(`테스트 이견 — ${ruling}`)
+    continue
+  }
   if (!g.ok) return abort('impl', g.reason, g.retryable)
   const miss = requireStep(g, 'impl')
   if (miss) return abort('impl', miss)

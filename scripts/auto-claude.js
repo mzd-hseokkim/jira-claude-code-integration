@@ -119,11 +119,19 @@ function py(script, args, cwd) {
   return r
 }
 
-// 재개 신호. LLM을 쓰지 않는다
+// 재개 신호. LLM을 쓰지 않는다. 반영하지 않은 답은 이유를 한 번씩 알린다
+const told = new Set()
 function signaled(step, taskId, worktree) {
   if (step.signal === 'answers') {
     const r = py('jira-cli.py', ['answers', 'pull', taskId, '--ctx', path.join(worktree, '.jira-context.json')], worktree)
-    try { return JSON.parse(r.stdout).all_answered === true } catch { return false }
+    let out
+    try { out = JSON.parse(r.stdout) } catch { return false }
+    for (const g of out.ignored || []) {
+      if (told.has(g.url)) continue
+      told.add(g.url)
+      console.log(`  ⚠ 반영하지 않은 답: ${g.reason} — ${g.url}\n    답을 기다리는 질문: ${(out.open || []).join(', ')}`)
+    }
+    return out.all_answered === true
   }
   if (step.signal === 'approval') {
     return step.artifacts.every((a) => py('sdlc-gate.py', ['check', taskId, a], worktree).status === 0)
@@ -139,7 +147,7 @@ function describe(taskId, entry, worktree) {
     case 'awaiting_answers': {
       const open = ((readJson(path.join(worktree, '.jira-context.json')) || {}).questions || []).filter((q) => !q.answer)
       const url = (open.find((q) => q.commentUrl) || {}).commentUrl
-      return `⏸ 답변 대기 — ${taskId} (${entry.stoppedAt || '-'} 단계)\n${open.map((q) => `- ${q.id}. ${q.text}`).join('\n')}${url ? `\nJira 코멘트에 \`ANSWER Q-01 <번호>\` 형식으로 답합니다: ${url}` : ''}`
+      return `⏸ 답변 대기 — ${taskId} (${entry.stoppedAt || '-'} 단계)\n${open.map((q) => `- ${q.id}. ${q.text}`).join('\n')}${url ? `\nJira 코멘트에 \`ANSWER ${open[0].id} <번호>\` 형식으로 답합니다: ${url}` : ''}`
     }
     case 'awaiting_approval': return `⏸ 승인 대기 — ${taskId} (${entry.artifact || 'plan'})${pr}${entry.gateDetail ? `\n- ${entry.gateDetail}` : ''}`
     case 'already_running': return `⏸ 이미 실행 중 — ${taskId}. ${entry.reason || ''}`

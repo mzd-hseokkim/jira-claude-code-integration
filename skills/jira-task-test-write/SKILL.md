@@ -45,7 +45,7 @@ allowed-tools:
    python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --patch '{"activeRole":"test-writer"}'
    ```
 
-4. **테스트 이견으로 다시 온 경우**: context `questions`에 `artifact`가 `test-dispute`이고 "테스트를 고친다"로 답한 항목이 있으면 그 질문에 적힌 테스트만 고친다. 나머지 테스트와 구현 코드는 건드리지 않고, 커밋하지 않은 운영 코드가 있어도 되돌리거나 커밋하지 않는다.
+4. **테스트 이견으로 다시 온 경우**: 실행 지시에 이견이 적혀 있거나 context `pendingTestDispute.items`가 있으면 거기 적힌 테스트만 고치거나 지워 커밋한다(커밋이 없으면 `test-write`가 기록되지 않는다). 나머지 테스트와 구현 코드는 건드리지 않고, 커밋하지 않은 운영 코드가 있어도 되돌리거나 커밋하지 않는다.
    - 근거는 `testExpectationChanges`의 `reason`에 질문 id와 답(Jira 답이면 URL)을 함께 적는다.
    - 구현이 이미 있어 고친 테스트가 통과하면 Step 3에서 `--guards-only`를 붙인다.
    - Step 5의 `testWrite.tests`에는 기존 목록을 모두 남긴다.

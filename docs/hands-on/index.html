@@ -140,7 +140,7 @@ code{font-family:var(--mono);font-size:13.5px;background:var(--code);padding:0 4
     <dl class="meta">
       <dt>대상</dt><dd>대화형 LLM 서비스 사용 경험만 있는 개발자</dd>
       <dt>목표</dt><dd>Jira 이슈를 agent에 위임하여 PR 병합까지 완료</dd>
-      <dt>기준 버전</dt><dd>플러그인 v0.95.0</dd>
+      <dt>기준 버전</dt><dd>플러그인 v0.95.1</dd>
     </dl>
     <ul class="legend">
       <li><span class="sw" style="--c:var(--harness)"></span>agent 수행</li>
@@ -561,7 +561,7 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
           <tr><td>auto “cwd 불일치” 중단</td><td>저장소 루트에서 실행</td><td>작업 폴더에서 재실행</td></tr>
           <tr><td>auto <code>scriptPath must be…</code> 오류</td><td><code>/jira setup</code> 이후 세션 미재시작</td><td>Claude Code 재시작</td></tr>
           <tr><td>“원격 저장소와 gh 로그인을 준비” 정지</td><td>GitHub 원격 미연결 또는 미인증</td><td><code>git remote -v</code>, <code>gh auth status</code> 확인</td></tr>
-          <tr><td>테스트 파일 수정 거부</td><td>구현 세션의 정상 동작</td><td>auto는 질의로 전환(“테스트 수정” 선택 시 테스트 작성 단계부터 재실행). 단계별 실행은 사유 제시 후 <code>/jira-task test-write</code></td></tr>
+          <tr><td>테스트 파일 수정 거부</td><td>구현 세션의 정상 동작</td><td>auto는 테스트 작성 세션이 명세 기준으로 판정(수정 또는 유지). 판정 후 재발 시 질의로 전환(“테스트 수정” 선택 시 테스트 작성 단계부터 재실행). 단계별 실행은 사유 제시 후 <code>/jira-task test-write</code></td></tr>
           <tr><td>승인 후 “승인 대기” 지속</td><td>미등재 계정, SHA 오기, 승인 후 산출물 변경, 조건부 승인 코멘트</td><td>원인 해소 후 재승인</td></tr>
           <tr><td>검증 시간 초과</td><td>검사 명령 9분 초과</td><td>AGENTS.md 검사 명령 범위 축소</td></tr>
           <tr><td>검증 후 수정 커밋 차단</td><td>검증 대상과 내용 불일치</td><td>PR 코멘트 <code>FIX &lt;수정 내용&gt;</code> 기록 후 auto 또는 loop 재실행</td></tr>
