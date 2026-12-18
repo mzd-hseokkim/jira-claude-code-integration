@@ -139,6 +139,18 @@ function signaled(step, taskId, worktree) {
   return true   // retry: 간격만 두고 다시 실행한다
 }
 
+// 검증 미통과로 멈춘 실행은 reason이 없다 — 수치와 지적이 적힌 곳을 알린다.
+const VERIFY_STOPS = {
+  scope_shortfall: '한 번의 자동 수정으로 메우기 어려운 누락으로 보여 수정을 건너뛰었습니다',
+  fix_exhausted: '자동 수정을 두 번 했지만 검증을 통과하지 못했습니다',
+  fix_unconverged: '자동 수정이 lint·typecheck·테스트를 통과하지 못했습니다',
+}
+function verdict(entry, taskId) {
+  const m = entry.metrics
+  if (!VERIFY_STOPS[entry.status] || !m) return null
+  return `검증 미통과 — 수용 조건 ${m.acTotal}건 중 미충족 ${m.acUnmet}, 미확인 ${m.acUnverified}, Critical ${m.criticalCount}건. ${VERIFY_STOPS[entry.status]}.\n지적 내용: Jira의 Verification 코멘트와 work/${taskId}/evidence/verification.md\n보완한 뒤 대화 세션에서 \`/jira-task verify ${taskId}\`로 다시 검증합니다.`
+}
+
 function describe(taskId, entry, worktree) {
   const pr = entry.prUrl ? `\n- PR: ${entry.prUrl}` : ''
   switch (entry.status) {
@@ -152,7 +164,7 @@ function describe(taskId, entry, worktree) {
     case 'awaiting_approval': return `⏸ 승인 대기 — ${taskId} (${entry.artifact || 'plan'})${pr}${entry.gateDetail ? `\n- ${entry.gateDetail}` : ''}`
     case 'already_running': return `⏸ 이미 실행 중 — ${taskId}. ${entry.reason || ''}`
     case 'level_unconfirmed': return `⏸ 등급이 확정되지 않았습니다. 대화 세션에서 \`/jira-task start ${taskId}\`로 확정한 뒤 다시 실행합니다.`
-    default: return `❌ 중단 — ${taskId} (${entry.status}${entry.failedStage ? `, ${entry.failedStage} 단계` : ''})\n원인: ${entry.reason || '-'}${pr}`
+    default: return `❌ 중단 — ${taskId} (${entry.status}${entry.failedStage ? `, ${entry.failedStage} 단계` : ''})\n원인: ${entry.reason || verdict(entry, taskId) || '-'}${pr}`
   }
 }
 
@@ -269,4 +281,4 @@ if (require.main === module) {
   main().then((code) => process.exit(code), (e) => { console.error(`❌ ${e.stack || e}`); process.exit(1) })
 }
 
-module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, stageLines }
+module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, stageLines, verdict }

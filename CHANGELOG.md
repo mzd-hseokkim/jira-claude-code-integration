@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.95.5] - 2026-12-19
+
+### Fixed
+- 무인 실행기가 검증 미통과로 멈췄을 때 원인을 `-`로만 보여 주던 문제. 수용 조건 수치(미충족·미확인·Critical), 멈춘 이유, 지적이 적힌 곳(Jira의 Verification 코멘트와 `work/<KEY>/evidence/verification.md`), 다음에 할 일을 출력한다.
+
 ## [0.95.4] - 2026-12-18
 
 ### Added

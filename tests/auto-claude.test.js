@@ -121,3 +121,12 @@ test('worktree를 찾지 못하면 exit 2', () => {
   assert.equal(r.code, 2, r.out)
   assert.equal(r.calls.length, 0)
 })
+
+test('검증 미통과로 멈추면 수치와 지적이 적힌 곳을 알린다', () => {
+  const { verdict } = require('../scripts/auto-claude.js')
+  const m = { acTotal: 22, acUnmet: 3, acUnverified: 6, criticalCount: 3 }
+  const out = verdict({ status: 'scope_shortfall', metrics: m }, 'DEMO-1')
+  assert.match(out, /22건 중 미충족 3, 미확인 6, Critical 3건/)
+  assert.match(out, /work\/DEMO-1\/evidence\/verification\.md/)
+  assert.equal(verdict({ status: 'aborted', metrics: m }, 'DEMO-1'), null)
+})
