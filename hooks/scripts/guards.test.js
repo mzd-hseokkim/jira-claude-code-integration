@@ -424,6 +424,7 @@ test('H6: 답·위임 줄, 변수로 채운 승인 줄, 읽지 못한 본문 파
   for (const c of ['gh pr comment 7 --body "ANSWER Q-01 2"', 'gh issue comment 7 --body "DELEGATE defaultable"',
     'curl -X POST https://j.example/rest/api/2/issue/K-1/comment -d \'{"body":"ANSWER Q-01 2"}\'',
     'gh pr comment 7 --body-file answer.md',
+    'gh issue comment 7 --body "[~accountid:712020:abc-1] ANSWER Q-01 2"',
     'gh pr comment 7 --body "APPROVE plan $SHA"', 'gh pr comment 7 --body "APPROVE plan ${SHA}"',
     'gh pr comment 7 --body "APPROVE spec $(git rev-parse HEAD)"',
     'gh pr comment 7 --body-file missing.md', 'gh pr comment 7 --body-file "$BODY"', 'curl -X POST https://x -d @missing.json']) {

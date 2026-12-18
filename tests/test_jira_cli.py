@@ -342,7 +342,8 @@ class AnswersPullTest(unittest.TestCase):
 
     def test_answer_line_variants(self):
         for body in ("ANSWER Q-01 2\r\nANSWER Q-02 1\r\n", "{{ANSWER Q-01 2}}\n* ANSWER Q-02 1", "> ANSWER Q-01: 2\n1. ANSWER Q-2 1번",
-                     "ANSWER Q-01 2 좋습니다\nanswer q-02 1."):
+                     "ANSWER Q-01 2 좋습니다\nanswer q-02 1.",
+                     "[~accountid:712020:abc-1] ANSWER Q-01 2\n[~accountid:712020:abc-1] {{ANSWER Q-02 1}}"):
             entries, _, ignored = self._collect(body)
             self.assertEqual([(e["id"], e["answer"]["choice"]) for e in entries], [("Q-01", "대안"), ("Q-02", "권장안")], body)
             self.assertEqual(ignored, [], body)

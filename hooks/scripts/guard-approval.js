@@ -29,7 +29,7 @@ const TOKEN = /\bAPPROVE\s+(intent|spec|plan)\s+(?:[0-9a-f]{7,40}\b|\$[\w{(])/i;
 const CHANNEL = /\b(gh|curl|jira-cli\.py|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b/i;
 const GH_OPTS = '(?:-\\S+(?:[ \\t]+[^-\\s]\\S*)?\\s+)*';
 const GH_APPROVE = new RegExp(`\\bgh\\s+${GH_OPTS}pr\\s+${GH_OPTS}review\\b[^\\n;&|]*(--approve\\b|\\s-a\\b)`);
-const LINE_HEAD = '(?:^|\\n|\\\\n|["\'=])[ \\t]*(?:[-*+>][ \\t]+)?[*_`]*';
+const LINE_HEAD = '(?:^|\\n|\\\\n|["\'=])[ \\t]*(?:[-*+>][ \\t]+)?[*_`]*(?:\\[~[^\\]\\n]*\\][ \\t,:]*)*[ \\t*_`{]*';   // 사람 언급 뒤에 이어 쓴 줄도 본다
 // 수정 요청도 사람만 쓴다 — sdlc-gate.py가 `FIX <고칠 것>`으로 시작하는 줄을 사람의 요청으로 읽는다
 const FIX_LINE = /(?:^|\n|\\n|["'=])[ \t]*(?:[-*+][ \t]+)?\**FIX\**(?:[ \t]*:|[ \t])[ \t]*\S/;
 // 질문의 답과 사전 위임 — jira-cli.py가 사람의 코멘트에서 읽는 줄

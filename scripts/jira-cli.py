@@ -412,8 +412,9 @@ _APPROVAL_RE = re.compile(r"^[ \t>*_`]*APPROVE[ \t]+(intent|spec|plan)[ \t]+[0-9
 
 
 # 질문의 답과 사전 위임 (v0.92.0). 승인과 같이 사람이 직접 남긴다 — 에이전트가 쓰는 코멘트에는 이 줄이 들어갈 수 없다.
-# 앞부분은 목록·인용·코드 서식(`{{…}}`)을 허용한다. 안내문에서 복사하거나 목록으로 적은 답도 사람의 답이다.
-_LINE_HEAD = r"^[ \t>*_`#{+-]*(?:\d+\.[ \t]+)?"
+# 앞부분은 목록·인용·코드 서식(`{{…}}`)과 사람 언급(`[~accountid:…]`)을 허용한다. 안내문에서 복사하거나 목록으로 적은 답,
+# Jira가 답글 앞에 넣은 언급 뒤에 이어 쓴 답도 사람의 답이다.
+_LINE_HEAD = r"^[ \t>*_`#{+-]*(?:\d+\.[ \t]+)?(?:\[~[^\]\n]*\][ \t,:]*)*[ \t*_`{]*"
 _ANSWER_RE = re.compile(_LINE_HEAD + r"ANSWER[ \t]+(Q-\d+)(?:[ \t]*[:.,][ \t]*|[ \t]+)(\d+)(?!\d)번?(.*)$", re.I)
 _ANSWER_LIKE_RE = re.compile(_LINE_HEAD + r"ANSWER[ \t:]+Q-?\d", re.I | re.M)
 _DELEGATE_RE = re.compile(_LINE_HEAD + r"DELEGATE[ \t]+defaultable[ \t*_`}.]*$", re.I)
