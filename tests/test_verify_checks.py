@@ -7,6 +7,7 @@ import importlib.util
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -160,6 +161,89 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(m.run(self.root)[0], 1)
         self.assertEqual(self.runs(), 2)
 
+
+class BackgroundTest(CacheTest):
+    """전체 검사를 따로 띄우고 결과를 받는다. 띄운 것이 없어도 --wait는 결과를 낸다."""
+
+    def test_start_then_wait_returns_the_result_and_caches_it(self):
+        code, out = m.start(self.root, 60, False)
+        self.assertEqual((code, out["status"]), (0, "started"))
+        code, out = m.wait(self.root, 60, False)
+        self.assertEqual((code, out["status"], self.runs()), (0, "pass", 1))
+        self.assertEqual(m.start(self.root, 60, False)[1].get("cached"), True)   # 같은 트리는 다시 띄우지 않는다
+        self.assertEqual(self.runs(), 1)
+
+    def test_failure_comes_back_through_wait(self):
+        self.write_agents("echo boom; exit 3")
+        m.start(self.root, 60, False)
+        code, out = m.wait(self.root, 60, False)
+        self.assertEqual((code, out["status"]), (1, "fail"))
+        self.assertIn("boom", out["outputTail"])
+
+    def test_wait_without_start_runs_it(self):
+        self.assertEqual(m.wait(self.root, 60, False)[1]["status"], "pass")
+        self.assertEqual(self.runs(), 1)
+
+    def test_dirty_tree_is_reported_at_start(self):
+        (self.root / "new.txt").write_text("x", encoding="utf-8")
+        code, out = m.start(self.root, 60, True)
+        self.assertEqual((code, out["status"], self.runs()), (1, "dirty", 0))
+
+    def test_cancel_stops_the_run(self):
+        self.write_agents("sleep 30; echo x >> runs")
+        pid = m.start(self.root, 60, False)[1]["pid"]
+        self.assertEqual(m.cancel(self.root)[1]["status"], "cancelled")
+        for _ in range(50):
+            if not m.pid_alive(pid):
+                break
+            __import__("time").sleep(0.1)
+        self.assertFalse(m.pid_alive(pid))
+        self.assertEqual(self.runs(), 0)
+
+
+class QuickTest(CacheTest):
+    """빠른 검사: 선언한 명령, 없으면 찾아낸 포맷 도구를 바뀐 파일에만."""
+
+    def quick_agents(self, cmd):
+        (self.root / "AGENTS.md").write_text(f"# A\n\n## 프로젝트 정보\n\n- 빠른 검사 명령: `{cmd}`\n", encoding="utf-8")
+
+    def test_declared_command_decides(self):
+        self.quick_agents("echo bad format; exit 2")
+        code, out = m.run_quick(self.root)
+        self.assertEqual((code, out["status"]), (1, "fail"))
+        self.assertIn("bad format", out["outputTail"])
+        self.quick_agents("echo x >> runs")
+        self.assertEqual(m.run_quick(self.root)[0], 0)
+        self.assertEqual(m.run_quick(self.root)[1].get("cached"), True)
+        self.assertEqual(self.runs(), 1)
+
+    def test_nothing_declared_is_none(self):
+        self.assertEqual(m.run_quick(self.root)[1]["status"], "none")
+
+    def test_detected_formatter_runs_on_changed_files_only(self):
+        git = lambda *a: subprocess.run(["git", *a], cwd=self.root, check=True, capture_output=True)
+        (self.root / "old.py").write_text("x", encoding="utf-8")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+        git("branch", "-M", "main")
+        git("checkout", "-q", "-b", "feature/T-1")
+        (self.root / "new.py").write_text("x", encoding="utf-8")
+        (self.root / "note.md").write_text("x", encoding="utf-8")
+        self.assertEqual(m.changed_files(self.root), ["new.py", "note.md"])
+        # ruff를 선언한 프로젝트. 가짜 ruff가 받은 인자를 남기고 "어긋남"(1)으로 끝난다
+        (self.root / "ruff.toml").write_text("", encoding="utf-8")
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ruff").write_text('#!/usr/bin/env bash\necho "$@" >> "$(dirname "$0")/../runs"\nexit ${RUFF_EXIT:-1}\n', encoding="utf-8", newline="\n")
+        (self.root / ".gitignore").write_text("runs\nbin\n", encoding="utf-8")
+        env = {"PATH": f"{bin_dir.as_posix()}{__import__('os').pathsep}{__import__('os').environ['PATH']}"}
+        with unittest.mock.patch.dict("os.environ", env):
+            subprocess.run(["bash", "-c", "chmod +x bin/ruff"], cwd=self.root)
+            code, out = m.run_quick(self.root)
+            self.assertEqual((code, out["status"]), (1, "fail"))
+            self.assertEqual((self.root / "runs").read_text().strip(), "format --check new.py")
+            with unittest.mock.patch.dict("os.environ", {"RUFF_EXIT": "2"}):   # 도구를 못 돌린 것은 판정하지 않는다
+                self.assertEqual(m.run_quick(self.root)[0], 0)
 
 if __name__ == "__main__":
     unittest.main()

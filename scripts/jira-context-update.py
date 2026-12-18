@@ -331,11 +331,15 @@ def _verify_errors(ctx: dict, ctx_file: str, task_id: str, patch: dict | None) -
         if (unmet or critical or met + unverified < total or r.get("issueResolved") == "unresolved"
                 or not str(r.get("result", "")).startswith("검증 통과")):
             errors.append("verifyResult가 통과가 아니다. 미통과면 step 자리에 -를 쓴다")
+    return errors + _verify_checks().verify_record_errors(Path(os.path.abspath(ctx_file)).parent, task_id)
+
+
+def _verify_checks():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify-checks.py")
     spec = importlib.util.spec_from_file_location("verify_checks", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return errors + mod.verify_record_errors(Path(os.path.abspath(ctx_file)).parent, task_id)
+    return mod
 
 
 def _apply_questions(target: dict, entries: list[dict], ts: str) -> None:
@@ -476,6 +480,12 @@ def _update_locked(ctx_file: str, task_id: str, step: str, status: str, ts: str,
         errors = _verify_errors(ctx, ctx_file, task_id, patch)
         if errors:
             raise VerifyError("verify를 기록할 수 없다: " + " / ".join(errors))
+    if step == "impl":
+        # 포맷처럼 값싼 검사는 여기서 잡는다 — verify까지 가서 떨어지면 검증 한 바퀴가 통째로 든다
+        code, out = _verify_checks().run_quick(Path(os.path.abspath(ctx_file)).parent)
+        if code == 1:
+            raise GuardError(f"impl을 기록할 수 없다: 빠른 검사({out.get('command')})가 실패했다. 고쳐서 커밋한 뒤 다시 기록한다. "
+                             "테스트 파일이 원인이면 고치지 말고 testDispute로 올린다\n" + (out.get("outputTail") or "")[-1500:])
     if step == "test-write" and ctx.get("pendingTestDispute"):
         # 테스트 이견으로 다시 온 test-write: 그 뒤로 커밋이 없으면 아무것도 고치지 않은 것이다
         head = (ctx["pendingTestDispute"] or {}).get("head")

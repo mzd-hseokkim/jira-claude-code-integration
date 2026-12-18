@@ -5,8 +5,14 @@
 명령은 프로젝트 AGENTS.md가 정한다(전사 표준 ai-kit의 "## 검사" 절, 예: `./gradlew build`).
 
 Usage (작업 worktree에서 실행):
-    python3 verify-checks.py [<project-root>] [--timeout <초>]
+    python3 verify-checks.py [<project-root>] [--timeout <초>] [--require-clean] [--quick | --start | --wait | --cancel]
     --timeout 기본 540초(호출하는 Bash 도구의 10분 제한보다 먼저 끝낸다). 0이면 제한 없음.
+    --quick  값싼 검사만 돌린다(v0.97.0). 구현을 기록하기 전과 verify의 전체 검사 전에 쓴다. 명령은
+        AGENTS.md "## 프로젝트 정보"의 `- 빠른 검사 명령: <명령>`. 없으면 detect-lint.sh가 찾은 포맷 도구를
+        base 이후 바뀐 파일에만 돌린다(도구가 "포맷이 어긋남"(exit 1)으로 끝날 때만 실패로 본다). 기본 120초.
+    --start / --wait / --cancel  전체 검사를 따로 띄우고(--start), 끝나기를 기다려 결과를 받고(--wait),
+        그만둔다(--cancel) (v0.97.0). verify가 검사와 수용 조건 판정을 같이 진행할 때 쓴다. 띄운 검사가
+        없거나 죽었으면 --wait가 그 자리에서 직접 돌린다.
     --require-clean  커밋하지 않은 파일이 있으면 명령을 돌리지 않고 `dirty`로 끝낸다(v0.94.0, verify 단계용).
         작업 트리에서 통과해도 PR에는 그 파일이 없기 때문이다. 증거(work/*/evidence/)와 로그 폴더는 뺀다.
 
@@ -21,6 +27,7 @@ Usage (작업 worktree에서 실행):
 
 Output: JSON 한 줄
     {status: pass|fail|none|timeout|dirty, command, source, exitCode, durationSec, cached?, outputTail}
+    --start는 {status: started, pid} (이미 통과한 트리·dirty·명령 없음이면 위 형식 그대로), --cancel은 {status: cancelled}
     baseCommand는 작업 브랜치가 검사 명령을 바꿨을 때만 base 브랜치의 명령(없었으면 null)을 담는다(v0.94.0).
     outputTail은 실패·시간 초과일 때만 출력 마지막 80줄.
 Exit:   0 통과 / 1 실패(dirty 포함) / 2 명령 없음(AGENTS.md나 코드 블록이 없음) / 3 시간 초과(프로세스 트리를 끝냄)
@@ -42,6 +49,9 @@ from pathlib import Path
 TAIL_LINES = 80
 DEFAULT_TIMEOUT = 540
 CACHE_NAME = "verify-checks-cache.json"
+RUN_NAME = "verify-checks-run.json"        # --start가 띄운 검사의 pid
+RESULT_NAME = "verify-checks-result.json"  # 그 검사의 결과
+QUICK_TIMEOUT = 120
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -130,6 +140,13 @@ def _read_cache(path: Path) -> dict:
     return hit if isinstance(hit, dict) else {}
 
 
+def _write_cache(path: Path, **fields) -> None:
+    try:
+        path.write_text(json.dumps({**_read_cache(path), **fields}), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def verify_record_errors(root: Path, key: str) -> list[str]:
     """verify를 기록해도 되는 저장소 상태인지 본다 → 어긋난 이유 목록 (jira-context-update.py가 부른다)."""
     dirty = uncommitted(root)
@@ -180,7 +197,34 @@ def _kill_tree(p: subprocess.Popen) -> None:
             pass
 
 
-def run(root: Path, timeout: int = DEFAULT_TIMEOUT, require_clean: bool = False) -> tuple[int, dict]:
+_current: subprocess.Popen | None = None   # 지금 돌리는 명령 — 종료 신호를 받으면 같이 끝낸다
+
+
+def _exec(bash: str, command: str, root: Path, timeout: int) -> tuple[int | None, str, bool, int]:
+    """(exit code, 출력, 시간 초과 여부, 걸린 초). 시간 초과면 프로세스 트리를 끝낸다."""
+    global _current
+    start = time.monotonic()
+    # 시간 초과 때 자식(pnpm·vitest·테스트 컨테이너 클라이언트)까지 끝내려고 새 프로세스 그룹으로 띄운다
+    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    p = _current = subprocess.Popen([bash, "-e", "-c", command], cwd=root, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
+    timed_out = False
+    try:
+        stdout, _ = p.communicate(timeout=timeout or None)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill_tree(p)
+        try:
+            stdout, _ = p.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            stdout = ""
+    _current = None
+    return (None if timed_out else p.returncode), stdout or "", timed_out, round(time.monotonic() - start)
+
+
+def run(root: Path, timeout: int = DEFAULT_TIMEOUT, require_clean: bool = False, dry: bool = False) -> tuple[int, dict]:
+    """dry면 명령을 돌리지 않는다 — 돌리지 않고 정해지는 결과(dirty·none·같은 트리 통과)만 내고, 돌려야 하면 (0, {})."""
     if require_clean:
         dirty = [f for f in uncommitted(root) or [] if not EVIDENCE_RE.match(f)]
         if dirty:
@@ -203,52 +247,234 @@ def run(root: Path, timeout: int = DEFAULT_TIMEOUT, require_clean: bool = False)
     if not bash:
         return 1, {"status": "fail", "command": command, "source": source, "exitCode": None,
                    "durationSec": 0, "outputTail": "bash를 찾을 수 없다 (실행 환경 문제)"}
-    start = time.monotonic()
-    # 시간 초과 때 자식(pnpm·vitest·테스트 컨테이너 클라이언트)까지 끝내려고 새 프로세스 그룹으로 띄운다
-    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-    p = subprocess.Popen([bash, "-e", "-c", command], cwd=root, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
-    timed_out = False
-    try:
-        stdout, _ = p.communicate(timeout=timeout or None)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _kill_tree(p)
-        try:
-            stdout, _ = p.communicate(timeout=30)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            stdout = ""
-    duration = round(time.monotonic() - start)
+    if dry:
+        return 0, {}
+    returncode, stdout, timed_out, duration = _exec(bash, command, root, timeout)
     if timed_out:
         status, code = "timeout", 3
     else:
-        status, code = ("pass", 0) if p.returncode == 0 else ("fail", 1)
+        status, code = ("pass", 0) if returncode == 0 else ("fail", 1)
     out = {"status": status, "command": command, "source": source,
-           "exitCode": None if timed_out else p.returncode, "durationSec": duration, **changed}
+           "exitCode": returncode, "durationSec": duration, **changed}
     if code:
         lines = ANSI_RE.sub("", stdout or "").splitlines()
         if timed_out:
             lines.append(f"[verify-checks] {timeout}초 안에 끝나지 않아 프로세스 트리를 종료했다")
         out["outputTail"] = "\n".join(lines[-TAIL_LINES:])
     elif key:
-        try:  # 검사 중에 파일이 바뀌었으면 다음 실행의 키와 어긋나 자연히 다시 돈다
-            key[1].write_text(json.dumps({"tree": key[0], "command": command, "durationSec": duration}),
-                              encoding="utf-8")
-        except OSError:
-            pass
+        # 검사 중에 파일이 바뀌었으면 다음 실행의 키와 어긋나 자연히 다시 돈다
+        _write_cache(key[1], tree=key[0], command=command, durationSec=duration)
     return code, out
 
 
+# ---------------------------------------------------------------- 빠른 검사
+
+FORMAT_EXTS = {"ruff": (".py", ".pyi")}   # 그 밖의 도구(prettier)는 모르는 파일을 스스로 건너뛴다
+FORMAT_FLAGS = {"prettier": "--ignore-unknown"}
+
+
+def find_quick(agents_md: str) -> str | None:
+    m = re.search(r"^[ \t]*[-*][ \t]*빠른 검사 명령[^:\n]*:[ \t]*(.+)$", section(agents_md, "프로젝트 정보"), re.M)
+    if not m:
+        return None
+    value = m.group(1).strip()
+    code = re.search(r"`([^`\n]+)`", value)
+    if value.startswith("("):
+        return None
+    return (code.group(1) if code else value).strip() or None
+
+
+def changed_files(root: Path) -> list[str]:
+    """base 이후 바뀐 파일(커밋·작업 트리·새 파일) 중 지금 있는 것."""
+    try:
+        base = json.loads((root / ".jira-context.json").read_text(encoding="utf-8")).get("baseBranch") or "main"
+    except (OSError, ValueError):
+        base = "main"
+    fork = next((m for ref in (f"origin/{base}", base) if (m := _git(root, "merge-base", ref, "HEAD"))), None)
+    if not fork:
+        return []
+    names = (_git(root, "-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", fork) or "").splitlines()
+    names += (_git(root, "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard") or "").splitlines()
+    return sorted({f for f in names if (root / f).is_file() and f != ".jira-context.json"})
+
+
+def quick_commands(root: Path, bash: str) -> list[str]:
+    """선언된 포맷 도구를 바뀐 파일에만 돌리는 명령들."""
+    import shlex
+    script = Path(__file__).resolve().parent / "detect-lint.sh"
+    try:
+        found = subprocess.run([bash, script.as_posix(), root.as_posix()], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace").stdout
+    except OSError:
+        return []
+    files = changed_files(root)
+    out = []
+    for line in found.splitlines():
+        kind, _, rest = line.partition(" ")
+        name, _, prefix = rest.strip().partition(" ")
+        mine = [f for f in files if f.endswith(FORMAT_EXTS.get(name, ("",)))]
+        if kind != "FORMAT" or not prefix or not mine:
+            continue
+        for i in range(0, len(mine), 100):   # 명령 줄 길이 제한
+            out.append(" ".join([prefix, FORMAT_FLAGS.get(name, ""), *map(shlex.quote, mine[i:i + 100])]))
+    return out
+
+
+def run_quick(root: Path, timeout: int = QUICK_TIMEOUT) -> tuple[int, dict]:
+    agents = root / "AGENTS.md"
+    declared = find_quick(agents.read_text(encoding="utf-8")) if agents.is_file() else None
+    bash = shutil.which("bash")
+    if not bash:
+        return 2, {"status": "none", "command": None}
+    commands = [declared] if declared else quick_commands(root, bash)
+    if not commands:
+        return 2, {"status": "none", "command": None}
+    label = declared or "포맷 확인 (바뀐 파일)"
+    key = tree_key(root)
+    if key and (_read_cache(key[1]).get("quick") or {}) == {"tree": key[0], "command": label}:
+        return 0, {"status": "pass", "command": label, "exitCode": 0, "durationSec": 0, "cached": True}
+    start = time.monotonic()
+    for command in commands:
+        left = max(1, timeout - round(time.monotonic() - start))
+        code, stdout, timed_out, _ = _exec(bash, command, root, left)
+        # 선언한 명령은 0이 아니면 실패. 찾아낸 포맷 도구는 "어긋난 파일 있음"(1)만 실패로 본다 — 그 밖은 도구를 못 돌린 것
+        if timed_out or (code != 0 and (declared or code == 1)):
+            lines = ANSI_RE.sub("", stdout or "").splitlines()[-TAIL_LINES:]
+            return 1, {"status": "timeout" if timed_out else "fail", "command": command if declared else command.split(" -- ")[0][:200],
+                       "exitCode": code, "durationSec": round(time.monotonic() - start), "outputTail": "\n".join(lines)}
+    if key:
+        _write_cache(key[1], quick={"tree": key[0], "command": label})
+    return 0, {"status": "pass", "command": label, "exitCode": 0, "durationSec": round(time.monotonic() - start)}
+
+
+# ---------------------------------------------------------------- 따로 띄운 검사
+
+def pid_alive(pid: int) -> bool:
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    import ctypes   # Windows의 os.kill(pid, 0)은 확인이 아니라 Ctrl+C를 보낸다
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ctypes.get_last_error() == 5
+    code = ctypes.c_ulong()
+    k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+    k.CloseHandle(ctypes.c_void_p(h))
+    return code.value == 259   # STILL_ACTIVE
+
+
+def _state(root: Path) -> tuple[Path, Path] | None:
+    git_dir = _git(root, "rev-parse", "--absolute-git-dir")
+    return (Path(git_dir) / RUN_NAME, Path(git_dir) / RESULT_NAME) if git_dir else None
+
+
+def _running(run_file: Path) -> int | None:
+    pid = _read_cache(run_file).get("pid")
+    return pid if isinstance(pid, int) and pid_alive(pid) else None
+
+
+def start(root: Path, timeout: int, require_clean: bool) -> tuple[int, dict]:
+    """전체 검사를 따로 띄운다. 돌릴 것이 없으면(dirty·명령 없음·이미 통과한 트리) 그 결과를 바로 낸다."""
+    state = _state(root)
+    if not state:
+        return run(root, timeout, require_clean)
+    run_file, result_file = state
+    pid = _running(run_file)
+    if pid:
+        return 0, {"status": "started", "pid": pid}
+    code, out = run(root, timeout, require_clean, dry=True)
+    if out:
+        return code, out
+    result_file.unlink(missing_ok=True)
+    args = [sys.executable, str(Path(__file__).resolve()), str(root), "--timeout", str(timeout), "--result", str(result_file)]
+    io = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if os.name == "nt":
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+        try:   # 부른 셸이 끝날 때 같이 끝나지 않게 한다
+            p = subprocess.Popen(args, cwd=root, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **io)
+        except OSError:
+            p = subprocess.Popen(args, cwd=root, creationflags=flags, **io)
+    else:
+        p = subprocess.Popen(args, cwd=root, start_new_session=True, **io)
+    run_file.write_text(json.dumps({"pid": p.pid}), encoding="utf-8")
+    return 0, {"status": "started", "pid": p.pid}
+
+
+def wait(root: Path, timeout: int, require_clean: bool) -> tuple[int, dict]:
+    state = _state(root)
+    if not state:
+        return run(root, timeout, require_clean)
+    run_file, result_file = state
+    deadline = time.monotonic() + timeout + 60
+    while time.monotonic() < deadline:
+        alive = _running(run_file)
+        if result_file.is_file():
+            hit = _read_cache(result_file)
+            if "code" in hit:
+                run_file.unlink(missing_ok=True)
+                result_file.unlink(missing_ok=True)
+                return hit["code"], hit["out"]
+        if not alive:   # 띄운 적이 없거나 결과 없이 죽었다
+            run_file.unlink(missing_ok=True)
+            return run(root, timeout, require_clean)
+        time.sleep(2)
+    cancel(root)
+    return 3, {"status": "timeout", "command": None, "source": None, "exitCode": None, "durationSec": timeout,
+               "outputTail": "[verify-checks] 따로 띄운 검사가 끝나지 않아 종료했다"}
+
+
+def cancel(root: Path) -> tuple[int, dict]:
+    state = _state(root)
+    if state:
+        pid = _running(state[0])
+        if pid and os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+        elif pid:
+            os.kill(pid, signal.SIGTERM)   # 받은 쪽이 자기가 띄운 명령까지 끝낸다 (main)
+        for f in state:
+            f.unlink(missing_ok=True)
+    return 0, {"status": "cancelled"}
+
+
 def main(argv: list[str]) -> int:
-    timeout = DEFAULT_TIMEOUT
     if "--timeout" in argv:
         i = argv.index("--timeout")
         timeout = int(argv[i + 1])
         argv = argv[:i] + argv[i + 2:]
-    require_clean = "--require-clean" in argv
-    argv = [a for a in argv if a != "--require-clean"]
-    code, out = run(Path(argv[0] if argv else ".").resolve(), timeout, require_clean)
+    else:
+        timeout = None
+    result = None
+    if "--result" in argv:   # --start가 띄운 실행 — 결과를 파일로도 남긴다
+        i = argv.index("--result")
+        result = Path(argv[i + 1])
+        argv = argv[:i] + argv[i + 2:]
+        if os.name != "nt":
+            signal.signal(signal.SIGTERM, lambda *_: (_current and _kill_tree(_current), os._exit(1)))
+    flags = {a for a in argv if a.startswith("--")}
+    argv = [a for a in argv if a not in flags]
+    root = Path(argv[0] if argv else ".").resolve()
+    clean = "--require-clean" in flags
+    if "--quick" in flags:
+        code, out = run_quick(root, timeout or QUICK_TIMEOUT)
+    elif "--cancel" in flags:
+        code, out = cancel(root)
+    elif "--start" in flags:
+        code, out = start(root, timeout or DEFAULT_TIMEOUT, clean)
+    elif "--wait" in flags:
+        code, out = wait(root, timeout or DEFAULT_TIMEOUT, clean)
+    else:
+        code, out = run(root, DEFAULT_TIMEOUT if timeout is None else timeout, clean)
+    if result:
+        tmp = result.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"code": code, "out": out}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, result)
     print(json.dumps(out, ensure_ascii=False))
     return code
 

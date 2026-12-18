@@ -63,6 +63,7 @@ git diff --name-only <base>..HEAD
 
 ### 3. 검사 실행
 - 입력 "검사 결과"가 **통과**면 다시 실행하지 않는다. 호출자가 `verify-checks.py`로 `AGENTS.md`의 검사 명령을 실행해 통과한 것이다. "실행한 검사"에 그 명령과 "통과 (verify-checks.py)"를 적고 `checksPassed: true`. 그 명령에 lint가 포함됐는지는 따지지 않는다(표준 검사 명령은 빌드·테스트·린트·구조 검사를 한 번에 돌린다).
+- 입력이 **실행 중**이면 다시 실행하지 않는다. 호출자가 전체 검사를 띄워 두고 결과를 받는다. "실행한 검사"에 "호출자가 실행 중"을 적고 `checksPassed: null` — 호출자가 결과로 채운다.
 - 입력이 **명령 없음**일 때만 직접 실행한다. 명령: 선언된 테스트 명령(`package.json` scripts의 test, `pytest`, `./gradlew test` 등)과 계획에 E2E가 있으면 Playwright. 자동 설치되는 도구(`npx <미선언 도구>`)는 실행하지 않는다.
   - 한 번 실행하고 통과·실패 수와 실패 메시지를 기록한다. 실패가 이 작업과 무관해 보여도 그대로 기록한다.
   - Lint: 변경 파일과 가장 가까운 `AGENTS.md`가 정한 lint 명령, 없으면 패키지 루트(변경 파일과 가장 가까운 `package.json` 등이 있는 폴더)에서 `bash <scripts>/detect-lint.sh <패키지 루트>` 1회 → 출력 명령을 그 폴더에서 변경 파일 전체에 한 번에. 구현 세션의 `implSelfCheck.lint`는 인용하지 않는다.

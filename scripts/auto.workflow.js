@@ -394,14 +394,14 @@ function verifyPrompt(delta, recheck = false) {
     `[verify-self-mode]${delta ? ' [verify-delta-mode]' : ''}`,
     ``,
     delta
-      ? `이번 검증은 fix loop 재검증이다. Skill Step 1.5(검사)를 다시 실행하고, 통과하면 [verify-delta-mode] 규칙(verifier-mode.md)에 따라 직전 미충족·미확인 AC, Critical, fixSelfCheck.files의 diff를 재검증한다.`
+      ? `이번 검증은 fix loop 재검증이다. Skill Step 1.5대로 빠른 검사를 돌리고 전체 검사를 띄운 뒤, [verify-delta-mode] 규칙(verifier-mode.md)에 따라 직전 미충족·미확인 AC, Critical, fixSelfCheck.files의 diff를 먼저 재검증한다. 남은 것이 있으면 전체 검사를 그만두고(--cancel) 끝내고, 없을 때만 전체 검사 결과를 받는다(--wait).`
       : ``,
     recheck
       ? `직전 검증은 판정 수치와 context의 verify 기록이 어긋났다. 먼저 \`python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify\`로 기록을 지우고 처음부터 검증한다. verify 기록이 거부되면 그 이유를 unmet에 한 줄씩 넣고 통과로 보고하지 않는다.`
       : ``,
     `Jira task ${taskId}의 verify 단계를 수행하라. ${skillCall('verify')}.`,
     `본 wrapper는 구현과 분리된 새 컨텍스트이고 추가 Agent 권한이 없다 — [verify-self-mode]에 따라 Skill Step 2를 직접 수행한다. 코드를 고치지 않는다.`,
-    `Skill Step 1.5의 검사가 코드 문제로 실패하면 Step 2를 건너뛰고 그 결과로 Step 3부터 진행한다. 실행 환경 문제나 검사 시간 초과(exit 3)면 result=failed로 반환한다.`,
+    `Skill Step 1.5의 빠른 검사가 실패하면 Step 2를 건너뛰고 그 결과로 Step 3부터 진행한다. 전체 검사는 띄워 두고 Step 2를 한 뒤 결과를 받는다 — 코드 문제로 실패하면 Step 2의 판정에 검사 실패를 더해 Step 3부터 진행한다. 실행 환경 문제나 검사 시간 초과(exit 3)면 result=failed로 반환한다.`,
     ``,
     `verify-metrics 블록 값을 metrics로 반환하라.`,
     `unmet에는 미충족 AC, Critical finding, 실패한 검사를 한 줄씩 넣어라 (예: "AC-02 PAID 주문 취소가 관리자 외에도 허용됨 — src/order/cancel.ts:42"). 통과면 빈 배열.`,
@@ -436,6 +436,7 @@ function fixPrompt(unmet, checksFailed, attempt) {
     `회차마다: 수정(Edit) → 아래 센서 실행 → 실패 출력을 다음 수정의 입력으로 → 전부 green이면 종료.`,
     `- lint: 수정 파일과 가장 가까운 AGENTS.md가 정한 lint 명령. 없으면 패키지 루트(가장 가까운 package.json 등이 있는 폴더)에서 \`bash ${scriptPath('detect-lint.sh')} <패키지 루트>\` 출력의 도구만 그 폴더에서 (NONE이면 skipped), 변경 파일 전체를 배치 1회.`,
     `- typecheck: 프로젝트가 선언한 것만. 없으면 skipped.`,
+    `- 빠른 검사: \`python3 "${scriptPath('verify-checks.py')}" "${worktreePath}" --quick\` — exit 1이면 outputTail의 포맷·lint 지적을 고친다(재검증이 같은 명령으로 먼저 본다). exit 2면 skipped.`,
     `- 이 작업의 테스트(context testWrite.tests)와 관련 테스트만 — 전체 스위트는 재검증이 돈다.`,
     checksFailed
       ? `- 검사 명령: 직전 검증이 검사 명령 실패로 끝났다. 위 센서가 green이면 마지막에 \`python3 "${scriptPath('verify-checks.py')}" "${worktreePath}"\`를 실행한다(Bash timeout 600000). exit 0이어야 green이다 — exit 1이면 출력의 outputTail로 회차를 이어간다. 재검증은 같은 명령으로 판정하고, 같은 작업 트리로 통과한 결과는 다시 돌리지 않는다. exit 3(시간 초과)이면 회차를 잇지 말고 converged=false, sensorSummary에 "검사 시간 초과"를 넣어 반환한다. 마지막 exit code를 checksExit에 넣는다.`

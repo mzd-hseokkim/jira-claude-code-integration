@@ -79,6 +79,7 @@ git commit -m "feat(<TASK-ID>): <요약>"       # 버그 수정은 fix(<TASK-ID>
 2. **장부 대조**: context `ledger`의 `open` 항목을 하나씩 대조해 상태를 기록한다(`skills/_shared/ledger.md` "대조"). 장부가 없으면 건너뛴다.
 3. **이 작업의 테스트 통과**: test-write의 테스트를 한 번 더 돌린다. 실패가 남으면 완료로 처리하지 않는다.
 4. **Lint 1회**: 명령은 `skills/_shared/conventions.md` "Lint"로 정한다. 변경 파일 전체와 context `testWrite.tests`에 한 번에 실행하고, 운영 코드의 오류는 고친 뒤 1회만 재실행한다. 테스트 파일에 오류가 남으면 고치지 말고 파일·규칙을 보고한다. `NONE`이면 `"lint":{"tool":"none"}`으로 기록한다. 구현 중에는 lint를 돌리지 않는다. verify는 이 기록을 인용하지 않고 검사 명령을 따로 실행한다.
+5. **빠른 검사**: `python3 "<scripts>/verify-checks.py" "<worktree>" --quick`. exit 1이면 `outputTail`의 지적(포맷 등)을 고친다 — impl 기록이 같은 검사로 거부한다. 테스트 파일이 원인이면 고치지 말고 testDispute로 올린다. exit 2면 건너뛴다.
 
 ### Step 6: push와 PR
 

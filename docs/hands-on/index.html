@@ -140,7 +140,7 @@ code{font-family:var(--mono);font-size:13.5px;background:var(--code);padding:0 4
     <dl class="meta">
       <dt>대상</dt><dd>대화형 LLM 서비스 사용 경험만 있는 개발자</dd>
       <dt>목표</dt><dd>Jira 이슈를 agent에 위임하여 PR 병합까지 완료</dd>
-      <dt>기준 버전</dt><dd>플러그인 v0.96.0</dd>
+      <dt>기준 버전</dt><dd>플러그인 v0.97.0</dd>
     </dl>
     <ul class="legend">
       <li><span class="sw" style="--c:var(--harness)"></span>agent 수행</li>
@@ -602,6 +602,7 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
           <tr><th>승인자</th><td>산출물 승인 권한 계정 지정</td><td>승인 판정 스크립트가 기본 브랜치의 표에서 <code>@계정</code> 판독. 역할명 “제품 책임자”, “기술 책임자” 고정. Jira로 응답할 타인은 <code>@계정 (jira: accountId)</code> 형식으로 병기(accountId는 당사자가 <code>jira-cli.py whoami</code>로 확인). 표가 없으면 PR 작성자와 코드 오너를 승인자로 간주</td></tr>
           <tr><th>검사</th><td>빌드·테스트·린트 일괄 명령</td><td>검증 단계가 첫 코드 블록의 명령 실행</td></tr>
           <tr><th>프로젝트 정보</th><td>검증 단계용 축소 검사 명령</td><td>“검사 명령” 행 기재 시 “검사” 절보다 우선 적용. 제한 시간 9분</td></tr>
+          <tr><th>프로젝트 정보</th><td>빠른 검사 명령</td><td>“빠른 검사 명령” 행 기재 시 구현 기록 전과 검증 시작 시 실행(포맷·lint 등 수십 초 이내 명령). 미기재 시 선언된 포맷 도구를 변경 파일에만 실행. 제한 시간 2분</td></tr>
           <tr><th>그 외 절</th><td>agent 작업 규칙</td><td>agent가 세션 개시 시 판독</td></tr>
         </tbody>
       </table>
@@ -679,6 +680,7 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
 ## 프로젝트 정보
 
 - 검사 명령(위와 다를 때): `./gradlew test --tests "*UnitTest"`
+- 빠른 검사 명령: `./gradlew spotlessCheck`
 
 ## 프로젝트 예외
 
