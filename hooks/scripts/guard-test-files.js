@@ -30,6 +30,7 @@
 const fs = require('fs');
 const path = require('path');
 const { findContext, nativePath } = require('./read-context');
+const { record } = require('./deny-log');
 
 const TEST_FILE = [
   /(^|\/)(test|tests|__tests__)\//,
@@ -139,6 +140,8 @@ function main() {
         'work/<KEY>/evidence/ 아래 증거 파일만 쓴다.'
       : `${path.join(root, '.jira-context.json')}을 읽지 못해 이 세션의 역할을 확인할 수 없다. 파일을 쓰지 않고 멈춘 뒤 ` +
         'context 파일이 깨졌다고 보고한다 — 사람이 파일을 고치거나 지워야 한다.';
+  const rule = role === 'implementer' ? 'implementer-writes-test' : role === 'verifier' ? 'verifier-writes-code' : 'context-broken';
+  record(input, { guard: 'test-files', rule, files: blocked });
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',

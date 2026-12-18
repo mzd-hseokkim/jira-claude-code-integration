@@ -64,6 +64,16 @@
 - L2·L3에서 승인 확인이 통과가 아니면 구현으로 넘어가지 않는다.
 - 실패한 테스트가 하나도 없거나 테스트 파일보다 오래된 보고서를 "올바른 이유로 실패함"으로 판정하지 않는다. 회귀 방지 테스트만 썼으면 `--guards-only`로 밝힌다.
 
+## [0.90.0] - 2026-12-15
+
+### Added
+- 보호 hook과 Phase Gate가 막거나(deny) 경고하거나(warn, L1) 우회된(bypass) 판정을 `~/.claude/jira-integration/guard-log.jsonl`에 한 줄씩 남긴다. 규칙 ID, 태스크, 역할, 마지막 단계, 등급, 세션 ID, 막힌 파일을 적고 명령 본문은 적지 않는다. `node "<플러그인>/hooks/scripts/deny-log.js" [--since YYYY-MM-DD]`로 규칙별 건수를 본다. 경로는 `JIRA_GUARD_LOG`로 바꾸고, `off`로 두면 기록하지 않는다. 스킬 문장 중 어느 규칙이 자주 깨지는지 보고 문장을 코드로 옮기거나 지울 근거로 쓴다.
+
+## [0.89.1] - 2026-12-13
+
+### Fixed
+- `git worktree remove` 차단 hook(`guard-worktree-remove.js`)이 Windows에서만 동작한다. junction을 따라 들어가 메인 레포를 지우는 문제는 Windows git의 동작이라, macOS·Linux에서는 안전한 명령을 막고 있었다. 대안인 `clean-worktree.py`는 `<TASK-ID>` worktree만 다뤄 다른 worktree는 지울 방법이 없었다. (#2, #3 — @ElfoLiNk 제보·수정안)
+
 ## [0.89.0] - 2026-12-12
 
 ### Changed

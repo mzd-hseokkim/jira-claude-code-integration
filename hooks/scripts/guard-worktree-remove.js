@@ -12,15 +12,22 @@
  * model is pointed at the script (which itself runs git via subprocess, which
  * this hook does not see).
  *
+ * Windows only: on macOS/Linux git removes a symlink without following it, so
+ * the raw command is safe there — and `clean-worktree.py` only handles
+ * `<worktree base>/<TASK-ID>` worktrees, so denying it would leave any other
+ * worktree with no supported way out.
+ *
  * Input (stdin): {"tool_name": "Bash"|"PowerShell", "tool_input": {"command": "..."}}
  * Output: PreToolUse deny decision, or nothing (allow).
  */
 
 const fs = require('fs');
+const { record } = require('./deny-log');
 
 const PATTERN = /\bgit\b[^\n;&|]*\bworktree\s+remove\b/i;
 
 function main() {
+  if (process.platform !== 'win32') return;
   let raw = '';
   try {
     raw = fs.readFileSync(0, 'utf8');
@@ -44,6 +51,7 @@ function main() {
     'python3 "<plugin>/scripts/clean-worktree.py" <TASK-ID>  ' +
     '(링크를 먼저 끊고 검증한 뒤에만 git을 호출; /jira-task clean <TASK-ID> 와 동일).';
 
+  record(input, { guard: 'worktree-remove', rule: 'git-worktree-remove' });
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',

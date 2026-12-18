@@ -32,6 +32,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { isTestFile } = require('./guard-test-files');
 const { findContext } = require('./read-context');
+const { record } = require('./deny-log');
 
 const ADD_ALL = new Set(['.', './', ':/', '*', '--all', '--update']);
 const GIT_GLOBAL_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree']);
@@ -86,11 +87,11 @@ function judge(tokens) {
       if (GH_WITH_VALUE.has(t[i])) i++;
       else if (!t[i].startsWith('-')) pos.push(t[i]);
     }
-    const merge = '에이전트는 PR을 머지하지 않는다 (SD-COM-ROL-003). 머지는 코드 오너가 한다.';
+    const merge = ['gh-pr-merge', '에이전트는 PR을 머지하지 않는다 (SD-COM-ROL-003). 머지는 코드 오너가 한다.'];
     if (pos[0] === 'pr' && (pos[1] === 'ready' || pos[1] === 'merge')) {
       if (pos[1] === 'ready' && t.includes('--undo')) return null;
       return pos[1] === 'ready'
-        ? '에이전트는 draft를 풀지 않는다 (SD-COM-ROL-005). 검증 결과를 보고하고, `gh pr ready`는 작업 담당자가 실행한다.'
+        ? ['gh-pr-ready', '에이전트는 draft를 풀지 않는다 (SD-COM-ROL-005). 검증 결과를 보고하고, `gh pr ready`는 작업 담당자가 실행한다.']
         : merge;
     }
     const put = t.some((a, i) => /^(-X|--method)$/.test(a) ? /^put$/i.test(t[i + 1] || '') : /^(-X|--method=)put$/i.test(a));
@@ -104,19 +105,19 @@ function judge(tokens) {
   const [sub, ...args] = t;
 
   if (sub === 'add' && args.some((a) => ADD_ALL.has(a) || shortFlag(a, 'A') || shortFlag(a, 'u'))) {
-    return '이번 단계가 만들거나 바꾼 파일만 경로를 적어 add한다 — `git add -A`·`--all`·`-u`·`.`는 쓰지 않는다. ' +
-      '`git status --short`로 대상을 확인하고 `git add <파일…>`로 올린다.';
+    return ['git-add-all', '이번 단계가 만들거나 바꾼 파일만 경로를 적어 add한다 — `git add -A`·`--all`·`-u`·`.`는 쓰지 않는다. ' +
+      '`git status --short`로 대상을 확인하고 `git add <파일…>`로 올린다.'];
   }
   if (sub === 'commit') {
     if (args.includes('--no-verify') || args.some((a) => shortFlag(a, 'n'))) {
-      return 'pre-commit 훅을 건너뛰지 않는다 (`--no-verify`·`-n` 금지). 훅이 막으면 멈추고 훅 출력을 보고한다.';
+      return ['commit-no-verify', 'pre-commit 훅을 건너뛰지 않는다 (`--no-verify`·`-n` 금지). 훅이 막으면 멈추고 훅 출력을 보고한다.'];
     }
     if (args.includes('--all') || args.some((a) => shortFlag(a, 'a'))) {
-      return '`git commit -a`는 추적 중인 변경을 전부 올린다. 이번 단계의 파일만 `git add <파일…>`로 올린 뒤 커밋한다.';
+      return ['commit-all', '`git commit -a`는 추적 중인 변경을 전부 올린다. 이번 단계의 파일만 `git add <파일…>`로 올린 뒤 커밋한다.'];
     }
   }
   if (sub === 'push' && args.includes('--no-verify')) {
-    return 'pre-push 훅을 건너뛰지 않는다 (`--no-verify` 금지). 훅이 막으면 멈추고 훅 출력을 보고한다.';
+    return ['push-no-verify', 'pre-push 훅을 건너뛰지 않는다 (`--no-verify` 금지). 훅이 막으면 멈추고 훅 출력을 보고한다.'];
   }
   return null;
 }
@@ -243,10 +244,12 @@ function main() {
   const segs = segments(command);
   const committing = segs.some(isCommit);
   if (task.broken) {
-    const reason = segs.map(judge).find(Boolean) || (committing
-      ? `${task.broken}을 읽지 못해 이 작업의 단계와 역할을 확인할 수 없다. 커밋하지 않고 멈춘 뒤 context 파일이 깨졌다고 보고한다.`
+    const hit = segs.map(judge).find(Boolean) || (committing
+      ? ['context-broken', `${task.broken}을 읽지 못해 이 작업의 단계와 역할을 확인할 수 없다. 커밋하지 않고 멈춘 뒤 context 파일이 깨졌다고 보고한다.`]
       : null);
-    if (reason) {
+    if (hit) {
+      const [rule, reason] = hit;
+      record(input, { guard: 'task-commands', rule });
       process.stdout.write(JSON.stringify({
         hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
       }));
@@ -258,8 +261,17 @@ function main() {
   const testReason = committing && task.role === 'test-writer' ? testFailureCheck(segs, input.cwd || process.cwd()) : null;
   const roleReason = committing && task.role !== 'test-writer' && (task.role === 'implementer' || task.testsWritten)
     ? testsAfterTestWrite(segs, input.cwd || process.cwd()) : null;
-  for (const reason of [...segs.map(judge), lintReason, verifyReason, testReason, roleReason]) {
-    if (!reason) continue;
+  const found = [
+    ...segs.map(judge),
+    lintReason && ['artifact-lint', lintReason],
+    verifyReason && ['commit-after-verify', verifyReason],
+    testReason && ['test-failure-unchecked', testReason],
+    roleReason && ['test-after-test-write', roleReason],
+  ];
+  for (const hit of found) {
+    if (!hit) continue;
+    const [rule, reason] = hit;
+    record(input, { guard: 'task-commands', rule });
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

@@ -17,6 +17,7 @@ const path = require('node:path');
 
 const SCRIPT_DIR = __dirname;
 const PHASE_GATE = path.join(SCRIPT_DIR, 'phase-gate.js');
+process.env.JIRA_GUARD_LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-log-')), 'guard-log.jsonl');
 
 function runGate(payload, { cwd, env } = {}) {
   const r = spawnSync('node', [PHASE_GATE], {

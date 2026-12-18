@@ -5,6 +5,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+// 테스트의 hook 실행이 사용자의 guard 기록에 섞이지 않게 한다
+const GUARD_LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-log-')), 'guard-log.jsonl');
+process.env.JIRA_GUARD_LOG = GUARD_LOG;
+
 function run(script, input, env = {}) {
   const e = { ...process.env, ...env };
   if (!('AGENT_ROLE' in env)) delete e.AGENT_ROLE;
@@ -23,16 +27,30 @@ const edit = (file_path, cwd) => ({ tool_name: 'Edit', tool_input: { file_path }
 
 // ─── guard-worktree-remove ───────────────────────────────────────────────
 
-test('W1: git worktree remove → deny (Bash·PowerShell, 옵션·체인 포함)', () => {
-  assert.equal(run('guard-worktree-remove.js', bash('git worktree remove ../p_worktree/K-1')), 'deny');
-  assert.equal(run('guard-worktree-remove.js', bash('cd .. && git -C repo worktree remove --force K-1')), 'deny');
-  assert.equal(run('guard-worktree-remove.js', { tool_name: 'PowerShell', tool_input: { command: 'git worktree remove K-1' } }), 'deny');
+// process.platform을 바꿔 hook을 실행한다 (-r preload).
+function runOn(platform, script, input) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-platform-'));
+  const preload = path.join(d, 'platform.js');
+  fs.writeFileSync(preload, `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });\n`);
+  const p = spawnSync(process.execPath, ['-r', preload, path.join(__dirname, script)], { input: JSON.stringify(input), encoding: 'utf8' });
+  return p.stdout ? JSON.parse(p.stdout).hookSpecificOutput.permissionDecision : 'allow';
+}
+
+test('W1: Windows에서 git worktree remove → deny (Bash·PowerShell, 옵션·체인 포함)', () => {
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('git worktree remove ../p_worktree/K-1')), 'deny');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('cd .. && git -C repo worktree remove --force K-1')), 'deny');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', { tool_name: 'PowerShell', tool_input: { command: 'git worktree remove K-1' } }), 'deny');
 });
 
 test('W2: 다른 worktree 명령과 clean-worktree.py → allow', () => {
-  assert.equal(run('guard-worktree-remove.js', bash('git worktree list')), 'allow');
-  assert.equal(run('guard-worktree-remove.js', bash('git worktree add ../p_worktree/K-1 -b feature/K-1')), 'allow');
-  assert.equal(run('guard-worktree-remove.js', bash('python3 scripts/clean-worktree.py K-1')), 'allow');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('git worktree list')), 'allow');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('git worktree add ../p_worktree/K-1 -b feature/K-1')), 'allow');
+  assert.equal(runOn('win32', 'guard-worktree-remove.js', bash('python3 scripts/clean-worktree.py K-1')), 'allow');
+});
+
+test('W3: macOS·Linux에서는 git이 링크를 따라가지 않으므로 allow', () => {
+  assert.equal(runOn('darwin', 'guard-worktree-remove.js', bash('git worktree remove ../wt')), 'allow');
+  assert.equal(runOn('linux', 'guard-worktree-remove.js', bash('git worktree remove --force ../wt')), 'allow');
 });
 
 // ─── guard-approval ──────────────────────────────────────────────────────
@@ -424,4 +442,35 @@ test('H6: 답·위임 줄, 변수로 채운 승인 줄, 읽지 못한 본문 파
     assert.equal(a(`gh pr comment 7 --body-file /tmp/${path.basename(f)}`), 'allow');
     fs.unlinkSync(f);
   }
+});
+
+// ─── deny-log ────────────────────────────────────────────────────────────
+
+const logLines = () => (fs.existsSync(GUARD_LOG) ? fs.readFileSync(GUARD_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+test('L1: 거부마다 규칙 ID·태스크·역할을 한 줄 남기고 명령 본문은 남기지 않음', () => {
+  fs.rmSync(GUARD_LOG, { force: true });
+  const d = taskdir({ taskId: 'K-9', completedSteps: ['start', 'test-write'], activeRole: 'implementer' });
+  assert.equal(cmd('git add -A', d), 'deny');
+  assert.equal(run('guard-test-files.js', { ...edit('tests/a.test.ts', d), session_id: 's-1' }), 'deny');
+  assert.equal(run('guard-approval.js', bash('gh pr comment 7 --body "APPROVE plan 3f1b7d5 secret-xyz"', d)), 'deny');
+  const lines = logLines();
+  assert.deepEqual(lines.map((l) => [l.guard, l.rule, l.decision]), [
+    ['task-commands', 'git-add-all', 'deny'],
+    ['test-files', 'implementer-writes-test', 'deny'],
+    ['approval', 'approve-token', 'deny'],
+  ]);
+  assert.equal(lines[1].taskId, 'K-9');
+  assert.equal(lines[1].role, 'implementer');
+  assert.equal(lines[1].session, 's-1');
+  assert.deepEqual(lines[1].files, ['tests/a.test.ts']);
+  assert.ok(!fs.readFileSync(GUARD_LOG, 'utf8').includes('secret-xyz'));
+});
+
+test('L2: 허용은 기록하지 않음, JIRA_GUARD_LOG=off면 기록 안 함', () => {
+  fs.rmSync(GUARD_LOG, { force: true });
+  const d = taskdir();
+  assert.equal(cmd('git add src/a.ts', d), 'allow');
+  assert.equal(run('guard-task-commands.js', bash('git add -A', d), { JIRA_GUARD_LOG: 'off' }), 'deny');
+  assert.deepEqual(logLines(), []);
 });

@@ -23,6 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { nativePath } = require('./read-context');
+const { record } = require('./deny-log');
 
 const TOKEN = /\bAPPROVE\s+(intent|spec|plan)\s+(?:[0-9a-f]{7,40}\b|\$[\w{(])/i;
 const CHANNEL = /\b(gh|curl|jira-cli\.py|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b/i;
@@ -40,7 +41,8 @@ const BODY_FILES = [
   /\s(?:-d|--data(?:-binary|-urlencode)?|--json|-[fF]|--field|--form)\s+["']?(?:[\w.[\]-]+=)?@()()([^\s"']+)/g,
 ];
 
-function deny(reason) {
+function deny(input, rule, reason) {
+  record(input, { guard: 'approval', rule });
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -76,7 +78,7 @@ function main() {
     .replace(/@(['"])[\s\S]*?\n\1@/g, ' ')
     .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, ' QUOTED ');
   if (GH_APPROVE.test(bare)) {
-    return deny('에이전트는 PR을 승인하지 않는다 (SD-COM-ROL-002). 승인은 코드 오너가 직접 한다.');
+    return deny(input, 'gh-pr-approve', '에이전트는 PR을 승인하지 않는다 (SD-COM-ROL-002). 승인은 코드 오너가 직접 한다.');
   }
   if (!CHANNEL.test(command)) return;
 
@@ -99,18 +101,18 @@ function main() {
   }
 
   if (texts.some((t) => TOKEN.test(t))) {
-    return deny('승인 토큰(APPROVE <intent|spec|plan> <SHA>)이 든 글은 쓸 수 없다 — 승인은 승인자가 본인 계정으로 남긴다 ' +
+    return deny(input, 'approve-token', '승인 토큰(APPROVE <intent|spec|plan> <SHA>)이 든 글은 쓸 수 없다 — 승인은 승인자가 본인 계정으로 남긴다 ' +
       '(SD-COM-GAT-005, ROL-002). 승인 요청에는 `APPROVE plan <SHA>`처럼 SHA 자리를 비운 안내와 SHA를 따로 적는다.');
   }
   if (writesPr && texts.some((t) => HUMAN_LINE.test(t))) {
-    return deny('답(`ANSWER Q-NN <번호>`)과 위임(`DELEGATE defaultable`) 줄은 사람이 Jira에 직접 남긴다. 에이전트는 쓸 수 없다. ' +
+    return deny(input, 'answer-delegate-line', '답(`ANSWER Q-NN <번호>`)과 위임(`DELEGATE defaultable`) 줄은 사람이 Jira에 직접 남긴다. 에이전트는 쓸 수 없다. ' +
       '받은 답을 알릴 때는 다른 말로 시작한다.');
   }
   if (writesPr && texts.some((t) => FIX_LINE.test(t))) {
-    return deny('`FIX`로 시작하는 줄은 사람이 PR에 남기는 수정 요청이라 에이전트가 쓸 수 없다. 알릴 내용이면 다른 말로 시작한다.');
+    return deny(input, 'fix-line', '`FIX`로 시작하는 줄은 사람이 PR에 남기는 수정 요청이라 에이전트가 쓸 수 없다. 알릴 내용이면 다른 말로 시작한다.');
   }
   if (unreadable.length) {
-    deny(`본문 파일을 읽지 못해 내용을 확인할 수 없다: ${unreadable.join(', ')}. 파일을 먼저 만들고, 변수 없이 실제 경로(절대 경로 권장)를 적어 다시 실행한다.`);
+    deny(input, 'body-file-unreadable', `본문 파일을 읽지 못해 내용을 확인할 수 없다: ${unreadable.join(', ')}. 파일을 먼저 만들고, 변수 없이 실제 경로(절대 경로 권장)를 적어 다시 실행한다.`);
   }
 }
 
