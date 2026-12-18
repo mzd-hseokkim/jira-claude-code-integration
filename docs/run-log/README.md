@@ -23,7 +23,7 @@ docs/run-log/
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `schemaVersion` | integer | 줄 스키마 버전. 현재 `2`(v0.90.0) |
+| `schemaVersion` | integer | 줄 스키마 버전. 현재 `2`(v0.94.0) |
 | `taskId` | string | Jira 이슈 키 (예: `MAE-453`). `loop-run`이면 `"-"` 허용 |
 | `timestamp` | string | ISO8601 UTC, suffix `Z` (기록 시각) |
 | `kind` | string | `auto` \| `loop-run` |
@@ -56,11 +56,12 @@ docs/run-log/
 
 | 지표 | 계산 |
 |---|---|
-| 완주율 | `kind=auto` 줄 가운데 `status=completed` 비율. `awaitingKind=approval`이면서 승인자가 다른 사람인 대기와 `already_running`은 분모에서 뺀다 |
+| 완주율 | 이슈 단위로 센다. 이슈(`taskId`)마다 `kind=auto`의 마지막 줄을 보고, `completed`인 이슈 수를 끝난 이슈 수로 나눈다. 끝난 이슈는 마지막 줄이 `completed`·`scope_shortfall`·`fix_exhausted`·`fix_unconverged`이거나 `retryable`이 아닌 `aborted`인 이슈다. 마지막 줄이 대기(`awaiting_*`·`level_unconfirmed`·`plan_ready`·`already_running`)이거나 다시 실행하면 되는 중단이면 진행 중으로 보고 분모에서 뺀다 |
+| 이슈당 실행 횟수 | 이슈마다 `kind=auto` 줄 수(`already_running` 제외). 사람을 몇 번 기다렸는지 보인다 |
 | 멈춤 사유 분포 | `status`·`awaitingKind`·`stoppedAt`, `aborted`는 `reason` 분류 |
 | 이슈당 질문 수 | `questions.open + questions.answered`의 이슈별 최댓값 |
 | 질문 응답 시간 | worktree context `questions[].answeredAt − askedAt` (run-log에는 없다) |
-| 권장안 채택률 | context `questions[].answer.choice`가 `options[0].label`과 같은 비율 |
+| 권장안 채택률 | context `questions[]` 가운데 사람이 답한 것(`answer.source`가 `delegated`가 아님)에서 `answer.choice`가 `options[0].label`과 같은 비율. 위임한 답은 항상 첫 선택지라 뺀다 |
 
 ### 외부 실행기 계약
 
@@ -69,7 +70,7 @@ docs/run-log/
 | 항목 | 약속 |
 |---|---|
 | 묻지 않기 | 환경 변수 `JIRA_TASK_HEADLESS=1`이면 auto는 `AskUserQuestion`을 부르지 않는다. 등급이 없으면 `level_unconfirmed`로 반환한다. 사람이 답할 질문은 Jira 코멘트 `## Questions Pending`으로 남긴다 |
-| 결과 | 실행마다 이 파일의 한 줄. 최소 필드: `schemaVersion`, `status`, `awaitingKind`, `stoppedAt`, `questions`, `prUrl`, `completedSteps`, `costUsd` |
+| 결과 | 실행마다 이 파일의 한 줄. 최소 필드: `schemaVersion`, `status`, `awaitingKind`, `stoppedAt`, `questions`, `prUrl`, `completedSteps`. 비용은 실행기가 `claude -p --output-format json` 결과의 `total_cost_usd`로 얻는다 |
 | 고정비 | 답 없는 질문이 있으면 sub-agent를 띄우기 전에 `awaiting_answers`로 끝난다(`auto-run.py begin`) |
 | 중복 실행 | 같은 worktree에서 이미 돌고 있으면 `already_running`으로 끝난다. 죽은 실행의 잠금은 다음 실행이 회수한다. 실행한 프로세스를 알 수 없는 환경이면 2시간 동안 변화가 없을 때 회수한다 |
 | 재개 신호 — 답 | `python3 scripts/jira-cli.py answers pull <KEY> --ctx <worktree>/.jira-context.json` 출력의 `all_answered`가 `true` |
@@ -111,4 +112,4 @@ docs/run-log/
 | 날짜 | 변경 내용 |
 |---|---|
 | 2026-08-23 | 초기 스키마 문서 작성 (MAE-455) |
-| 2026-12-17 | v2 — `schemaVersion`·멈춤 필드·질문 개수·비용 필드 추가, 지표 정의 (v0.90.0) |
+| 2026-12-17 | v2 — `schemaVersion`·멈춤 필드·질문 개수·비용 필드·`retryable` 추가, 질문 대기 상태를 `awaiting_answers`로 통합, 지표 정의 (v0.94.0) |

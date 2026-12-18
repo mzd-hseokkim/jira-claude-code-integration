@@ -541,7 +541,7 @@ claude</pre></div></td><td>이후 단계의 실행 위치</td></tr>
           <tr><td>검증 후 수정 커밋 차단</td><td>검증 대상과 내용 불일치</td><td>PR 코멘트 <code>FIX &lt;수정 내용&gt;</code> 기록 후 auto 또는 loop 재실행</td></tr>
           <tr><td><code>FIX</code> 코멘트 미반영</td><td>미인정 계정(팀 이름으로만 등재된 코드 오너 포함), 인용·코드 블록 내 기재, 답글이 달린 코멘트의 사후 수정</td><td>인정 계정으로 신규 코멘트 기재</td></tr>
           <tr><td>“질문 답변 대기” 정지</td><td>사용자 결정 사항 발생(명세 질의, 테스트 이견, 계획 변경 요청)</td><td>세션 응답 또는 Jira 코멘트 <code>ANSWER Q-01 2</code> 기록 후 동일 명령 재실행</td></tr>
-          <tr><td>Jira 응답 미반영</td><td>응답자가 작업 담당자 또는 승인자 표의 Jira 계정 병기자가 아님, 형식 불일치</td><td>승인자 표에 <code>@계정 (jira: 이메일)</code> 병기 후 기본 브랜치 반영, 형식에 맞춰 재응답</td></tr>
+          <tr><td>Jira 응답 미반영</td><td>응답자가 작업 담당자 또는 승인자 표의 Jira 계정 병기자가 아님, 형식 불일치</td><td>승인자 표에 <code>@계정 (jira: accountId)</code> 병기 후 기본 브랜치 반영, 형식에 맞춰 재응답</td></tr>
           <tr><td>“중단 · 다시 실행 가능” 종료</td><td>사용량 한도, 네트워크 오류, sub-agent 비정상 종료</td><td>일정 시간 경과 후 동일 명령 재실행. 3회 연속 시 원인 조사</td></tr>
           <tr><td>“실행 중” 즉시 종료</td><td>동일 이슈를 다른 세션이 실행 중</td><td>선행 실행 종료 대기</td></tr>
           <tr><td>파일 쓰기·커밋 일괄 거부</td><td><code>.jira-context.json</code> 손상</td><td>사용자가 파일 복구 또는 삭제 후 재실행</td></tr>
@@ -573,7 +573,7 @@ claude</pre></div></td><td>이후 단계의 실행 위치</td></tr>
       <table style="min-width:680px">
         <thead><tr><th>절</th><th>용도</th><th>플러그인 판독</th></tr></thead>
         <tbody>
-          <tr><th>승인자</th><td>산출물 승인 권한 계정 지정</td><td>승인 판정 스크립트가 기본 브랜치의 표에서 <code>@계정</code> 판독. 역할명 “제품 책임자”, “기술 책임자” 고정. Jira로 응답할 타인은 <code>@계정 (jira: 이메일)</code> 형식으로 병기. 표가 없으면 PR 작성자와 코드 오너를 승인자로 간주</td></tr>
+          <tr><th>승인자</th><td>산출물 승인 권한 계정 지정</td><td>승인 판정 스크립트가 기본 브랜치의 표에서 <code>@계정</code> 판독. 역할명 “제품 책임자”, “기술 책임자” 고정. Jira로 응답할 타인은 <code>@계정 (jira: accountId)</code> 형식으로 병기(accountId는 당사자가 <code>jira-cli.py whoami</code>로 확인). 표가 없으면 PR 작성자와 코드 오너를 승인자로 간주</td></tr>
           <tr><th>검사</th><td>빌드·테스트·린트 일괄 명령</td><td>검증 단계가 첫 코드 블록의 명령 실행</td></tr>
           <tr><th>프로젝트 정보</th><td>검증 단계용 축소 검사 명령</td><td>“검사 명령” 행 기재 시 “검사” 절보다 우선 적용. 제한 시간 9분</td></tr>
           <tr><th>그 외 절</th><td>agent 작업 규칙</td><td>agent가 세션 개시 시 판독</td></tr>

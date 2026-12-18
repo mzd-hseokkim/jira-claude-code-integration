@@ -40,6 +40,8 @@
 - test-write가 끝난 뒤에는 테스트 파일이 든 커밋을 test-write 단계만 올릴 수 있다. `git checkout <이전 커밋> -- tests/…`처럼 셸로 테스트를 바꿔도 커밋에서 막힌다.
 - 에이전트가 PR·이슈에 `ANSWER Q-NN …`, `DELEGATE defaultable` 줄을 쓰거나 승인 줄의 SHA 자리에 셸 변수를 넣는 것을 hook이 막는다. 본문 파일을 읽을 수 없는 `gh`·`curl` 호출도 막는다. 본문 파일은 먼저 만들고 변수 없이 실제 경로로 넘긴다.
 - `.jira-context.json`이 깨져 있으면 hook이 저장소 안의 파일 쓰기와 커밋을 막는다. 전에는 판정 없이 통과시켰다.
+- run-log 지표를 다시 정의했다. 완주율은 이슈 단위로 세고 대기 중인 이슈는 분모에서 뺀다. 권장안 채택률은 위임한 답을 뺀다. 외부 실행기 계약의 최소 필드에서 `costUsd`를 뺐다(비용은 `claude -p --output-format json`의 `total_cost_usd`로 얻는다).
+- README에 무인 실행 설정(권한, 비용 상한, 결과 형식, `--bare`를 쓰지 않는 이유)을 적었다.
 
 ### Fixed
 - 검증 단계에서 `git log --format='%h -> %s'`나 `awk '$1 > 5'`처럼 따옴표 안에 `>`가 든 명령이 파일 쓰기로 막히던 문제를 고쳤다.
