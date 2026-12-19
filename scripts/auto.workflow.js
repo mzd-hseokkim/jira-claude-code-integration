@@ -162,7 +162,7 @@ const guardHeader = [
   `  선택지 2~4개, 권하는 것을 맨 앞에. 분류 기준은 skills/_shared/question-class.md. 실행 환경 문제(도구 실패·권한·네트워크)는 질문이 아니라 result=failed다.`,
   `  고르면 plan에 적힌 선택이 바뀌는 선택지는 effect 맨 앞에 "plan 변경:"을 붙인다. 답한 사람이 그 사실을 알고 고르게 하기 위해서다.`,
   `- approach Step 2.5의 질문은 Skill이 정한 경로를 따른다 — 질문을 줄이거나 건너뛰지 말고 기록한 뒤 "답변 대기"로 끝낸다.`,
-  `- plan이나 약속 장부에 적힌 선택을 바꿔야 하면(skills/_shared/ledger.md "바꾸기") 바꾸지 말고 장부에 status=changed로 기록한 뒤, result=failed, decisionNeeded에 "<D-NN> 무엇을 → 무엇으로, 이유"를 한 줄로 적어 반환하라. 적히지 않은 부분을 정하는 채우기는 진행한다.`,
+  `- plan이나 약속 장부에 적힌 선택을 바꿔야 하면(skills/_shared/ledger.md "바꾸기") 바꾸지 말고 장부에 status=changed로 기록한 뒤, result=failed, decisionNeeded에 "<D-NN> 무엇을 → 무엇으로, 이유"를 한 줄로 적어 반환하라. 적히지 않은 부분을 정하는 채우기는 진행한다. 질문을 기록하고 awaiting_answers로 끝낼 때는 decisionNeeded를 null로 둔다.`,
   `  질문의 답이 plan과 다른데 그 선택지에 "plan 변경:" 표시가 없었으면 같은 방법으로 decisionNeeded를 반환한다.`,
 ].join('\n')
 
@@ -211,8 +211,9 @@ async function runStage(step, model, prompt, phase, schema = STAGE_SCHEMA) {
   if (!r) return { ok: false, retryable: true, reason: 'sub-agent가 결과 없이 종료됨 (skip 또는 터미널 에러)' }
   if (!r.cwdVerified) return { ok: false, reason: `sub-agent cwd가 worktree(${worktreePath})가 아님 — repoRoot 오염 가드` }
   if (r.level) level = r.level
-  if (r.decisionNeeded) return { ok: false, decision: r.decisionNeeded, reason: r.failureReason || '사람 결정 필요', r }
+  // 질문을 남기고 멈춘 단계가 decisionNeeded에 그 질문을 다시 적어도 질문을 하나 더 만들지 않는다
   if (r.result === 'awaiting_answers') return { ok: false, awaitingAnswers: true, reason: '사람 확인 필요', r }
+  if (r.decisionNeeded) return { ok: false, decision: r.decisionNeeded, reason: r.failureReason || '사람 결정 필요', r }
   if (r.result !== 'success') return { ok: false, retryable: r.retryable === true, reason: r.failureReason || '사유 미보고', r }
   return { ok: true, r }
 }

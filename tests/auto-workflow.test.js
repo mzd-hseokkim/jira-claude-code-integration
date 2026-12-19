@@ -87,6 +87,9 @@ for (const step of ['start', 'approach', 'test-write', 'impl', 'verify']) {
     if (step === 'start') return
     const decide = await run(args, () => ({ ...ok(step, extra), result: 'failed', decisionNeeded: 'D-01 a → b, 이유' }))
     assert.deepEqual([decide.result.status, decide.result.stage, decide.result.decision], ['awaiting_decision', step, 'D-01 a → b, 이유'])
+    // 질문을 남기고 멈춘 단계가 decisionNeeded에 같은 질문을 적어도 결정 요청으로 바꾸지 않는다
+    const both = await run(args, () => ({ ...ok(step, extra), result: 'awaiting_answers', decisionNeeded: 'Q-04 질문을 올렸다' }))
+    assert.deepEqual([both.result.status, both.result.decision], ['awaiting_answers', undefined])
   })
 }
 
