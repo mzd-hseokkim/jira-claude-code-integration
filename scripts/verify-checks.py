@@ -147,12 +147,30 @@ def _write_cache(path: Path, **fields) -> None:
         pass
 
 
+RAN = ("테스트 실행", "명령 출력", "화면", "값 비교")   # 실행해서 얻은 근거 (agents/jira-reviewer.md의 확인 방법)
+
+
+def read_only_met(text: str) -> list[str]:
+    """verification.md의 수용 조건 표에서 실행한 근거 없이 코드 읽기만으로 충족이라 한 AC."""
+    out = []
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 3 and cells[0].startswith("AC-") and cells[1] == "충족" \
+                and "코드 읽기" in cells[2] and not any(m in cells[2] for m in RAN):
+            out.append(cells[0].split()[0])
+    return out
+
+
 def verify_record_errors(root: Path, key: str) -> list[str]:
     """verify를 기록해도 되는 저장소 상태인지 본다 → 어긋난 이유 목록 (jira-context-update.py가 부른다)."""
     dirty = uncommitted(root)
     if dirty is None:
         return [f"git 상태를 확인할 수 없다: {root}"]
     errors = []
+    evidence = root / "work" / key / "evidence" / "verification.md"
+    read_only = read_only_met(evidence.read_text(encoding="utf-8")) if evidence.is_file() else []
+    if read_only:
+        errors.append(f"코드 읽기만으로 충족이라 판정했다: {', '.join(read_only)}. 실행한 근거를 더하거나 미확인으로 바꾼다")
     if dirty:
         errors.append(f"커밋하지 않은 파일: {', '.join(dirty[:5])}")
     branch = _git(root, "branch", "--show-current")

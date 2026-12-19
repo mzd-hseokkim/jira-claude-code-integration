@@ -154,3 +154,19 @@ test('시작 카드: 플러그인 이름·버전, 작업, 다음 단계를 보�
   const w = (l) => [...l].reduce((n, c) => n + (/[가-힣]/.test(c) ? 2 : 1), 0)
   assert.equal(new Set(lines.map(w)).size, 1)
 })
+
+test('완료 출력: 미확인·Warning 건수와 직접 확인할 것을 보여 준다', () => {
+  const { leftovers } = require('../scripts/auto-claude.js')
+  const d = worktree()
+  fs.mkdirSync(path.join(d, 'work', 'DEMO-1', 'evidence'), { recursive: true })
+  fs.writeFileSync(path.join(d, 'work', 'DEMO-1', 'evidence', 'verification.md'),
+    '**결과**: 검증 통과\n\n**직접 확인할 것**:\n1. AC-15 캡처 비교가 없다\n2. AC-04 재발 경우는 테스트가 없다\n\n## 수용 조건별 판정\n')
+  const m = { acTotal: 15, acMet: 14, acUnmet: 0, acUnverified: 1, criticalCount: 0, warningCount: 2 }
+  const out = leftovers({ metrics: m }, 'DEMO-1', d)
+  assert.match(out, /15건 중 충족 14, 미확인 1 · Warning 2건/)
+  assert.match(out, /직접 확인할 것:\n {2}1\. AC-15 캡처 비교가 없다\n {2}2\. AC-04/)
+  assert.doesNotMatch(out, /수용 조건별 판정/)
+  const clean = leftovers({ metrics: { ...m, acMet: 15, acUnverified: 0, warningCount: 0 } }, 'DEMO-1', fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-')))
+  assert.doesNotMatch(clean, /직접 확인/)
+  assert.equal(leftovers({}, 'DEMO-1', d), '')
+})

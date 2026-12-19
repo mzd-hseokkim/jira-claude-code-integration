@@ -151,10 +151,23 @@ function verdict(entry, taskId) {
   return `검증 미통과 — 수용 조건 ${m.acTotal}건 중 미충족 ${m.acUnmet}, 미확인 ${m.acUnverified}, Critical ${m.criticalCount}건. ${VERIFY_STOPS[entry.status]}.\n지적 내용: Jira의 Verification 코멘트와 work/${taskId}/evidence/verification.md\n고칠 것을 Jira 코멘트에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다. 직접 보완했으면 대화 세션에서 \`/jira-task verify ${taskId}\`로 다시 검증합니다.`
 }
 
+// 통과했어도 사람이 봐야 할 것: 미확인·Warning 건수와 verification.md의 "직접 확인할 것"
+function leftovers(entry, taskId, worktree) {
+  const m = entry.metrics
+  if (!m) return ''
+  let text = ''
+  try { text = fs.readFileSync(path.join(worktree, 'work', taskId, 'evidence', 'verification.md'), 'utf8') } catch { /* L1은 없다 */ }
+  const todo = ((text.match(/\*\*직접 확인할 것\*\*:[^\n]*\n?((?:[ \t]*\S[^\n]*\n?)*)/) || [])[0] || '')
+    .replace(/\*\*직접 확인할 것\*\*:/, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l !== '없음')
+  const head = `- 수용 조건 ${m.acTotal}건 중 충족 ${m.acMet}, 미확인 ${m.acUnverified} · Warning ${m.warningCount || 0}건`
+  if (!m.acUnverified && !m.warningCount && !todo.length) return `\n${head}`
+  return `\n${head}\n⚠ 리뷰를 요청하기 전에 직접 확인할 것${todo.length ? `:\n${todo.map((l) => `  ${l.length > 300 ? `${l.slice(0, 300)}…` : l}`).join('\n')}` : ` — work/${taskId}/evidence/verification.md`}`
+}
+
 function describe(taskId, entry, worktree) {
   const pr = entry.prUrl ? `\n- PR: ${entry.prUrl}` : ''
   switch (entry.status) {
-    case 'completed': return `✅ 리뷰 요청 준비됨 — ${taskId}${pr}\n고칠 것은 PR에 \`FIX <고칠 것>\` 코멘트로 남기고 같은 명령을 다시 실행합니다.`
+    case 'completed': return `✅ 리뷰 요청 준비됨 — ${taskId}${pr}${leftovers(entry, taskId, worktree)}\n고칠 것은 Jira 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 같은 명령을 다시 실행합니다.`
     case 'plan_ready': return `✅ 계획까지 작성됨 — ${taskId}${pr}`
     case 'awaiting_answers': {
       const open = ((readJson(path.join(worktree, '.jira-context.json')) || {}).questions || []).filter((q) => !q.answer)
@@ -337,4 +350,4 @@ if (require.main === module) {
   main().then((code) => process.exit(code), (e) => { console.error(`❌ ${e.stack || e}`); process.exit(1) })
 }
 
-module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, touched, stageLines, verdict, card, nextStage }
+module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, touched, stageLines, verdict, card, nextStage, leftovers }

@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.97.3-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.98.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -496,6 +496,7 @@ node <plugin>/scripts/auto-claude.js PROJ-123
 - 시작할 때 플러그인 이름과 버전, 작업과 등급, 다음에 할 단계, 끝난 단계, 브랜치, worktree, 실행 설정을 카드로 보여 줍니다. 플러그인을 업데이트한 뒤 새 버전으로 도는지 여기서 확인합니다.
 - 실행 중에는 단계의 시작과 결과, 지금 하는 일(테스트 작성·구현·검증), 새 커밋을 그때그때 출력합니다. 5분 동안 변화가 없으면 진행 중이라고 알립니다.
 - 실행마다 걸린 시간과 비용, 누적 비용을 출력합니다.
+- 리뷰 요청 준비로 끝나면 수용 조건 수치(충족·미확인)와 Warning 건수를 보여 줍니다. 미확인이나 Warning이 있으면 검증 결과의 "직접 확인할 것"을 함께 출력합니다. 통과로 끝났어도 이 목록은 리뷰를 요청하기 전에 봅니다.
 - 리뷰 요청 준비까지 가면 끝납니다. Jira나 PR에 `FIX`를 남긴 뒤에는 같은 명령을 다시 실행합니다. 검증 미통과로 멈췄을 때도 같습니다.
 - 12시간(`--wait-hours`) 동안 신호가 없으면 끝납니다. 터미널을 닫았을 때도 같은 명령으로 이어 갑니다. 상태는 context 파일과 Jira·GitHub에 있습니다.
 - `--once`는 한 번만 실행하고 기다리지 않습니다.

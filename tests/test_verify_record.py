@@ -69,6 +69,17 @@ class VerifyRecordTest(unittest.TestCase):
         self.commit_push()
         self.assertEqual(self.record(), (0, ""))
 
+    def test_rejects_met_judged_by_reading_code_only(self):
+        self.assertEqual(self.checks("--require-clean")[0], 0)
+        rows = "| AC-01 a | 충족 | 테스트 실행: `t` 통과. 코드 읽기: `a.ts:1` |\n| AC-02 b | 미확인 | 코드 읽기: `b.ts:2` |\n"
+        self.write("work/K-1/evidence/verification.md", rows + "| AC-03 c | 충족 | 코드 읽기: `c.ts:3` 맞아 보인다 |\n")
+        self.commit_push()
+        code, err = self.record()
+        self.assertEqual(code, 2)
+        self.assertIn("AC-03", err)
+        self.assertNotIn("AC-01", err)
+        self.assertNotIn("AC-02", err)
+
     def test_rejects_failing_numbers(self):
         self.checks()
         for over in ({"acMet": 2}, {"acUnmet": 1}, {"criticalCount": 1}, {"issueResolved": "unresolved"}, {"result": "검증 미통과"}, {"acTotal": None}):
