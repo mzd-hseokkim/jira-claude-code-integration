@@ -130,3 +130,18 @@ test('검증 미통과로 멈추면 수치와 지적이 적힌 곳을 알린다'
   assert.match(out, /work\/DEMO-1\/evidence\/verification\.md/)
   assert.equal(verdict({ status: 'aborted', metrics: m }, 'DEMO-1'), null)
 })
+
+test('시작 카드: 플러그인 이름·버전, 작업, 다음 단계를 보여 주고 줄 폭이 같다', () => {
+  const { card, nextStage } = require('../scripts/auto-claude.js')
+  const version = require('../.claude-plugin/plugin.json').version
+  const r = run(worktree({ level: 'L2', branch: 'feature/DEMO-1', completedSteps: ['start', 'approach', 'test-write'] }), 'completed')
+  assert.match(r.out, new RegExp(`jira-integration v${version.replace(/\\./g, '\\.')}`))
+  assert.match(r.out, /작업\s+DEMO-1 \(L2\)/)
+  assert.match(r.out, /다음 단계\s+impl/)
+  assert.equal(nextStage({ level: 'L1', completedSteps: ['start'] }), 'test-write')
+  assert.equal(nextStage({ level: 'L3', completedSteps: ['start'] }), 'approach')
+  assert.equal(nextStage({ completedSteps: ['approach', 'test-write', 'impl', 'verify'] }), 'pr')
+  const lines = card('제목 abc', [['작업', 'DEMO-1'], ['worktree', 'C:/한글/경로']]).split('\n')
+  const w = (l) => [...l].reduce((n, c) => n + (/[가-힣]/.test(c) ? 2 : 1), 0)
+  assert.equal(new Set(lines.map(w)).size, 1)
+})

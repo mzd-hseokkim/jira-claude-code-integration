@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.97.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.97.1-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -493,6 +493,7 @@ node <plugin>/scripts/auto-claude.js PROJ-123
 - 환경 변수, 권한 옵션, 비용 상한(기본 20달러, `--budget`)을 채워 `claude -p "/jira-task auto PROJ-123"`를 실행합니다.
 - 질문이나 승인을 기다리며 멈추면 끝내지 않고 재개 신호만 확인합니다(기본 120초 간격, `--interval`). 이 확인에는 LLM을 쓰지 않습니다. Jira에 답이 달리거나 PR에 승인이 달리면 이어서 실행합니다.
 - 일시적인 오류는 세 번까지 다시 실행합니다. 그 밖의 중단은 원인을 보여 주고 끝납니다.
+- 시작할 때 플러그인 이름과 버전, 작업과 등급, 다음에 할 단계, 끝난 단계, 브랜치, worktree, 실행 설정을 카드로 보여 줍니다. 플러그인을 업데이트한 뒤 새 버전으로 도는지 여기서 확인합니다.
 - 실행 중에는 단계의 시작과 결과, 지금 하는 일(테스트 작성·구현·검증), 새 커밋을 그때그때 출력합니다. 5분 동안 변화가 없으면 진행 중이라고 알립니다.
 - 실행마다 걸린 시간과 비용, 누적 비용을 출력합니다.
 - 리뷰 요청 준비까지 가면 끝납니다. Jira나 PR에 `FIX`를 남긴 뒤에는 같은 명령을 다시 실행합니다. 검증 미통과로 멈췄을 때도 같습니다.
@@ -500,11 +501,25 @@ node <plugin>/scripts/auto-claude.js PROJ-123
 - `--once`는 한 번만 실행하고 기다리지 않습니다.
 - 등급은 미리 확정해 둡니다(`/jira-task start`). 질문은 `/jira-task refine`으로 미리 받아 두면 왕복이 줄어듭니다.
 
-PowerShell 프로필에 아래 함수를 두면 `jira-auto PROJ-123`으로 실행합니다.
+**`jira-auto` 명령 만들기.** 셸 프로필에 아래 함수를 두면 `jira-auto PROJ-123`으로 실행합니다. 함수는 설치된 플러그인 중 가장 높은 버전의 실행기를 찾아 부르므로, 플러그인을 업데이트해도 고칠 것이 없습니다. 옵션은 그대로 전달됩니다(`jira-auto PROJ-123 --once`).
+
+Windows PowerShell — 프로필 파일(`notepad $PROFILE`로 열고, 없으면 `New-Item -ItemType File -Force $PROFILE`로 만듭니다)에 추가합니다.
 
 ```powershell
-function jira-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-claude.js" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName @args }
+function jira-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-claude.js" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }
 ```
+
+macOS zsh — `~/.zshrc`에 추가합니다.
+
+```zsh
+jira-auto() {
+  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/jira-integration/*/scripts/auto-claude.js(Nn))
+  (( ${#scripts} )) || { echo "jira-integration 플러그인을 찾지 못했습니다" >&2; return 1; }
+  node "${scripts[-1]}" "$@"
+}
+```
+
+추가한 뒤 터미널을 새로 열거나 프로필을 다시 읽습니다(PowerShell `. $PROFILE`, zsh `source ~/.zshrc`). `jira-auto`만 입력했을 때 사용법 오류가 나오면 준비된 것입니다.
 
 허용 도구 목록과 금액은 예시입니다. Workflow가 띄운 sub-agent에 같은 허용 목록이 적용되는지는 실제 실행으로 확인하지 않았습니다. 처음에는 연습용 저장소에서 한 건을 돌려 거부된 호출이 없는지 확인합니다.
 

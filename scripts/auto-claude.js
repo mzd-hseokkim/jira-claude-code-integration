@@ -228,6 +228,37 @@ function watch(worktree, t0) {
   return () => clearInterval(timer)
 }
 
+// 시작할 때 보여 주는 카드. 한글·전각 글자는 두 칸으로 센다
+const width = (s) => [...s].reduce((n, c) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(c) ? 2 : 1), 0)
+
+function nextStage(ctx) {
+  const done = ctx.completedSteps || []
+  const order = ctx.level === 'L1' ? ['test-write', 'impl', 'verify'] : ['approach', 'test-write', 'impl', 'verify']
+  return order.find((s) => !done.includes(s)) || (done.includes('pr') ? 'done' : 'pr')
+}
+
+function card(title, rows) {
+  const label = Math.max(...rows.map(([k]) => width(k)))
+  const lines = rows.map(([k, v]) => `${k}${' '.repeat(label - width(k))}  ${v}`)
+  const w = Math.max(width(title), ...lines.map(width))
+  const row = (s) => `│ ${s}${' '.repeat(w - width(s))} │`
+  return [`╭${'─'.repeat(w + 2)}╮`, row(title), `├${'─'.repeat(w + 2)}┤`, ...lines.map(row), `╰${'─'.repeat(w + 2)}╯`].join('\n')
+}
+
+function banner(taskId, ctx, worktree, opts, runDir) {
+  const plugin = readJson(path.join(__dirname, '..', '.claude-plugin', 'plugin.json')) || {}
+  const done = ctx.completedSteps || []
+  return card(`${plugin.name || 'jira-integration'} v${plugin.version || '?'} · Auto 무인 실행`, [
+    ['작업', `${taskId}${ctx.level ? ` (${ctx.level})` : ''}`],
+    ['다음 단계', nextStage(ctx)],
+    ['끝난 단계', done.length ? done.join(' → ') : '-'],
+    ['브랜치', ctx.branch || '-'],
+    ['worktree', worktree],
+    ['실행 설정', `권한 ${opts.permissionMode}, 실행당 상한 $${opts.budget}`],
+    ['실행 출력', runDir],
+  ])
+}
+
 async function main() {
   let opts
   try { opts = parseArgs(process.argv.slice(2)) } catch (e) { console.error(`❌ ${e.message}`); return 2 }
@@ -240,7 +271,7 @@ async function main() {
   const bin = process.env.CLAUDE_BIN || 'claude'
   const args = ['-p', `/jira-task auto ${taskId}`, '--permission-mode', opts.permissionMode, '--allowedTools', TOOLS,
     '--output-format', 'json', '--max-budget-usd', String(opts.budget)]
-  console.log(`🚀 Auto 무인 실행: ${taskId}\n- worktree: ${worktree}\n- 실행 출력: ${runDir}`)
+  console.log(banner(taskId, ctx, worktree, opts, runDir))
 
   let cost = 0, retries = 0
   for (let n = 1; ; n++) {
@@ -281,4 +312,4 @@ if (require.main === module) {
   main().then((code) => process.exit(code), (e) => { console.error(`❌ ${e.stack || e}`); process.exit(1) })
 }
 
-module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, stageLines, verdict }
+module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, stageLines, verdict, card, nextStage }
