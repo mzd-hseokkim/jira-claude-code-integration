@@ -173,18 +173,38 @@ const sleep = (sec) => new Promise((r) => setTimeout(r, sec * 1000))
 // 실행 중 진행 표시. `claude -p`는 끝날 때만 출력하므로 worktree의 context와 커밋이 바뀌는 것을 읽어 보여 준다
 const ROLES = { 'test-writer': '테스트 작성', implementer: '구현', verifier: '검증' }
 
+// 커밋 전 작업 파일: git status의 경로와 수정 시각
+function dirtyFiles(worktree) {
+  const st = spawnSync('git', ['status', '--porcelain=v1', '-z', '-uall'], { cwd: worktree, encoding: 'utf8' })
+  const parts = (st.stdout || '').split('\0').filter(Boolean)
+  const files = {}
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i].slice(3)
+    if (/^[RC]/.test(parts[i])) i++   // 이름 바꾸기는 다음 항목이 원래 경로
+    try { files[p] = fs.statSync(path.join(worktree, p)).mtimeMs } catch { files[p] = 0 }
+  }
+  return files
+}
+
 function snapshot(worktree) {
   const ctx = readJson(path.join(worktree, '.jira-context.json')) || {}
   const git = spawnSync('git', ['log', '-1', '--format=%h %s'], { cwd: worktree, encoding: 'utf8' })
-  return { steps: ctx.completedSteps || [], role: ctx.activeRole || null, head: (git.stdout || '').trim() }
+  return { steps: ctx.completedSteps || [], role: ctx.activeRole || null, head: (git.stdout || '').trim(), files: dirtyFiles(worktree) }
 }
+
+const fileList = (ps) => `${ps.slice(0, 3).join(', ')}${ps.length > 3 ? ` 외 ${ps.length - 3}개` : ''}`
 
 function changes(prev, cur) {
   const out = cur.steps.filter((s) => !prev.steps.includes(s)).map((s) => `단계 완료: ${s}`)
   if (cur.role && cur.role !== prev.role) out.push(`${ROLES[cur.role] || cur.role} 중`)
   if (cur.head && cur.head !== prev.head) out.push(`커밋 ${cur.head}`)
+  const added = Object.keys(cur.files || {}).filter((p) => !(p in (prev.files || {})))
+  if (added.length) out.push(`작업 파일: ${fileList(added)}`)
   return out
 }
+
+// 이미 알린 파일을 다시 고친 것. 조용한 구간 요약에 쓴다
+const touched = (prev, cur) => Object.keys(cur.files || {}).filter((p) => p in (prev.files || {}) && cur.files[p] !== prev.files[p])
 
 // Workflow가 단계마다 남기는 기록(~/.claude/projects/<경로>/<세션>/subagents/workflows/<실행>/journal.jsonl).
 // Claude Code 내부 형식이라 못 읽으면 조용히 건너뛴다
@@ -214,16 +234,21 @@ function stageLines(events) {
 
 function watch(worktree, t0) {
   let prev = snapshot(worktree), quiet = 0, shown = 0
+  const edited = new Set()
   const min = () => `${Math.round((Date.now() - t0) / 60000)}분`
   const timer = setInterval(() => {
     const cur = snapshot(worktree)
     const stages = stageLines(journal(worktree, t0))
     const lines = [...stages.slice(shown), ...changes(prev, cur)]
+    for (const p of touched(prev, cur)) edited.add(p)
     shown = Math.max(shown, stages.length)
     prev = cur
     quiet = lines.length ? 0 : quiet + 1
     for (const l of lines) console.log(`  · [${min()}] ${l}`)
-    if (quiet && quiet % 20 === 0) console.log(`  · [${min()}] 진행 중 (${quiet / 4}분째 새 커밋·단계 기록 없음)`)
+    if (quiet && quiet % 20 === 0) {
+      console.log(`  · [${min()}] 진행 중 (${quiet / 4}분째 새 커밋·단계 기록 없음${edited.size ? `, 그동안 수정: ${fileList([...edited])}` : ''})`)
+      edited.clear()
+    }
   }, 15000)
   return () => clearInterval(timer)
 }
@@ -312,4 +337,4 @@ if (require.main === module) {
   main().then((code) => process.exit(code), (e) => { console.error(`❌ ${e.stack || e}`); process.exit(1) })
 }
 
-module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, stageLines, verdict, card, nextStage }
+module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, touched, stageLines, verdict, card, nextStage }

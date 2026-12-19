@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
-const { decide, parseArgs, changes, stageLines } = require('../scripts/auto-claude.js')
+const { decide, parseArgs, changes, touched, stageLines } = require('../scripts/auto-claude.js')
 
 const RUNNER = path.join(__dirname, '..', 'scripts', 'auto-claude.js')
 const FAKE = path.join(__dirname, 'fixtures', 'fake-claude.js')
@@ -43,6 +43,15 @@ test('changes: 새로 끝난 단계, 바뀐 역할, 새 커밋만 알린다', ()
   assert.deepEqual(changes(a, { steps: ['start', 'test-write'], role: 'implementer', head: 'bbb2 feat' }),
     ['단계 완료: test-write', '구현 중', '커밋 bbb2 feat'])
   assert.deepEqual(changes({ ...a, role: 'implementer' }, a), [])   // 역할이 지워진 것은 알리지 않는다
+})
+
+test('changes·touched: 새 작업 파일은 바로 알리고, 다시 고친 파일은 따로 모은다', () => {
+  const a = { steps: [], role: null, head: 'h', files: { 'src/a.ts': 1 } }
+  const b = { ...a, files: { 'src/a.ts': 2, 't/1.ts': 1, 't/2.ts': 1, 't/3.ts': 1, 't/4.ts': 1 } }
+  assert.deepEqual(changes(a, b), ['작업 파일: t/1.ts, t/2.ts, t/3.ts 외 1개'])
+  assert.deepEqual(touched(a, b), ['src/a.ts'])
+  assert.deepEqual(changes(b, b), [])
+  assert.deepEqual(touched(b, b), [])
 })
 
 test('stageLines: workflow 기록에서 단계 시작과 결과를 한 줄씩 만든다', () => {
