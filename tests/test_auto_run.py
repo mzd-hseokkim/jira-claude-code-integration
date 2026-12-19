@@ -271,6 +271,46 @@ class AutoRunTest(unittest.TestCase):
             out = self.end(self.begin()["token"], status="test_dispute", stage="impl", testDispute="x")
         self.assertEqual(out["open"][0]["commentUrl"], "https://j/c1")
 
+    # ---- 검증 미통과로 끝난 실행 → 질문
+
+    IMPL = ["start", "approach", "test-write", "impl"]
+
+    def stuck(self, status="fix_exhausted", **extra):
+        self.write(completedSteps=self.IMPL, fixAttempts=2)
+        return self.end(self.begin()["token"], status=status, unmet=["AC-02 취소 권한", "lint 1건"], **extra)
+
+    def test_stuck_verify_becomes_a_question(self):
+        for status in ("fix_exhausted", "scope_shortfall", "fix_unconverged"):
+            out = self.stuck(status, sensorSummary="eslint 2건")
+            self.assertEqual((out["result"]["status"], out["result"]["stage"]), ("awaiting_answers", "verify-fix"))
+            q = out["open"][0]
+            self.assertEqual(q["artifact"], "verify-stuck")
+            self.assertIn("- AC-02 취소 권한", q["text"])
+            self.assertIn("eslint 2건", q["text"])
+            self.assertEqual([o["label"] for o in q["options"]], ["한 번 더 고친다", "직접 본다"])
+
+    def test_stuck_answer_fix_again_restarts_from_fix(self):
+        self.stuck()
+        qid = m.open_questions(self.ctx())[0]["id"]
+        m.upd.update_context(str(self.ctx_file), "K-1", "-", "-", m.upd._now_utc_iso(),
+                             questions=[{"id": qid, "answer": {"choice": "한 번 더 고친다", "note": "권한 검사는 서비스에서"}}])
+        args = self.begin()["args"]
+        self.assertEqual(args["fixItems"], ["AC-02 취소 권한", "lint 1건", "작업 담당자: 권한 검사는 서비스에서"])
+        self.assertEqual(args["fixAttempts"], 0)
+
+    def test_stuck_answer_hand_over_ends_the_run(self):
+        self.stuck()
+        self.answer("직접 본다")
+        for _ in range(2):   # 다시 실행해도 같은 검증을 되풀이하지 않는다
+            out = self.begin()
+            self.assertEqual((out["ready"], out["result"]["status"]), (False, "handed_over"))
+        # 사람이 고쳐 커밋하면 처음부터 다시 검증한다
+        c = self.ctx()
+        self.ctx_file.write_text(json.dumps({**c, "handedOver": {**c["handedOver"], "head": "0ld"}}), encoding="utf-8")
+        args = self.begin()["args"]
+        self.assertEqual((args["fixItems"], args["fixAttempts"]), ([], 0))
+        self.assertNotIn("handedOver", self.ctx())
+
     # ---- 수정 요청과 마무리
 
     def test_fix_request_survives_an_interrupted_run(self):

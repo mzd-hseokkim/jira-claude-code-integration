@@ -143,9 +143,53 @@ test('사람이 테스트를 고치기로 한 이견은 다시 도는 test-write
   assert.equal(r.result.status, 'completed')
 })
 
-test('verify-fix: 테스트 이견에 멈춘 단계를 남긴다', async () => {
-  const r = await run(IMPL_DONE, (step) => (step === 'verify' ? verify({ acMet: 4, acUnmet: 1 }, false, ['AC-02']) : { ...fixed, result: 'failed', testDispute: 'x' }))
+const fixDispute = { ...fixed, result: 'failed', testDispute: 'x' }
+const unmetOne = (extra = {}) => ({ ...verify({ acMet: 4, acUnmet: 1 }, false, ['AC-02']), ...extra })
+
+test('verify-fix: 테스트 이견은 테스트 작성 세션이 고친 뒤 같은 항목을 다시 고친다', async () => {
+  const r = await run(IMPL_DONE, (step, _p, n) => (step === 'verify' ? (n === 1 ? unmetOne() : verify({}, true))
+    : step === 'test-write' ? ruled({ disputeRuling: 'fixed', disputeCommit: 'abc1234' })
+    : n === 1 ? fixDispute : fixed))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['verify', 'verify-fix', 'test-write', 'verify-fix', 'verify'])
+  assert.match(r.calls[3].prompt, /테스트를 고쳤다 \(abc1234\)/)
+  assert.equal(r.result.fixAttempts, 1)   // 이견으로 끝내지 못한 수정은 세지 않는다
+})
+
+test('verify-fix: 테스트가 맞다는 판정 뒤에도 이견이 올라오면 멈춘 단계와 함께 사람에게 묻는다', async () => {
+  const r = await run(IMPL_DONE, (step) => (step === 'verify' ? unmetOne()
+    : step === 'test-write' ? ruled({ disputeRuling: 'upheld', disputeReason: 'AC-02' }) : fixDispute))
   assert.deepEqual([r.result.status, r.result.stage], ['test_dispute', 'verify-fix'])
+  assert.deepEqual(r.steps, ['verify', 'verify-fix', 'test-write', 'verify-fix'])
+  assert.match(r.result.testDispute, /테스트가 맞다고 봤다 — AC-02/)
+})
+
+test('verify: 미충족과 Critical이 많아도 수정을 건너뛰지 않는다', async () => {
+  const r = await run(IMPL_DONE, (step, _p, n) => (step !== 'verify' ? fixed
+    : n === 1 ? verify({ acMet: 1, acUnmet: 4, criticalCount: 5 }, false, ['AC-01', 'AC-02']) : verify({}, true)))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['verify', 'verify-fix', 'verify'])
+})
+
+test('verify: 이슈 미해결은 수정하지 않고 넘긴다', async () => {
+  const r = await run(IMPL_DONE, () => verify({ issueResolved: 'unresolved' }, false, ['이슈 미해결']))
+  assert.equal(r.result.status, 'scope_shortfall')
+  assert.deepEqual(r.steps, ['verify'])
+})
+
+test('verify: 빠진 테스트는 테스트 작성 세션이 더한 뒤 수정으로 넘긴다', async () => {
+  const r = await run(IMPL_DONE, (step, _p, n) => (step === 'verify' ? (n === 1 ? unmetOne({ missingTests: ['AC-02 빈 목록 테스트 없음'] }) : verify({}, true))
+    : step === 'test-write' ? ruled({ disputeRuling: 'fixed', disputeCommit: 'def5678' }) : fixed))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['verify', 'test-write', 'verify-fix', 'verify'])
+  assert.match(r.calls[1].prompt, /AC-02 빈 목록 테스트 없음/)
+  assert.match(r.calls[2].prompt, /빠진 테스트를 더했다 \(def5678\)/)
+  assert.match(r.calls[3].prompt, /빠진 테스트를 더했다 \(def5678\)/)
+})
+
+test('verify-fix: 수정이 수렴하지 못하면 남은 항목을 같이 돌려준다', async () => {
+  const r = await run(IMPL_DONE, (step) => (step === 'verify' ? unmetOne() : { ...fixed, converged: false, sensorSummary: 'lint 2건' }))
+  assert.deepEqual([r.result.status, r.result.unmet, r.result.sensorSummary], ['fix_unconverged', ['AC-02'], 'lint 2건'])
 })
 
 test('수정 요청이 있으면 고친 뒤 재검증하고, 수정 커밋과 함께 요청을 지우게 한다', async () => {
@@ -170,6 +214,14 @@ test('sub-agent가 죽거나 빈 결과를 주면 다시 실행해도 되는 중
   assert.equal(env.result.retryable, true)
   const real = await run(IMPL_DONE, () => ({ ...verify({}, false), result: 'failed', failureReason: 'Docker 없음' }))
   assert.equal(real.result.retryable, false)
+})
+
+test('verify: 미통과를 failed로 보고해도 중단하지 않고 수정으로 넘긴다', async () => {
+  const r = await run(IMPL_DONE, (step, _p, n) => (step !== 'verify' ? fixed : n === 1
+    ? { ...verify({ acMet: 4, acUnmet: 1 }, false, ['AC-02']), result: 'failed', failureReason: '검증 미통과', retryable: false }
+    : verify({}, true)))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['verify', 'verify-fix', 'verify'])
 })
 
 test('수정 횟수는 끊긴 실행까지 합쳐 센다', async () => {

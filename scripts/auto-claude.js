@@ -177,6 +177,7 @@ function describe(taskId, entry, worktree) {
     case 'awaiting_approval': return `⏸ 승인 대기 — ${taskId} (${entry.artifact || 'plan'})${pr}${entry.gateDetail ? `\n- ${entry.gateDetail}` : ''}`
     case 'already_running': return `⏸ 이미 실행 중 — ${taskId}. ${entry.reason || ''}`
     case 'level_unconfirmed': return `⏸ 등급이 확정되지 않았습니다. 대화 세션에서 \`/jira-task start ${taskId}\`로 확정한 뒤 다시 실행합니다.`
+    case 'handed_over': return `⏹ 작업 담당자가 직접 보기로 했습니다 — ${taskId}${pr}\n직접 고쳐 커밋한 뒤 같은 명령을 다시 실행하면 처음부터 검증합니다. 고칠 것을 Jira 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다.`
     default: return `❌ 중단 — ${taskId} (${entry.status}${entry.failedStage ? `, ${entry.failedStage} 단계` : ''})\n원인: ${entry.reason || verdict(entry, taskId) || '-'}${pr}`
   }
 }

@@ -56,7 +56,7 @@ docs/run-log/
 
 | 지표 | 계산 |
 |---|---|
-| 완주율 | 이슈 단위로 센다. 이슈(`taskId`)마다 `kind=auto`의 마지막 줄을 보고, `completed`인 이슈 수를 끝난 이슈 수로 나눈다. 끝난 이슈는 마지막 줄이 `completed`·`scope_shortfall`·`fix_exhausted`·`fix_unconverged`이거나 `retryable`이 아닌 `aborted`인 이슈다. 마지막 줄이 대기(`awaiting_*`·`level_unconfirmed`·`plan_ready`·`already_running`)이거나 다시 실행하면 되는 중단이면 진행 중으로 보고 분모에서 뺀다 |
+| 완주율 | 이슈 단위로 센다. 이슈(`taskId`)마다 `kind=auto`의 마지막 줄을 보고, `completed`인 이슈 수를 끝난 이슈 수로 나눈다. 끝난 이슈는 마지막 줄이 `completed`·`handed_over`이거나 `retryable`이 아닌 `aborted`인 이슈다. 마지막 줄이 대기(`awaiting_*`·`level_unconfirmed`·`plan_ready`·`already_running`)이거나 다시 실행하면 되는 중단이면 진행 중으로 보고 분모에서 뺀다 |
 | 이슈당 실행 횟수 | 이슈마다 `kind=auto` 줄 수(`already_running` 제외). 사람을 몇 번 기다렸는지 보인다 |
 | 멈춤 사유 분포 | `status`·`awaitingKind`·`stoppedAt`, `aborted`는 `reason` 분류 |
 | 이슈당 질문 수 | `questions.open + questions.answered`의 이슈별 최댓값 |
@@ -81,13 +81,14 @@ docs/run-log/
 | `status` | 다음 행동 |
 |---|---|
 | `completed` | 사람이 draft를 풀어 리뷰를 요청하거나 Jira 코멘트나 PR에 `FIX <고칠 것>`을 남긴다 |
-| `awaiting_answers` | 답 재개 신호를 기다린다. 계획을 바꾸자는 요청과, 테스트 작성 세션의 판정 뒤에도 남은 테스트 이견도 질문으로 올라온다 |
+| `awaiting_answers` | 답 재개 신호를 기다린다. 계획을 바꾸자는 요청, 테스트 작성 세션의 판정 뒤에도 남은 테스트 이견, 검증을 통과하지 못하고 끝난 결과(수정 2회 뒤에도 미통과, 수정 미수렴, 이슈 미해결)도 질문으로 올라온다 |
 | `awaiting_approval` | 승인 재개 신호를 기다린다 |
 | `level_unconfirmed` | 사람이 세션에서 등급을 확정한다 |
 | `already_running` | 먼저 시작한 실행이 끝나기를 기다린다 |
 | `plan_ready` | `--stop-after approach`로 계획까지만 실행했다. 이어서 구현을 실행한다 |
 | `aborted`이고 `retryable`이 `true` | 간격을 두고 다시 실행한다. 3회 연속이면 사람이 확인한다 |
-| 그 밖의 `aborted`·`scope_shortfall`·`fix_unconverged`·`fix_exhausted` | 사람 확인. 자동 재시도하지 않는다. 사람이 `FIX`를 남긴 뒤 다시 실행하면 수정부터 이어 간다 |
+| `handed_over` | 검증 미통과 질문에 작업 담당자가 직접 보겠다고 답했다. 자동 재시도하지 않는다. 사람이 고쳐 커밋하거나 `FIX`를 남긴 뒤 다시 실행하면 이어 간다 |
+| 그 밖의 `aborted` | 사람 확인. 자동 재시도하지 않는다 |
 
 ### `stageDurationsSec` 계산 규칙
 

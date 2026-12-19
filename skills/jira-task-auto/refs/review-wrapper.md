@@ -1,17 +1,18 @@
 # Verify Wrapper 설계 근거
 
-> jira-task-auto의 verify 단계 wrapper 설계와 scope shortfall 분기에 대한 배경 설명.
+> jira-task-auto의 verify 단계 wrapper 설계와 검증 미통과 처리에 대한 배경 설명.
 
 ## Wrapper subagent_type을 `general-purpose`로 두는 이유
 
 verify wrapper를 `jira-integration:jira-reviewer`로 두면 inner verifier와 2단 nesting이 생겨 부팅이 두 번 든다. wrapper는 `general-purpose`로 두고 `[verify-self-mode]` 마커로 `jira-task-verify` Skill이 wrapper 안에서 `agents/jira-reviewer.md`의 절차를 직접 수행하게 한다. wrapper 자체가 test-write·impl과 분리된 새 컨텍스트이므로 검증 세션 분리(SD-COM-VER-003)는 충족된다.
 
-## Scope Shortfall 분기 근거
+## 검증 미통과 처리
 
-미충족 수용 조건이 많거나 Critical이 많으면 scope 자체가 빠진 상태다. fix sub-agent 한 번으로 부족분을 메우기 어렵고, fix loop이 같은 이유로 실패하며 시간만 쓴다. 이런 경우 사용자가 계획 수정·보완·분할 중에서 정해야 한다.
+검증을 통과하지 못하면 미충족이 몇 건이든 수정으로 넘긴다(v0.99.0). 무인 실행에서 수정을 건너뛰고 끝내면 사람이 알아챌 때까지 작업이 서 있다.
 
-- 미충족 AC 2건 이상이면서 비율 > 30% **또는** Critical ≥ 3 **또는** `issueResolved: unresolved`(설계가 이슈 기대 동작과 어긋남) → fix loop 진입 금지, 즉시 중단. 비율만 쓰면 AC가 1~2개인 작업은 하나만 빠져도 fix loop에 못 들어간다.
-- 그 외 → 최대 2회 자동 수정 루프.
+- plan·spec이 적어 둔 테스트가 없다는 항목(`missingTests`)은 수정 세션이 쓸 수 없으므로 테스트 작성 세션이 먼저 더한다. 수정 중 올라온 테스트 이견도 구현 단계처럼 테스트 작성 세션이 먼저 판정한다.
+- 수정은 최대 2회다. 그 뒤에도 미통과이거나 수정이 검사로 수렴하지 않으면 `auto-run.py`가 남은 항목을 질문으로 올린다("한 번 더 고친다 / 직접 본다").
+- `issueResolved: unresolved`(설계가 이슈 기대 동작과 어긋남)는 구현 수정으로 메울 수 없어 수정 없이 바로 같은 질문이 된다.
 
 분기 판정은 `scripts/auto.workflow.js`가 JS로 한다. 신호는 verify sub-agent가 schema 강제 StructuredOutput으로 반환하는 `metrics`에서 읽으므로 파싱 실패 경로가 없다. `verification.md` 맨 위 `<!-- verify-metrics -->` 블록은 사람·대시보드용 기록이다.
 

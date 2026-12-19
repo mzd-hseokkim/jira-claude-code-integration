@@ -176,6 +176,8 @@ function render(taskId, r, open = [], approveLine = null) {
       return `⏸ 등급이 확정되지 않아 멈췄습니다. Codex 세션에서 \`$jira-task-start ${taskId}\`로 등급을 확정하세요.`
     case 'aborted':
       return `❌ Auto 모드 중단${r.failedStage ? `: ${r.failedStage} 단계 실패` : ''}\n원인: ${r.reason}${r.retryable ? '\n일시적인 오류로 보입니다. 잠시 뒤 그대로 다시 실행해도 됩니다.' : ''}\n현재 진행: ${steps}\n해결 후 runner를 다시 실행하세요${r.failedStage ? `. 해당 단계만 직접 실행하려면 \`$jira-task-${r.failedStage === 'verify-fix' ? 'impl' : r.failedStage} ${taskId}\`` : ''}`
+    case 'handed_over':
+      return `⏹ 작업 담당자가 직접 보기로 했습니다 — ${taskId}\n직접 고쳐 커밋한 뒤 runner를 다시 실행하면 처음부터 검증합니다.`
     case 'scope_shortfall':
       return `❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 ${m.acUnmet}/${m.acTotal}, Critical ${m.criticalCount}건${m.issueResolved === 'unresolved' ? ', 이슈 미해결' : ''} (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)\n${unmet}\n단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. plan.md·spec.md를 고쳐 재승인받거나, 직접 보완한 뒤 \`$jira-task-verify ${taskId}\`, 또는 미충족 범위를 새 이슈로 나누세요.`
     case 'fix_unconverged':

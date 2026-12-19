@@ -186,6 +186,12 @@ test('수정 요청은 실행이 끝나지 못해도 남아 다음 실행이 이
   const d = worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl', 'verify'] })
   run(d, 'checks-open', ['--fix', 'a.ts:10 문구'])
   fs.rmSync(path.join(d, 'calls.jsonl'), { force: true })
+  // 수정이 수렴하지 못하면 질문이 된다. 답이 없으면 기다린다
+  assert.match(run(d).out, /답변 대기/)
+  const ctxFile = path.join(d, '.jira-context.json')
+  const ctx = JSON.parse(fs.readFileSync(ctxFile, 'utf8'))
+  ctx.questions[0].answer = { choice: '한 번 더 고친다' }
+  fs.writeFileSync(ctxFile, JSON.stringify(ctx))
   const r = run(d)
   assert.deepEqual(r.calls.map((c) => c.step), ['verify-fix', 'verify'])
   assert.match(r.calls[0].prompt, /a\.ts:10 문구/)

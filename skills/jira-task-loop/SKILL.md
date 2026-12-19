@@ -174,8 +174,7 @@ worktree 작업 트리와 Jira는 건드리지 않는다. 같은 run 안에서 �
 | `already_running` | 리포트 "실행 중" — 다른 실행이 끝내게 두고 다음 태스크로 간다 (격리하지 않는다) |
 | `completed` | 리포트 "draft 해제 대기". 이미 draft가 풀린 PR이면 "수정 반영됨" |
 | `level_unconfirmed` | 리포트 "등급 확정 대기" |
-| `scope_shortfall` | 격리 `scope-shortfall` |
-| `fix_exhausted` / `fix_unconverged` | 격리 `gate-exhausted` |
+| `handed_over` | 격리 `gate-exhausted` (검증 미통과 질문에 작업 담당자가 직접 보겠다고 답함) |
 | `aborted` + `retryable: true` | 격리하지 않고 한 번만 다시 부른다. 또 `retryable`로 끝나면 사용량 한도나 서버 장애로 보고 전체 중단(Step 6) |
 | `aborted` (그 밖) | 시스템 실패 판정 → 아니면 격리 `stage-failed` |
 

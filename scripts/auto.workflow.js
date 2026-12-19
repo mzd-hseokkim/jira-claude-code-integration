@@ -14,7 +14,7 @@ export const meta = {
 // 설계: tasks/sdlc-alignment-design.md §8 (구 설계: tasks/auto-workflow-design.md)
 // launcher(skills/jira-task-auto/SKILL.md)가 등급을 확정하고 args를 조립해 호출한다. 반환 객체로 한국어 요약을 렌더링한다.
 // 이 스크립트는 제어 흐름(순서·게이트·triage·fix loop)만 담당 — 판단 작업은 전부 agent()에 위임.
-// 잠금·답 반영·질문 게시·run-log는 scripts/auto-run.py가 실행 앞뒤에서 한다. awaiting_decision·test_dispute도 거기서 질문이 된다.
+// 잠금·답 반영·질문 게시·run-log는 scripts/auto-run.py가 실행 앞뒤에서 한다. awaiting_decision·test_dispute와 검증 미통과로 끝난 결과(scope_shortfall·fix_exhausted·fix_unconverged)도 거기서 질문이 된다.
 // 멈추는 곳: L2·L3 승인 대기(approach 뒤, 또는 승인 확인 실패) / 답변 대기(단계가 사람 확인이 필요한 질문을 남김) / 리뷰 요청 준비됨(verify 통과). draft 해제와 머지는 사람.
 // 단계마다 새 sub-agent라 test-write / impl / verify는 서로 다른 컨텍스트다 (TA-COM-AGT-001, SD-COM-VER-003).
 
@@ -123,6 +123,8 @@ const VERIFY_SCHEMA = {
     },
     // fix agent 입력 — 미충족 AC·Critical·실패 검사를 한 줄씩 (본문 전체 금지)
     unmet: { type: 'array', items: { type: 'string' } },
+    // unmet 중 plan·spec이 적어 둔 테스트가 없어서 미충족인 항목 — 테스트 작성 세션이 더한다
+    missingTests: { type: 'array', items: { type: 'string' } },
   },
 }
 
@@ -327,6 +329,26 @@ if (!done.has('test-write')) {
 // 테스트 이견은 먼저 테스트 작성 세션이 명세로 판정한다. 테스트를 고친 뒤 올라온 이견은 다시 판정하고,
 // 테스트가 맞다는 판정 뒤에도 올라오거나 판정이 MAX_RULINGS회를 채우면 사람에게 묻는다.
 const MAX_RULINGS = 3
+// 구현·수정 세션은 테스트 파일을 못 쓴다 — 테스트 이견과 빠진 테스트는 테스트 작성 세션에 넘긴다
+async function testSession(lines) {
+  const t = await runStage('test-write', 'sonnet', skillStagePrompt('test-write', lines.join('\n')), 'Test-write', DISPUTE_SCHEMA)
+  if (t.decision) return { stop: awaitDecision('test-write', t.decision) }
+  if (t.awaitingAnswers) return { stop: awaitAnswers('test-write') }
+  if (!t.ok) return { stop: abort('test-write', t.reason, t.retryable) }
+  if (t.r.disputeRuling === 'fixed' && !t.r.disputeCommit) return { stop: abort('test-write', '테스트를 고쳤다고 보고했지만 커밋이 없다') }
+  return { fixed: t.r.disputeRuling === 'fixed', r: t.r }
+}
+const disputeLines = (dispute) => [
+  `3. 이번 실행은 구현 세션이 올린 테스트 이견을 판정하러 온 것이다. 새 테스트를 더 쓰지 말고 아래 이견만 다룬다. gateStatus는 승인을 이미 확인했으므로 "approved"(L1은 "not_required")로 반환하라.`,
+  `   이견: ${dispute}`,
+  `4. spec·plan을 기준으로 판정하라. 테스트가 명세와 어긋나거나 plan이 없애거나 바꾸는 것에 기대면 그 테스트를 고치거나 지워 커밋·push하고 disputeRuling="fixed", disputeCommit에 그 커밋 SHA를 반환하라.`,
+  `   고칠 때는 같은 원인으로 깨질 다른 테스트(plan이 없애거나 바꾸는 표·열·필드·API를 쓰는 테스트와 픽스처)를 저장소 전체에서 찾아 함께 고친다.`,
+  `   spec·plan이 요구하는 테스트가 빠졌다는 이견이면 그 테스트를 더해 커밋·push하고 "fixed"로 반환하라(구현이 이미 있어 통과하면 Skill Step 3에서 --guards-only).`,
+  `   테스트가 명세대로면 고치지 말고 disputeRuling="upheld", disputeReason에 근거(spec의 AC 번호)를 한 줄로 적어라. 구현 코드는 건드리지 않는다.`,
+]
+const rulingText = (t) => (t.fixed
+  ? `테스트 작성 세션이 테스트를 고쳤다 (${t.r.disputeCommit})`
+  : `테스트 작성 세션은 테스트가 맞다고 봤다 — ${t.r.disputeReason || '근거 미보고'}`)
 let rulings = 0
 let upheld = false
 let ruling = testDisputes.length ? '작업 담당자가 테스트를 고치기로 정했고 test-write가 다시 돌았다' : null
@@ -346,28 +368,11 @@ while (!done.has('impl')) {
   if (g.awaitingAnswers) return awaitAnswers('impl')
   if (g.r && g.r.testDispute) {
     if (upheld || rulings >= MAX_RULINGS) return { status: 'test_dispute', stage: 'impl', testDispute: `${g.r.testDispute}\n앞선 판정: ${ruling}`, ...base() }
-    const t = await runStage(
-      'test-write',
-      'sonnet',
-      skillStagePrompt('test-write', [
-        `3. 이번 실행은 구현 세션이 올린 테스트 이견을 판정하러 온 것이다. 새 테스트를 더 쓰지 말고 아래 이견만 다룬다. gateStatus는 승인을 이미 확인했으므로 "approved"(L1은 "not_required")로 반환하라.`,
-        `   이견: ${g.r.testDispute}`,
-        `4. spec·plan을 기준으로 판정하라. 테스트가 명세와 어긋나거나 plan이 없애거나 바꾸는 것에 기대면 그 테스트를 고치거나 지워 커밋·push하고 disputeRuling="fixed", disputeCommit에 그 커밋 SHA를 반환하라.`,
-        `   고칠 때는 같은 원인으로 깨질 다른 테스트(plan이 없애거나 바꾸는 표·열·필드·API를 쓰는 테스트와 픽스처)를 저장소 전체에서 찾아 함께 고친다.`,
-        `   테스트가 명세대로면 고치지 말고 disputeRuling="upheld", disputeReason에 근거(spec의 AC 번호)를 한 줄로 적어라. 구현 코드는 건드리지 않는다.`,
-      ].join('\n')),
-      'Test-write',
-      DISPUTE_SCHEMA
-    )
-    if (t.decision) return awaitDecision('test-write', t.decision)
-    if (t.awaitingAnswers) return awaitAnswers('test-write')
-    if (!t.ok) return abort('test-write', t.reason, t.retryable)
-    if (t.r.disputeRuling === 'fixed' && !t.r.disputeCommit) return abort('test-write', '테스트를 고쳤다고 보고했지만 커밋이 없다')
+    const t = await testSession(disputeLines(g.r.testDispute))
+    if (t.stop) return t.stop
     rulings += 1
-    upheld = t.r.disputeRuling !== 'fixed'
-    ruling = t.r.disputeRuling === 'fixed'
-      ? `테스트 작성 세션이 테스트를 고쳤다 (${t.r.disputeCommit})`
-      : `테스트 작성 세션은 테스트가 맞다고 봤다 — ${t.r.disputeReason || '근거 미보고'}`
+    upheld = !t.fixed
+    ruling = rulingText(t)
     log(`테스트 이견 — ${ruling}`)
     continue
   }
@@ -388,7 +393,7 @@ function metricsPass(m) {
     && m.criticalCount === 0 && m.issueResolved !== 'unresolved'
 }
 
-function verifyPrompt(delta, recheck = false) {
+function verifyPrompt(delta, recheck = false, testRuling = null) {
   return [
     guardHeader,
     ``,
@@ -402,10 +407,12 @@ function verifyPrompt(delta, recheck = false) {
       : ``,
     `Jira task ${taskId}의 verify 단계를 수행하라. ${skillCall('verify')}.`,
     `본 wrapper는 구현과 분리된 새 컨텍스트이고 추가 Agent 권한이 없다 — [verify-self-mode]에 따라 Skill Step 2를 직접 수행한다. 코드를 고치지 않는다.`,
-    `Skill Step 1.5의 빠른 검사가 실패하면 Step 2를 건너뛰고 그 결과로 Step 3부터 진행한다. 전체 검사는 띄워 두고 Step 2를 한 뒤 결과를 받는다 — 코드 문제로 실패하면 Step 2의 판정에 검사 실패를 더해 Step 3부터 진행한다. 실행 환경 문제나 검사 시간 초과(exit 3)면 result=failed로 반환한다.`,
+    `Skill Step 1.5의 빠른 검사가 실패하면 Step 2를 건너뛰고 그 결과로 Step 3부터 진행한다. 전체 검사는 띄워 두고 Step 2를 한 뒤 결과를 받는다 — 코드 문제로 실패하면 Step 2의 판정에 검사 실패를 더해 Step 3부터 진행한다. 실행 환경 문제나 검사 시간 초과(exit 3)면 result=failed로 반환한다. 검증을 끝냈는데 미통과면 result=success로 두고 metrics와 unmet에 담는다 — result=failed는 검증을 끝내지 못했을 때만 쓴다.`,
     ``,
     `verify-metrics 블록 값을 metrics로 반환하라.`,
     `unmet에는 미충족 AC, Critical finding, 실패한 검사를 한 줄씩 넣어라 (예: "AC-02 PAID 주문 취소가 관리자 외에도 허용됨 — src/order/cancel.ts:42"). 통과면 빈 배열.`,
+    `missingTests에는 unmet 가운데 plan·spec이 적어 둔 테스트가 없어서 미충족인 항목(category: missing-test)만 같은 글로 넣어라. 없으면 빈 배열.`,
+    testRuling ? `앞선 판정: ${testRuling}. 그 테스트가 실제로 있고 통과하는지 확인해 판정한다.` : ``,
     `prUrl에 PR URL을 넣어라.`,
     `Skill Step 4(review-log 기록)를 빠뜨리지 마라 — 실패해도 계속하지만 생략하지는 않는다.`,
     `Skill Step 5의 PR 본문 "검증" 절 갱신도 빠뜨리지 마라 — 재검증이면 직전 결과를 이번 결과로 바꾼다.`,
@@ -415,7 +422,7 @@ function verifyPrompt(delta, recheck = false) {
 }
 
 // 설계: tasks/sensor-loop-design.md — 루프 안쪽엔 초 단위 computational sensor, 바깥엔 분 단위 판정(verify).
-function fixPrompt(unmet, checksFailed, attempt) {
+function fixPrompt(unmet, checksFailed, attempt, testRuling) {
   return [
     guardHeader,
     ``,
@@ -430,6 +437,7 @@ function fixPrompt(unmet, checksFailed, attempt) {
     `항목이 spec의 수용 조건이나 "범위 밖"과 어긋나는 요청이면 고치지 말고 decisionNeeded에 "무엇을 → 무엇으로, 이유"를 적어 result=failed로 반환하라.`,
     `항목이 "커밋하지 않은 파일"이면 이 작업에 필요한 파일은 C에서 커밋하고, 실행 중 생긴 산출물이면 지운다. 어느 쪽인지 모르면 지우지 말고 질문으로 남긴다.`,
     `테스트 자체가 틀렸거나 테스트를 더해야 고칠 수 있으면 고치지 말고 testDispute에 어느 테스트가 왜 그런지 적고 result=failed로 반환하라.`,
+    testRuling ? `앞선 판정: ${testRuling}. 테스트가 없다는 항목은 그 테스트가 통과하면 끝난 것이다 — 실패하면 구현을 고쳐 통과시킨다. 같은 이견을 다시 올리지 말고, 그래도 고칠 수 없을 때만 판정과 어긋나는 이유를 testDispute에 적는다.` : ``,
     `프로젝트 표준을 따른다 — 루트와 수정 파일 폴더의 AGENTS.md(또는 CLAUDE.md)가 정한 설계·코딩 규칙. 기존 코드가 표준과 다르면 그 방식을 옮기지 않는다.`,
     `억제 주석·분석 제외 설정 추가 금지(프로젝트 AGENTS.md가 허용한 형식이면 그대로 쓰고 PR 본문에 적는다). 특정 테스트 값만 통과시키는 분기 금지.`,
     ``,
@@ -445,7 +453,7 @@ function fixPrompt(unmet, checksFailed, attempt) {
     `5회 안에 green이 안 되면 멈추고 converged=false, 마지막 센서 출력을 sensorSummary(3줄 이내)로 반환하라.`,
     ``,
     `## C. 커밋과 기록 (수렴했을 때)`,
-    `바꾼 파일만 add → \`git commit -m "fix(${taskId}): 검증 지적 수정"\` → \`git push\`. 계획과 달라졌으면 plan.md 결정 기록도 같은 커밋에.`,
+    `바꾼 파일만 add → \`git commit -m "fix(${taskId}): 검증 지적 수정"\` → \`git push\`. 계획과 달라졌으면 plan.md 결정 기록도 같은 커밋에. 바꾼 파일이 없으면 커밋하지 않는다.`,
     `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} "-" "-" "${worktreeCtx}" --patch '{"activeRole":null,"pendingFix":null,"fixSelfCheck":{"iterations":<N>,"files":[<수정 파일>],"lint":{"tool":..,"files":..,"errors":..,"warnings":..},"typecheck":"pass|fail|skipped","relatedTests":"pass|fail|skipped"}}'`,
     `미수렴·testDispute로 끝나도 activeRole은 null로 지운다.`,
     ``,
@@ -461,15 +469,20 @@ let lastMetrics = null
 let fixList = fixItems
 let fixFirst = fixItems.length > 0   // 검증 뒤 수정 요청이면 fix부터 하고 재검증한다
 let recheck = false                  // 수치와 기록이 어긋나 한 번 더 검증하는 중인가
+let testSessions = 0                 // 검증 구간에서 테스트 작성 세션을 부른 횟수
+let testRuling = null                // 그 세션의 판정 — 수정과 재검증에 넘긴다
+let testUpheld = false
 
 while (!done.has('verify')) {
   let m = lastMetrics
   if (!fixFirst) {
     const verifyModel = level === 'L1' ? 'sonnet' : 'opus'
-    const g = await runStage('verify', verifyModel, verifyPrompt(fixedNow && !recheck, recheck), 'Verify', VERIFY_SCHEMA)
+    const g = await runStage('verify', verifyModel, verifyPrompt(fixedNow && !recheck, recheck, testRuling), 'Verify', VERIFY_SCHEMA)
     if (g.decision) return awaitDecision('verify', g.decision)
     if (g.awaitingAnswers) return awaitAnswers('verify')
-    if (!g.ok) return abort('verify', g.reason, g.retryable)
+    // 검증을 끝내고 미통과를 failed로 보고해도 판정이다 — 중단하지 않고 수정으로 넘긴다
+    const verdict = g.r && g.r.result === 'failed' && g.r.retryable !== true && g.r.metrics && !metricsPass(g.r.metrics) && (g.r.unmet || []).length > 0
+    if (!g.ok && !verdict) return abort('verify', g.reason, g.retryable)
     prUrl = g.r.prUrl || prUrl
 
     m = g.r.metrics
@@ -491,17 +504,31 @@ while (!done.has('verify')) {
       break
     }
 
-    // Scope Shortfall Triage — 근거: skills/jira-task-auto/refs/review-wrapper.md
-    // 미충족 AC 2건 이상이면서 30% 초과, 또는 Critical ≥ 3 → 단일 fix agent로 못 메우는 scope 누락 → 사용자 위임.
-    // (비율만 보면 AC가 1~2개인 작업은 하나만 빠져도 50~100%라 fix loop에 들어가지 못한다 — 드라이런 DEMO-4)
-    const unmetRatio = m.acTotal > 0 ? m.acUnmet / m.acTotal : 0
-    // issueResolved=unresolved는 설계가 이슈 기대 동작과 어긋난 것 — 구현 수정으로 못 메우므로 사용자에게 넘긴다.
-    if ((m.acUnmet >= 2 && unmetRatio > 0.3) || m.criticalCount >= 3 || m.issueResolved === 'unresolved') {
+    // 미충족이 많아도 수정을 건너뛰지 않는다 — 고칠 수 있는 데까지 고치고, 남으면 auto-run.py가 사람에게 묻는다.
+    // issueResolved=unresolved만 예외다: 설계가 이슈 기대 동작과 어긋난 것이라 구현 수정으로 못 메운다.
+    if (m.issueResolved === 'unresolved') {
       return { status: 'scope_shortfall', metrics: m, unmet: g.r.unmet, fixAttempts, innerLoopIterations, ...base() }
     }
 
     if (fixAttempts >= 2) {
       return { status: 'fix_exhausted', metrics: m, unmet: g.r.unmet, fixAttempts, innerLoopIterations, ...base() }
+    }
+
+    // 빠진 테스트는 수정 세션이 쓸 수 없다 — 테스트 작성 세션이 먼저 더한다
+    const missing = g.r.missingTests || []
+    if (missing.length && testSessions < MAX_RULINGS) {
+      const t = await testSession([
+        `3. 이번 실행은 검증 세션이 plan·spec이 적어 둔 테스트가 없다고 보고해서 온 것이다. 아래 테스트만 더해 커밋·push하라. gateStatus는 승인을 이미 확인했으므로 "approved"(L1은 "not_required")로 반환하라.`,
+        ...missing.map((x) => `   - ${x}`),
+        `4. 구현이 이미 있어 더한 테스트가 통과하면 Skill Step 3에서 --guards-only를 붙인다. 실패하면 그대로 커밋한다 — 구현은 수정 세션이 고친다. 구현 코드는 건드리지 않는다.`,
+        `   더했으면 disputeRuling="fixed", disputeCommit에 그 커밋 SHA를 반환하라. 그 경우를 보는 테스트가 이미 있으면 더하지 말고 disputeRuling="upheld", disputeReason에 테스트 위치를 적어라.`,
+      ])
+      if (t.stop) return t.stop
+      testSessions += 1
+      testRuling = t.fixed
+        ? `테스트 작성 세션이 빠진 테스트를 더했다 (${t.r.disputeCommit})`
+        : `테스트 작성 세션은 그 테스트가 이미 있다고 봤다 — ${t.r.disputeReason || '근거 미보고'}`
+      log(`빠진 테스트 ${missing.length}건 — ${testRuling}`)
     }
   }
 
@@ -511,11 +538,23 @@ while (!done.has('verify')) {
 
   // 직전 검증이 검사 명령 실패로 끝났으면 수정이 그 명령을 통과시켜야 재검증으로 넘긴다 — 같은 실패로 재검증을 반복하지 않는다
   const checksFailed = !!(m && m.checksPassed === false)
-  const f = await runStage('verify-fix', 'sonnet', fixPrompt(fixList, checksFailed, fixAttempts), 'Fix', FIX_SCHEMA)
+  const f = await runStage('verify-fix', 'sonnet', fixPrompt(fixList, checksFailed, fixAttempts, testRuling), 'Fix', FIX_SCHEMA)
   if (f.decision) return awaitDecision('verify-fix', f.decision)
   if (f.awaitingAnswers) return awaitAnswers('verify-fix')
   if (f.r && f.r.testDispute) {
-    return { status: 'test_dispute', stage: 'verify-fix', testDispute: f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }
+    // 구현 단계와 같다: 테스트 작성 세션이 먼저 판정하고, 테스트가 맞다는 판정 뒤에도 올라오거나 횟수를 채우면 사람에게 묻는다
+    if (testUpheld || testSessions >= MAX_RULINGS) {
+      return { status: 'test_dispute', stage: 'verify-fix', testDispute: testRuling ? `${f.r.testDispute}\n앞선 판정: ${testRuling}` : f.r.testDispute, metrics: m, fixAttempts, innerLoopIterations, ...base() }
+    }
+    const t = await testSession(disputeLines(f.r.testDispute))
+    if (t.stop) return t.stop
+    testSessions += 1
+    testUpheld = !t.fixed
+    testRuling = rulingText(t)
+    log(`테스트 이견 — ${testRuling}`)
+    fixAttempts--      // 끝내지 못한 수정은 횟수에 넣지 않는다
+    fixFirst = true    // 재검증 없이 같은 항목을 다시 고친다
+    continue
   }
   if (!f.ok) return abort('verify-fix', f.reason, f.retryable)
   fixedNow = true
@@ -523,7 +562,7 @@ while (!done.has('verify')) {
   const checksOpen = checksFailed && f.r.checksExit !== 0
   if (!f.r.converged || checksOpen) {
     return {
-      status: 'fix_unconverged', metrics: m, fixAttempts, innerLoopIterations,
+      status: 'fix_unconverged', metrics: m, unmet: fixList, fixAttempts, innerLoopIterations,
       sensorSummary: f.r.sensorSummary || (checksOpen ? `검사 명령 미통과 (verify-checks.py exit ${f.r.checksExit ?? '미실행'})` : null),
       ...base(),
     }

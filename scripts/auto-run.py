@@ -17,7 +17,7 @@ begin: 실행 잠금을 잡고 Jira 답을 반영한 뒤 실행할 수 있는지
     구현이 끝난 작업이면 Jira와 PR의 `FIX <고칠 것>` 코멘트도 읽어 같은 길로 넘긴다(형식·인정 범위는 jira-cli.py, sdlc-gate.py).
     처리한 요청에는 end가 답글을 달고 context `prFixes`에 남긴다. PR을 읽지 못하면 실행하지 않는다(retryable).
 
-end: 테스트 이견(test_dispute)과 결정 요청(awaiting_decision)을 질문으로 바꾸고, 답할 사람이 세션에 없는 질문을
+end: 테스트 이견(test_dispute)과 결정 요청(awaiting_decision), 검증 미통과로 끝난 결과(scope_shortfall·fix_exhausted·fix_unconverged)를 질문으로 바꾸고, 답할 사람이 세션에 없는 질문을
     Jira에 올리고, run-log를 남기고, 잠금을 푼다. 출력 {result, open, approveLine, notes, runLog}.
     사람이 "테스트를 고친다"고 답하면 다음 begin이 test-write부터 다시 돌게 단계 기록을 지운다.
 
@@ -56,6 +56,17 @@ RULINGS = {
         {"label": "바꾼다", "effect": "plan 결정 기록에 남기고 이어 간다"},
         {"label": "원래대로 한다", "effect": "적힌 선택을 지켜 진행한다"}]),
 }
+
+
+# 검증을 통과하지 못하고 끝난 결과 → "한 번 더 고칠까요" 질문. 말없이 끝내지 않는다
+STUCK = {
+    "scope_shortfall": "구현이 이슈의 기대 동작과 어긋납니다",
+    "fix_exhausted": "자동 수정을 두 번 했지만 검증을 통과하지 못했습니다",
+    "fix_unconverged": "자동 수정이 lint·typecheck·테스트를 통과하지 못했습니다",
+}
+STUCK_OPTIONS = [
+    {"label": "한 번 더 고친다", "effect": "남은 항목을 다시 고치고 재검증한다. 답에 덧붙인 글은 고칠 것에 더한다"},
+    {"label": "직접 본다", "effect": "자동 실행을 여기서 끝낸다"}]
 
 
 class RunError(Exception):
@@ -231,11 +242,19 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
     """테스트 이견·결정 요청의 답을 단계 기록과 약속 장부에 반영한다 (질문마다 한 번)."""
     for q in ctx.get("questions") or []:
         a = q.get("answer")
-        if q.get("artifact") not in ("test-dispute", "decision") or not a or q.get("appliedAt"):
+        if q.get("artifact") not in ("test-dispute", "decision", "verify-stuck") or not a or q.get("appliedAt"):
             continue
         ts = upd._now_utc_iso()
         first, second = (o["label"] for o in q["options"][:2])
         remove, ledger, extra = None, None, {}
+        if q["artifact"] == "verify-stuck":
+            if a["choice"] == second:
+                # 사람이 고친 커밋이 생기면 다음 실행이 다시 검증하도록 지금 커밋을 적어 둔다
+                extra = {"handedOver": {"at": ts, "head": _git(Path(files[0]).parent, "rev-parse", "HEAD") or None}}
+            else:
+                items = [*(q.get("items") or []), *([f"작업 담당자: {a['note']}"] if a.get("note") else [])]
+                items = list(dict.fromkeys([*((ctx.get("pendingFix") or {}).get("items") or []), *items]))
+                extra = {"fixAttempts": None, "handedOver": None, **({"pendingFix": {"items": items, "requestedAt": ts}} if items else {})}
         if q["artifact"] == "test-dispute" and a["choice"] == first:
             remove = ["test-write", "impl", "verify"]
             # 다시 도는 test-write가 무엇을 고칠지 알고, 고치지 않으면 기록되지 않게 한다 (jira-context-update.py)
@@ -249,7 +268,7 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
             if any(e.get("id") == did for e in ctx.get("ledger") or []):
                 who = f"{a['choice']} — {a.get('by') or '작업 담당자'}, {a.get('url') or q['id']}"
                 ledger = [{"id": did, "status": "decided" if a["choice"] == first else "open", "evidence": who}]
-        upd.update_context(files[0], key, "-", "-", ts, {"fixAttempts": None, **extra} if remove else None, remove, ledger,
+        upd.update_context(files[0], key, "-", "-", ts, {"fixAttempts": None, **extra} if remove else (extra or None), remove, ledger,
                            questions=[{"id": q["id"], "appliedAt": ts}])
         if remove:
             for f in files[1:]:
@@ -258,13 +277,21 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
 
 def to_question(key: str, ctx_file: Path, result: dict, notes: list[str]) -> dict:
     """사람이 정할 보고를 질문으로 바꿔 답을 받는 길을 하나로 만든다."""
-    if result.get("status") not in RULINGS:
+    status = result.get("status")
+    if status not in RULINGS and status not in STUCK:
         return result
-    artifact, field, lead, options = RULINGS[result["status"]]
-    detail = str(result.get(field) or "사유 미보고").strip()
+    left = []
+    if status in STUCK:
+        left = [str(u) for u in result.get("unmet") or []]
+        artifact, lead, options = "verify-stuck", "검증을 통과하지 못했습니다. 한 번 더 고칠까요? — ", STUCK_OPTIONS
+        detail = "\n".join([STUCK[status] + ".", *([f"마지막 검사 출력: {result['sensorSummary']}"] if result.get("sensorSummary") else []),
+                            *(f"- {u}" for u in left)])
+    else:
+        artifact, field, lead, options = RULINGS[status]
+        detail = str(result.get(field) or "사유 미보고").strip()
     stage = result.get("stage") or "verify-fix"
     q = {"artifact": artifact, "stage": stage, "class": "blocking", "classReason": "답에 따라 다시 할 단계가 달라진다",
-         "text": lead + detail, "options": options}
+         "text": lead + detail, "options": options, **({"items": left} if left else {})}
     did = re.match(r"\W*(D-\d+)", detail)
     if artifact == "decision" and did:
         q["ledgerId"] = did.group(1)
@@ -331,7 +358,7 @@ def collect_fixes(key: str, ctx_file: Path, root: Path, notes: list[str]) -> lis
     pending = list(dict.fromkeys([*((ctx.get("pendingFix") or {}).get("items") or []), *items]))
     # 한 번에 적는다 — 요청만 적히고 pendingFix가 빠지면 처리한 것으로 보인다
     upd.update_context(str(ctx_file), key, "-", "-", ts,
-                       {"prFixes": [*known, *new], "pendingFix": {"items": pending, "requestedAt": ts}, "fixAttempts": None})
+                       {"prFixes": [*known, *new], "pendingFix": {"items": pending, "requestedAt": ts}, "fixAttempts": None, "handedOver": None})
     notes.append(f"수정 요청 {len(items)}건을 읽었다")
     return items
 
@@ -427,7 +454,7 @@ def begin(key: str, ctx_file: Path, opt: dict) -> dict:
         items = list(dict.fromkeys([*((ctx.get("pendingFix") or {}).get("items") or []), *opt["fix"]]))
         if opt["fix"]:
             ts = upd._now_utc_iso()
-            upd.update_context(files[0], key, "-", "-", ts, {"pendingFix": {"items": items, "requestedAt": ts}, "fixAttempts": None})
+            upd.update_context(files[0], key, "-", "-", ts, {"pendingFix": {"items": items, "requestedAt": ts}, "fixAttempts": None, "handedOver": None})
         if not level:
             return stop("level_unconfirmed", stage="start")
         waiting = open_questions(ctx)
@@ -443,6 +470,14 @@ def begin(key: str, ctx_file: Path, opt: dict) -> dict:
             return stop("awaiting_answers", stage=stage_of(waiting), awaitingKind="answers")
         apply_rulings(key, files, read_ctx(ctx_file))
         ctx = read_ctx(ctx_file)
+        items = list(dict.fromkeys([*((ctx.get("pendingFix") or {}).get("items") or []), *opt["fix"]]))
+        handed = ctx.get("handedOver")
+        if handed and not items:
+            # 사람이 직접 보기로 했다. 그 뒤 커밋이 없으면 같은 검증을 되풀이하지 않는다
+            if handed.get("head") == (_git(root, "rev-parse", "HEAD") or None):
+                return stop("handed_over", stage="verify")
+            upd.update_context(files[0], key, "-", "-", upd._now_utc_iso(), {"handedOver": None, "fixAttempts": None})
+            ctx = read_ctx(ctx_file)
         keep = True
         return {"ready": True, "token": token, "notes": notes, "args": {
             "taskId": key, "worktreePath": root.as_posix(), "completedSteps": ctx.get("completedSteps") or [],

@@ -82,7 +82,7 @@ python3 "<scriptsDir>/auto-run.py" end <TASK-ID> --token <token> <<'JSON'
 <Workflow 반환 객체 JSON 그대로>
 JSON
 ```
-출력 `result`(결정 요청과, 테스트 작성 세션의 판정 뒤에도 남은 테스트 이견은 질문으로 바뀌어 `awaiting_answers`가 된다), `open`(답 없는 질문), `approveLine`, `notes`로 Step 5를 한다. `runLog`가 `false`면 경고 한 줄만 남긴다(loop가 부른 경우 loop가 대신 기록한다).
+출력 `result`(결정 요청, 테스트 작성 세션의 판정 뒤에도 남은 테스트 이견, 검증 미통과로 끝난 결과는 질문으로 바뀌어 `awaiting_answers`가 된다), `open`(답 없는 질문), `approveLine`, `notes`로 Step 5를 한다. `runLog`가 `false`면 경고 한 줄만 남긴다(loop가 부른 경우 loop가 대신 기록한다).
 
 `scriptPath must be a script path this tool returned, or a file you can already read …`로 거부되면 플러그인 경로가 워킹 디렉터리에 없는 것이다. 등록하고 `{"status":"aborted","reason":"Workflow 경로 거부"}`로 `end`를 실행한 뒤 중단한다(재시도하지 않는다 — settings는 세션 시작 시 읽힌다):
 
@@ -156,30 +156,14 @@ diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰�
 해결 후 재실행하거나 해당 단계를 직접 실행하세요: /jira-task <단계> <TASK-ID>
 ```
 
-**`scope_shortfall`**:
+**`handed_over`** — 검증을 통과하지 못해 올라간 질문에 작업 담당자가 "직접 본다"고 답했다:
 ```
-❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 <acUnmet>/<acTotal>, Critical <criticalCount>건<issueResolved가 unresolved면 ", 이슈 미해결"> (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)
-<unmet 목록>
-단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. 선택지:
-1. 계획을 고친다 — plan.md·spec.md 수정 후 재승인 (수용 조건을 바꾸면 spec도 다시 승인받습니다)
-2. 직접 구현을 보완한다 → `/jira-task verify <TASK-ID>`
-3. 작업을 나눈다 — 미충족 범위를 새 이슈로
-```
-
-**`fix_unconverged`**:
-```
-❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트(직전 검증이 검사 실패면 검사 명령까지)로 수렴하지 않았습니다 (inner loop <innerLoopIterations>회)
-마지막 센서 출력: <sensorSummary>
-worktree에서 직접 고친 뒤: /jira-task verify <TASK-ID>
-```
-
-**`fix_exhausted`**:
-```
-❌ Auto 모드 중단: 검증을 2회 수정 후에도 통과하지 못했습니다.
-미해결: <unmet 목록>
+⏹ 작업 담당자가 직접 보기로 했습니다 — <TASK-ID>
 검증 결과: work/<TASK-ID>/evidence/verification.md (L1은 PR 본문)
-직접 고친 뒤 다시 실행하거나, 고칠 것을 Jira 이슈 코멘트나 PR에 `FIX <고칠 것>`으로 남기거나 여기서 알려 주시면 수정부터 이어 갑니다. 그냥 다시 실행하면 검증만 한 번 더 합니다.
+직접 고쳐 커밋한 뒤 다시 실행하면 처음부터 검증합니다. 고칠 것을 Jira 이슈 코멘트나 PR에 `FIX <고칠 것>`으로 남기거나 여기서 알려 주시면 수정부터 이어 갑니다.
 ```
+
+검증을 통과하지 못한 채 끝난 실행(수정 2회 뒤에도 미통과, 수정이 검사로 수렴하지 않음, 이슈 미해결)은 남은 항목과 함께 "한 번 더 고칠까요" 질문이 되어 `awaiting_answers`로 온다.
 
 ## 재개
 
