@@ -4,6 +4,7 @@
 """
 
 import importlib.util
+import os
 import subprocess
 import tempfile
 import unittest
@@ -194,6 +195,11 @@ class BackgroundTest(CacheTest):
         pid = m.start(self.root, 60, False)[1]["pid"]
         self.assertEqual(m.cancel(self.root)[1]["status"], "cancelled")
         for _ in range(50):
+            if os.name != "nt":   # 이 테스트가 부모라, 거두지 않으면 끝난 프로세스가 살아 있는 것으로 보인다
+                try:
+                    os.waitpid(pid, os.WNOHANG)
+                except ChildProcessError:
+                    pass
             if not m.pid_alive(pid):
                 break
             __import__("time").sleep(0.1)

@@ -46,7 +46,7 @@ test('L1: start → test-write → impl → verify, 단계마다 새 codex exec,
   assert.equal(r.code, 0, r.out)
   assert.deepEqual(r.calls.map((c) => c.step), ['start', 'test-write', 'impl', 'verify'])
   for (const c of r.calls) {
-    assert.equal(path.resolve(c.cd), path.resolve(d))
+    assert.equal(fs.realpathSync.native(c.cd), fs.realpathSync.native(d))   // Windows 임시 경로는 짧은 이름(RUNNER~1)으로 올 수 있다
     assert.ok(c.schemaStrict)
     assert.ok(c.argv.includes('danger-full-access'))
     assert.match(c.prompt, /\$jira-task-/)
