@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Changed
+- hands-on 문서와 자동 실행 가이드를 0.97.2 기준으로 맞췄다. `jira-auto` 명령을 만드는 방법(Windows PowerShell, macOS zsh)과 시작 카드 설명을 넣었다.
+
 ## [0.97.2] - 2026-12-19
 
 ### Fixed

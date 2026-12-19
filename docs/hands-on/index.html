@@ -140,7 +140,7 @@ code{font-family:var(--mono);font-size:13.5px;background:var(--code);padding:0 4
     <dl class="meta">
       <dt>대상</dt><dd>대화형 LLM 서비스 사용 경험만 있는 개발자</dd>
       <dt>목표</dt><dd>Jira 이슈를 agent에 위임하여 PR 병합까지 완료</dd>
-      <dt>기준 버전</dt><dd>플러그인 v0.97.0</dd>
+      <dt>기준 버전</dt><dd>플러그인 v0.97.2</dd>
     </dl>
     <ul class="legend">
       <li><span class="sw" style="--c:var(--harness)"></span>agent 수행</li>
@@ -438,7 +438,22 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
       </table>
     </div>
     <p class="note"><b>생략 가능한 경우</b>단일 이슈 대화식 실행(auto가 명세 단계에서 동일 질의 수행), loop 실행(등급 확정 직후 순서에 포함)</p>
-    <p class="note"><b>무인 실행 절차</b>대화 세션에서 작업 착수(등급 확정)와 사전 질의 완료 후 터미널에서 <code>node &lt;plugin&gt;/scripts/auto-claude.js PROJ-13</code> 실행. 무인 실행 중 발생한 질의는 Jira 코멘트로 게시되며, 실행기가 응답 등록을 확인한 뒤 속행</p>
+    <p class="note"><b>무인 실행 절차</b>대화 세션에서 작업 착수(등급 확정)와 사전 질의 완료 후 터미널에서 <code>jira-auto PROJ-13</code> 실행. 무인 실행 중 발생한 질의는 Jira 코멘트로 게시되며, 실행기가 응답 등록을 확인한 뒤 속행</p>
+    <div class="scroll">
+      <table class="lab">
+        <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
+        <tbody>
+          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function jira-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-claude.js" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>설치된 플러그인 중 최고 버전의 실행기 호출. 플러그인 업데이트 후 수정 불필요. 반영: <code>. $PROFILE</code></td></tr>
+          <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>jira-auto() {
+  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/jira-integration/*/scripts/auto-claude.js(Nn))
+  (( ${#scripts} )) || { echo "jira-integration 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
+  node "${scripts[-1]}" "$@"
+}</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>jira-auto</code> 단독 입력 시 사용법 오류 출력이면 설정 완료</td></tr>
+          <tr><th class="ag">실행</th><td><div class="cmd"><pre>jira-auto PROJ-13</pre></div></td><td>시작 카드 출력: 플러그인 이름·버전, 작업·등급, 다음 단계, 완료 단계, 브랜치, worktree, 실행 설정. 이후 단계 시작·결과, 신규 커밋, 실행별 시간·비용 출력</td></tr>
+          <tr><th class="hu">응답</th><td>Jira 코멘트로 질의 응답, PR에서 승인</td><td>실행기가 120초 간격으로 확인 후 속행. Ctrl+C 종료 후 동일 명령으로 재개 가능</td></tr>
+        </tbody>
+      </table>
+    </div>
     <p class="note"><b>사전 위임</b>질의 게시 후 이슈 코멘트 <code>DELEGATE defaultable</code> 기록 시 해당 시점까지의 <code>defaultable</code> 질의는 제안안으로 진행. 위험 신호 포함 이슈는 미적용</p>
   </section>
 
