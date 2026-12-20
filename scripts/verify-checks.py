@@ -224,21 +224,23 @@ def _exec(bash: str, command: str, root: Path, timeout: int) -> tuple[int | None
     start = time.monotonic()
     # 시간 초과 때 자식(pnpm·vitest·테스트 컨테이너 클라이언트)까지 끝내려고 새 프로세스 그룹으로 띄운다
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-    p = _current = subprocess.Popen([bash, "-e", "-c", command], cwd=root, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
-    timed_out = False
-    try:
-        stdout, _ = p.communicate(timeout=timeout or None)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _kill_tree(p)
+    # 출력은 파일로 받는다. 파이프면 시간 초과 뒤 남은 자식이 쥐고 있는 동안 읽지 못해 출력을 버리게 된다
+    with tempfile.TemporaryFile() as log:
+        p = _current = subprocess.Popen([bash, "-e", "-c", command], cwd=root, stdout=log, stderr=subprocess.STDOUT, **group)
+        timed_out = False
         try:
-            stdout, _ = p.communicate(timeout=30)
+            p.wait(timeout=timeout or None)
         except subprocess.TimeoutExpired:
-            p.kill()
-            stdout = ""
-    _current = None
-    return (None if timed_out else p.returncode), stdout or "", timed_out, round(time.monotonic() - start)
+            timed_out = True
+            _kill_tree(p)
+            try:
+                p.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        _current = None
+        log.seek(0)
+        stdout = log.read().decode("utf-8", errors="replace")
+    return (None if timed_out else p.returncode), stdout, timed_out, round(time.monotonic() - start)
 
 
 def run(root: Path, timeout: int = DEFAULT_TIMEOUT, require_clean: bool = False, dry: bool = False) -> tuple[int, dict]:
@@ -405,6 +407,9 @@ def start(root: Path, timeout: int, require_clean: bool) -> tuple[int, dict]:
         return run(root, timeout, require_clean)
     run_file, result_file = state
     pid = _running(run_file)
+    if pid and timeout and time.time() - (_read_cache(run_file).get("at") or 0) > timeout + 120:
+        cancel(root)   # 제한 시간을 넘기고도 남은 실행(절전 뒤 등)은 이어받지 않고 새로 띄운다
+        pid = None
     if pid:
         return 0, {"status": "started", "pid": pid}
     code, out = run(root, timeout, require_clean, dry=True)
@@ -421,7 +426,7 @@ def start(root: Path, timeout: int, require_clean: bool) -> tuple[int, dict]:
             p = subprocess.Popen(args, cwd=root, creationflags=flags, **io)
     else:
         p = subprocess.Popen(args, cwd=root, start_new_session=True, **io)
-    run_file.write_text(json.dumps({"pid": p.pid}), encoding="utf-8")
+    run_file.write_text(json.dumps({"pid": p.pid, "at": time.time()}), encoding="utf-8")
     return 0, {"status": "started", "pid": p.pid}
 
 

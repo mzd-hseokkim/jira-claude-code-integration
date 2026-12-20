@@ -298,6 +298,11 @@ class AutoRunTest(unittest.TestCase):
         self.assertEqual(args["fixItems"], ["AC-02 취소 권한", "lint 1건", "작업 담당자: 권한 검사는 서비스에서"])
         self.assertEqual(args["fixAttempts"], 0)
 
+    def test_stuck_answer_in_own_words_becomes_a_fix_item(self):
+        self.stuck()
+        self.answer("권한 검사를 서비스로 옮겨서 고쳐")
+        self.assertEqual(self.begin()["args"]["fixItems"][-1], "작업 담당자: 권한 검사를 서비스로 옮겨서 고쳐")
+
     def test_stuck_answer_hand_over_ends_the_run(self):
         self.stuck()
         self.answer("직접 본다")

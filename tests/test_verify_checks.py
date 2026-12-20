@@ -4,9 +4,11 @@
 """
 
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -180,6 +182,26 @@ class BackgroundTest(CacheTest):
         code, out = m.wait(self.root, 60, False)
         self.assertEqual((code, out["status"]), (1, "fail"))
         self.assertIn("boom", out["outputTail"])
+
+    def test_start_does_not_adopt_a_run_older_than_the_timeout(self):
+        self.write_agents("sleep 30; echo x >> runs")
+        old = m.start(self.root, 60, False)[1]["pid"]
+        run_file = m._state(self.root)[0]
+        run_file.write_text(json.dumps({"pid": old, "at": time.time() - 3600}), encoding="utf-8")   # 절전 뒤처럼 오래된 실행
+        new = m.start(self.root, 60, False)[1]["pid"]
+        self.assertNotEqual(new, old)
+        m.cancel(self.root)
+        for _ in range(50):   # 임시 폴더를 지우기 전에 띄운 실행이 끝나기를 기다린다
+            for pid in (old, new):
+                if os.name != "nt":
+                    try:
+                        os.waitpid(pid, os.WNOHANG)
+                    except ChildProcessError:
+                        pass
+            if not m.pid_alive(old) and not m.pid_alive(new):
+                break
+            time.sleep(0.1)
+        self.assertFalse(m.pid_alive(old))
 
     def test_wait_without_start_runs_it(self):
         self.assertEqual(m.wait(self.root, 60, False)[1]["status"], "pass")

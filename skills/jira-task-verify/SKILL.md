@@ -41,12 +41,12 @@ allowed-tools:
 
 ### Step 1.5: 검사 실행 (스크립트 판정)
 
-검사 통과 여부는 스크립트의 exit code로 정한다. 명령은 프로젝트 `AGENTS.md`가 정한다(표준 ai-kit의 "## 검사"). 세 번에 나눠 부른다 — 값싼 검사로 일찍 멈추고, 전체 검사는 띄워 둔 채 Step 2를 하고, Step 2가 끝나면 결과를 받는다.
+검사 통과 여부는 스크립트의 exit code로 정한다. 명령은 프로젝트 `AGENTS.md`가 정한다(표준 ai-kit의 "## 검사"). 세 번에 나눠 부른다 — 값싼 검사로 일찍 멈추고, 전체 검사는 띄워 둔 채 Step 2를 하고, Step 2가 끝나면 결과를 받는다. 출력(JSON 한 줄)은 파일로 받지 않고 그대로 읽는다.
 ```bash
-python3 "<scripts>/verify-checks.py" "<worktree>" --quick > "<scratchpad>/verify-quick.json"; echo "exit=$?"                      # 1) 빠른 검사
-python3 "<scripts>/verify-checks.py" "<worktree>" --require-clean --start > "<scratchpad>/verify-checks.json"; echo "exit=$?"   # 2) 전체 검사를 띄운다 (바로 돌아온다)
+python3 "<scripts>/verify-checks.py" "<worktree>" --quick; echo "exit=$?"                      # 1) 빠른 검사
+python3 "<scripts>/verify-checks.py" "<worktree>" --require-clean --start; echo "exit=$?"   # 2) 전체 검사를 띄운다 (바로 돌아온다)
 # … Step 2 …
-python3 "<scripts>/verify-checks.py" "<worktree>" --wait > "<scratchpad>/verify-checks.json"; echo "exit=$?"                      # 3) 결과를 받는다. Bash timeout 600000 (스크립트가 540초에 스스로 끝낸다)
+python3 "<scripts>/verify-checks.py" "<worktree>" --wait; echo "exit=$?"                      # 3) 결과를 받는다. Bash timeout 600000 (스크립트가 540초에 스스로 끝낸다)
 ```
 - 1)이 **exit 1**이면 2)와 Step 2를 하지 않는다. 아래 "exit 1 (`fail`) 코드 문제"로 처리한다. exit 0·2면 2)로.
 - 2)의 `status`가 `started`면 Step 2로 간다. 그 밖(`dirty`, `none`, 같은 트리로 이미 통과한 `pass`)이면 그 출력이 검사 결과다 — 3)을 부르지 않고 아래대로 처리한다.

@@ -75,7 +75,7 @@ test('직전 검증이 검사 명령 실패면 fix가 검사 명령을 센서로
 
   const open = run(worktree({ level: 'L1', completedSteps: ['start', 'test-write', 'impl'] }), 'checks-open')
   assert.deepEqual(open.calls.map((c) => c.step), ['verify', 'verify-fix'])
-  assert.match(open.out, /검사 명령 미통과 \(verify-checks\.py exit 1\)/)
+  assert.match(open.out, /답변 대기/)   // 수렴하지 못하면 남은 항목을 질문으로 올린다
 })
 
 test('직전 검증이 검사를 통과했으면 fix는 검사 명령을 돌리지 않는다', () => {

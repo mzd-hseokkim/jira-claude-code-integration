@@ -88,7 +88,7 @@ function main() {
   const cwd = input.cwd || process.cwd();
   for (const re of BODY_FILES) {
     for (const m of command.matchAll(re)) {
-      const raw = m[1] || m[2] || m[3];
+      const raw = m[1] || m[2] || (m[3] || '').replace(/[;&|)]+$/, '');
       if (raw === '-') continue; // stdin — heredoc이면 본문이 명령 안에 있다
       const file = resolveFile(cwd, raw);
       try {

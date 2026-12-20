@@ -187,6 +187,19 @@ test('verify: 빠진 테스트는 테스트 작성 세션이 더한 뒤 수정�
   assert.match(r.calls[3].prompt, /빠진 테스트를 더했다 \(def5678\)/)
 })
 
+test('verify-fix: 수렴했다고 보고하면 검사 명령을 다시 돌리지 않았어도 재검증으로 넘긴다', async () => {
+  const r = await run(IMPL_DONE, (step, _p, n) => (step !== 'verify' ? { ...fixed, checksExit: 1 }
+    : n === 1 ? verify({ checksPassed: false, criticalCount: 1 }, false, ['검사 실패: knip']) : verify({}, true)))
+  assert.equal(r.result.status, 'completed')
+  assert.deepEqual(r.steps, ['verify', 'verify-fix', 'verify'])
+})
+
+test('테스트 작성 세션을 부를 때 역할 표시 명령을 넘긴다', async () => {
+  const r = await run(IMPL_DONE, (step, _p, n) => (step === 'verify' ? (n === 1 ? unmetOne({ missingTests: ['AC-02 테스트 없음'] }) : verify({}, true))
+    : step === 'test-write' ? ruled({ disputeRuling: 'fixed', disputeCommit: 'def5678' }) : fixed))
+  assert.match(r.calls[1].prompt, /"activeRole":"test-writer"/)
+})
+
 test('verify-fix: 수정이 수렴하지 못하면 남은 항목을 같이 돌려준다', async () => {
   const r = await run(IMPL_DONE, (step) => (step === 'verify' ? unmetOne() : { ...fixed, converged: false, sensorSummary: 'lint 2건' }))
   assert.deepEqual([r.result.status, r.result.unmet, r.result.sensorSummary], ['fix_unconverged', ['AC-02'], 'lint 2건'])

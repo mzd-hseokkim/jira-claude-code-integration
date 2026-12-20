@@ -252,7 +252,8 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
                 # 사람이 고친 커밋이 생기면 다음 실행이 다시 검증하도록 지금 커밋을 적어 둔다
                 extra = {"handedOver": {"at": ts, "head": _git(Path(files[0]).parent, "rev-parse", "HEAD") or None}}
             else:
-                items = [*(q.get("items") or []), *([f"작업 담당자: {a['note']}"] if a.get("note") else [])]
+                said = [s for s in ("" if a["choice"] == first else a["choice"], a.get("note")) if s]   # 선택지 대신 직접 쓴 답도 고칠 것이다
+                items = [*(q.get("items") or []), *(f"작업 담당자: {s}" for s in said)]
                 items = list(dict.fromkeys([*((ctx.get("pendingFix") or {}).get("items") or []), *items]))
                 extra = {"fixAttempts": None, "handedOver": None, **({"pendingFix": {"items": items, "requestedAt": ts}} if items else {})}
         if q["artifact"] == "test-dispute" and a["choice"] == first:
@@ -285,7 +286,7 @@ def to_question(key: str, ctx_file: Path, result: dict, notes: list[str]) -> dic
         left = [str(u) for u in result.get("unmet") or []]
         artifact, lead, options = "verify-stuck", "검증을 통과하지 못했습니다. 한 번 더 고칠까요? — ", STUCK_OPTIONS
         detail = "\n".join([STUCK[status] + ".", *([f"마지막 검사 출력: {result['sensorSummary']}"] if result.get("sensorSummary") else []),
-                            *(f"- {u}" for u in left)])
+                            *(["고치려던 항목:"] if status == "fix_unconverged" and left else []), *(f"- {u}" for u in left)])
     else:
         artifact, field, lead, options = RULINGS[status]
         detail = str(result.get(field) or "사유 미보고").strip()

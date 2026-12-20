@@ -430,7 +430,7 @@ test('H6: 답·위임 줄, 변수로 채운 승인 줄, 읽지 못한 본문 파
     'gh pr comment 7 --body-file missing.md', 'gh pr comment 7 --body-file "$BODY"', 'curl -X POST https://x -d @missing.json']) {
     assert.equal(a(c), 'deny', c);
   }
-  for (const c of ['gh pr comment 7 --body "Q-01은 2번으로 답을 받았습니다"', 'gh pr comment 7 --body-file ok.md',
+  for (const c of ['gh pr comment 7 --body "Q-01은 2번으로 답을 받았습니다"', 'gh pr comment 7 --body-file ok.md', 'gh pr comment 7 --body-file ok.md; echo done',
     `gh pr comment 7 --body-file "${path.join(d, 'ok.md')}"`, 'gh pr create --draft --title x --body-file ok.md',
     'gh api repos/o/r/pulls -F draft=true -f title=x', 'gh pr comment 7 --body-file -',
     "cat > new.md <<'EOF'\n## 계획 요약\nEOF\ngh pr comment 7 --body-file new.md",

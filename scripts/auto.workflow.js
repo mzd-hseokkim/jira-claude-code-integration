@@ -331,7 +331,8 @@ if (!done.has('test-write')) {
 const MAX_RULINGS = 3
 // 구현·수정 세션은 테스트 파일을 못 쓴다 — 테스트 이견과 빠진 테스트는 테스트 작성 세션에 넘긴다
 async function testSession(lines) {
-  const t = await runStage('test-write', 'sonnet', skillStagePrompt('test-write', lines.join('\n')), 'Test-write', DISPUTE_SCHEMA)
+  const role = `   테스트 파일을 쓰기 전에 역할을 표시한다(Skill Step 0의 3): \`python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"test-writer"}'\`. 끝낼 때 activeRole을 null로 지운다.`
+  const t = await runStage('test-write', 'sonnet', skillStagePrompt('test-write', [...lines, role].join('\n')), 'Test-write', DISPUTE_SCHEMA)
   if (t.decision) return { stop: awaitDecision('test-write', t.decision) }
   if (t.awaitingAnswers) return { stop: awaitAnswers('test-write') }
   if (!t.ok) return { stop: abort('test-write', t.reason, t.retryable) }
@@ -559,11 +560,11 @@ while (!done.has('verify')) {
   if (!f.ok) return abort('verify-fix', f.reason, f.retryable)
   fixedNow = true
   innerLoopIterations += f.r.innerLoopIterations || 0
-  const checksOpen = checksFailed && f.r.checksExit !== 0
-  if (!f.r.converged || checksOpen) {
+  // 수렴했다고 보고했으면 검사 명령을 다시 돌리지 않았어도 재검증이 판정한다 — 재검증은 fixAttempts 상한 안에서만 돈다
+  if (!f.r.converged) {
     return {
       status: 'fix_unconverged', metrics: m, unmet: fixList, fixAttempts, innerLoopIterations,
-      sensorSummary: f.r.sensorSummary || (checksOpen ? `검사 명령 미통과 (verify-checks.py exit ${f.r.checksExit ?? '미실행'})` : null),
+      sensorSummary: f.r.sensorSummary || null,
       ...base(),
     }
   }
