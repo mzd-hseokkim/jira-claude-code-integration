@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.99.1-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.99.2-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -113,7 +113,7 @@ L3: start → approach(intent) → [제품 책임자] → approach(spec) → [�
 
 ### 단계 루프 (`auto`)
 
-한 태스크를 **다음 사람 게이트까지** 진행합니다. L2·L3는 승인자가 다른 사람이고 승인 전이면 approach 뒤에서, 본인이 승인자거나 승인 뒤면 verify 통과("리뷰 요청 준비됨")에서 멈춥니다. 각 단계는 **새 sub-agent**로 실행되어 test-write·impl·verify가 서로 다른 컨텍스트에서 돕니다 (start: haiku / approach: opus / test-write·impl: sonnet / verify: opus, L1은 sonnet).
+한 태스크를 **다음 사람 게이트까지** 진행합니다. L2·L3는 승인자가 다른 사람이고 승인 전이면 approach 뒤에서, 본인이 승인자거나 승인 뒤면 verify 통과("리뷰 요청 준비됨")에서 멈춥니다. 각 단계는 **새 sub-agent**로 실행되어 test-write·impl·verify가 서로 다른 컨텍스트에서 돕니다 (start: haiku / approach: opus / test-write: opus / impl: sonnet / verify: opus — L1은 test-write·verify도 sonnet).
 
 - **검증 판정**: 검증 세션은 "증거를 열어보기 전엔 전부 미충족"(Default-FAIL)으로 판정합니다. AC별 판정 수와 Critical 건수가 구조화된 값으로 나오고, 게이트는 이 값을 코드로 판정합니다. 통과 = 미충족 0, 검사 통과, Critical 0, 이슈 해결이 "미해결" 아님.
 - **이슈 해결 판정**: 수용 조건을 모두 충족해도 이슈가 고쳐졌다는 뜻은 아닙니다. 검증 세션이 이슈의 재현 절차·기대 동작과 대조해 해결/미해결/미확인/해당 없음을 따로 냅니다. 재현을 실제로 밟은 증거(e2e·실행 로그·캡처)가 있어야 "해결"이고, 외부 성질을 대역으로 꾸민 테스트는 증거가 아닙니다. "미확인"이면 결과가 "검증 통과 — 이슈 해결 미확인"으로 나오고, 완료 요약 첫 줄에 "이슈 재현은 사람이 확인해야 합니다"가 나옵니다.

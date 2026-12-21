@@ -33,7 +33,7 @@ node "<scriptsDir>/auto-codex.js" <TASK-ID>
 
 어느 단계든 사람 확인이 필요하면 질문을 남기고 답변 대기로 멈춘다. 답이 오면 그 단계부터 이어 간다. `--no-ask`(loop가 붙인다)면 launcher도 묻지 않고 반환한다 — loop가 여러 태스크의 질문을 모아 한 번에 묻는다.
 
-- 단계마다 새 sub-agent라 test-write / impl / verify는 서로 다른 컨텍스트다. 모델: start haiku / approach opus / test-write·impl·fix sonnet / verify opus(L1 sonnet).
+- 단계마다 새 sub-agent라 test-write / impl / verify는 서로 다른 컨텍스트다. 모델: start haiku / approach opus / test-write opus(L1 sonnet) / impl·fix sonnet / verify opus(L1 sonnet).
 - draft 해제·머지·done은 포함하지 않는다(사람 몫, 외부 공개 행위).
 - 설계: `tasks/sdlc-alignment-design.md` §8, triage 근거: `skills/jira-task-auto/refs/review-wrapper.md`.
 

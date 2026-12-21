@@ -12,7 +12,7 @@ async function run(args, handler) {
   const calls = []
   const agent = async (prompt, opts) => {
     const step = opts.label.split(':')[0]
-    calls.push({ step, prompt })
+    calls.push({ step, prompt, model: opts.model })
     return handler(step, prompt, calls.filter((c) => c.step === step).length)
   }
   const fn = new AsyncFunction('args', 'agent', 'log', 'phase', SRC)
@@ -92,6 +92,15 @@ for (const step of ['start', 'approach', 'test-write', 'impl', 'verify']) {
     assert.deepEqual([both.result.status, both.result.decision], ['awaiting_answers', undefined])
   })
 }
+
+test('test-write: L2·L3는 opus, L1은 sonnet으로 쓰고 구현은 sonnet이다', async () => {
+  const models = async (level) => {
+    const r = await run({ level, completedSteps: ['start', 'approach'] }, (step) => (step === 'verify' ? verify({}, true) : ok(step, { gateStatus: level === 'L1' ? 'not_required' : 'approved' })))
+    return Object.fromEntries(r.calls.map((c) => [c.step, c.model]))
+  }
+  assert.deepEqual(await models('L3'), { 'test-write': 'opus', impl: 'sonnet', verify: 'opus' })
+  assert.deepEqual(await models('L1'), { 'test-write': 'sonnet', impl: 'sonnet', verify: 'sonnet' })
+})
 
 test('test-write: L1은 승인 확인 없이 진행한다', async () => {
   const r = await run({ level: 'L1', completedSteps: ['start'] }, (step) => (step === 'verify' ? verify({}, true) : ok(step, { gateStatus: 'not_required' })))

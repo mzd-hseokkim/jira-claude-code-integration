@@ -295,10 +295,13 @@ if (stopAfter === 'approach') return { status: 'plan_ready', stage: 'approach', 
 
 // ---------- 3. test-write — L2·L3는 여기서 sdlc-gate로 plan 승인을 확인한다 ----------
 
+// 테스트가 틀리면 구현 세션이 고칠 수 없어 이견·질문으로 번진다 — L2·L3는 verify처럼 opus로 쓴다
+const testModel = () => (level === 'L1' ? 'sonnet' : 'opus')
+
 if (!done.has('test-write')) {
   const g = await runStage(
     'test-write',
-    'sonnet',
+    testModel(),
     skillStagePrompt('test-write', [
       `3. Skill Step 0의 sdlc-gate.py 결과를 gateStatus로 반환하라: exit 0 → "approved", exit 1 → "not_approved", exit 2 → "error", L1 → "not_required", context에 planApproval이 이미 있어 확인을 건너뛰었으면 "approved".`,
       `   not_approved·error면 운영 코드도 테스트도 쓰지 말고 result=failed로 반환하고, 스크립트 출력의 사유·승인자·howto를 gateDetail에 2줄 이내로 적어라.`,
@@ -332,7 +335,7 @@ const MAX_RULINGS = 3
 // 구현·수정 세션은 테스트 파일을 못 쓴다 — 테스트 이견과 빠진 테스트는 테스트 작성 세션에 넘긴다
 async function testSession(lines) {
   const role = `   테스트 파일을 쓰기 전에 역할을 표시한다(Skill Step 0의 3): \`python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"test-writer"}'\`. 끝낼 때 activeRole을 null로 지운다.`
-  const t = await runStage('test-write', 'sonnet', skillStagePrompt('test-write', [...lines, role].join('\n')), 'Test-write', DISPUTE_SCHEMA)
+  const t = await runStage('test-write', testModel(), skillStagePrompt('test-write', [...lines, role].join('\n')), 'Test-write', DISPUTE_SCHEMA)
   if (t.decision) return { stop: awaitDecision('test-write', t.decision) }
   if (t.awaitingAnswers) return { stop: awaitAnswers('test-write') }
   if (!t.ok) return { stop: abort('test-write', t.reason, t.retryable) }
