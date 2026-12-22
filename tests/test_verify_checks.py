@@ -168,6 +168,17 @@ class CacheTest(unittest.TestCase):
 class BackgroundTest(CacheTest):
     """전체 검사를 따로 띄우고 결과를 받는다. 띄운 것이 없어도 --wait는 결과를 낸다."""
 
+    def tearDown(self):
+        # Windows: 취소한 실행의 자식(bash·sleep 30)이 폴더를 cwd로 잡고 있는 동안은 지울 수 없다
+        deadline = time.monotonic() + 40
+        while True:
+            try:
+                return self._d.cleanup()
+            except PermissionError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+
     def test_start_then_wait_returns_the_result_and_caches_it(self):
         code, out = m.start(self.root, 60, False)
         self.assertEqual((code, out["status"]), (0, "started"))
