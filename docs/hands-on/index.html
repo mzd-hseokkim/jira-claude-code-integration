@@ -102,8 +102,10 @@ thead th,tbody th{background:var(--band);font-weight:700}
 tbody th{white-space:nowrap}
 tbody th.ag{box-shadow:inset 4px 0 0 var(--harness)}
 tbody th.hu{box-shadow:inset 4px 0 0 var(--human)}
-table.lab{min-width:760px}
-table.lab td:nth-child(2){width:46%}
+table.lab{min-width:760px;table-layout:fixed}
+table.lab thead th:nth-child(1){width:136px}
+table.lab thead th:nth-child(2){width:46%}
+table.lab td{overflow-wrap:anywhere}
 
 .cmd{display:flex;align-items:stretch;background:var(--code);border:1px solid var(--line);min-width:0}
 .cmd pre{flex:1;margin:0;padding:7px 10px;font-family:var(--mono);font-size:13.5px;line-height:1.6;overflow-x:auto;white-space:pre}
@@ -375,7 +377,7 @@ npm test
 claude</pre></div></td><td>이후 단계의 실행 위치</td></tr>
           <tr><th class="ag">4</th><td><div class="cmd"><pre>/jira-task test-write</pre></div></td><td><code>test(PROJ-12)</code> 커밋. 테스트와 의도한 동작의 일치 여부</td></tr>
           <tr><th class="ag">5</th><td><div class="cmd"><pre>/jira-task impl</pre></div></td><td>GitHub draft PR 생성</td></tr>
-          <tr><th class="ag">6</th><td><div class="cmd"><pre>/jira-task verify</pre></div></td><td>판정 “검증 통과”. “이슈 해결 미확인” 시 재현 절차 직접 수행</td></tr>
+          <tr><th class="ag">6</th><td><div class="cmd"><pre>/jira-task verify</pre></div></td><td>판정 “검증 통과”. 실행 근거 없이 코드 판독만 거친 수용 조건은 “미확인”으로 판정되므로 직접 확인. “이슈 해결 미확인” 시 재현 절차 직접 수행</td></tr>
           <tr><th class="hu">7</th><td><div class="cmd"><pre>gh pr ready &lt;PR 번호&gt;</pre></div></td><td>작업 담당자의 결과 검토(diff, 검증 판정) 후 draft 해제. 코드 오너의 코드 리뷰 후 병합. 수정 사항은 PR 코멘트 <code>FIX &lt;수정 내용&gt;</code> 기록 후 <code>/jira-task auto PROJ-12</code></td></tr>
           <tr><th class="ag">8</th><td><div class="cmd"><pre>/jira-task done PROJ-12
 /jira-task clean PROJ-12</pre></div></td><td>Jira 완료 전환. 작업 폴더 수동 삭제 금지</td></tr>
@@ -406,7 +408,7 @@ claude</pre></div></td><td>이후 단계의 실행 위치</td></tr>
           <tr><th class="ag">1</th><td><div class="cmd"><pre>/jira-task start PROJ-13</pre></div></td><td>등급 L2 확정 후 작업 폴더에서 Claude Code 실행</td></tr>
           <tr><th class="ag">2</th><td><div class="cmd"><pre>/jira-task auto PROJ-13</pre></div></td><td><code>work/PROJ-13/spec.md</code>, <code>plan.md</code>, draft PR</td></tr>
           <tr><th class="hu">3</th><td>선택지형 질의 최대 3건. 첫 선택지가 agent 제안안. 응답 즉시 속행</td><td><code>spec.md</code>의 수용 조건(AC-01…)과 “결정 사항” 검토</td></tr>
-          <tr><th class="ag">4</th><td>자동 진행. “리뷰 요청 준비됨”에서 정지</td><td><code>evidence/verification.md</code>의 수용 조건별 판정</td></tr>
+          <tr><th class="ag">4</th><td>자동 진행. “리뷰 요청 준비됨”에서 정지</td><td><code>evidence/verification.md</code>의 수용 조건별 판정과 “직접 확인할 것”. 검증 미통과 시 최대 2회 자동 수정·재검증, 이후 잔여 항목은 질의로 전환</td></tr>
           <tr><th class="hu">5</th><td>실습 1의 7~8단계와 동일</td><td>수정 사항은 Jira 코멘트 또는 PR 코멘트에 <code>FIX &lt;수정 내용&gt;</code> 기록 후 auto 재실행. 중단 시 동일 명령 재실행으로 속행</td></tr>
         </tbody>
       </table>
@@ -449,7 +451,7 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
   (( ${#scripts} )) || { echo "jira-integration 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
   node "${scripts[-1]}" "$@"
 }</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>jira-auto</code> 단독 입력 시 사용법 오류 출력이면 설정 완료</td></tr>
-          <tr><th class="ag">실행</th><td><div class="cmd"><pre>jira-auto PROJ-13</pre></div></td><td>시작 카드 출력: 플러그인 이름·버전, 작업·등급, 다음 단계, 완료 단계, 브랜치, worktree, 실행 설정. 이후 단계 시작·결과, 신규 커밋, 실행별 시간·비용 출력</td></tr>
+          <tr><th class="ag">실행</th><td><div class="cmd"><pre>jira-auto PROJ-13</pre></div></td><td>시작 카드 출력: 플러그인 이름·버전, 작업·등급, 다음 단계, 완료 단계, 브랜치, worktree, 실행 설정. 이후 단계 시작·결과, 커밋 전 작업 파일, 신규 커밋, 실행별 시간·비용 출력. 종료 시 수용 조건 충족·미확인 수치, Warning 건수, “직접 확인할 것” 출력</td></tr>
           <tr><th class="hu">응답</th><td>Jira 코멘트로 질의 응답, PR에서 승인</td><td>실행기가 120초 간격으로 확인 후 속행. Ctrl+C 종료 후 동일 명령으로 재개 가능</td></tr>
         </tbody>
       </table>
@@ -504,7 +506,7 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
         <div class="rp"><b>3. draft 해제 대기</b><code>PROJ-21 · AC 4/4 충족</code><span>조치: 검토 후 draft 해제. 수정 사항은 PR에 FIX 기재</span></div>
         <div class="rp"><b>4. 질문 답변 대기</b><code>PROJ-25 · Q-01</code><span>조치: 세션 응답 또는 Jira 코멘트 ANSWER</span></div>
         <div class="rp"><b>7. 수정 요청 있음</b><code>PROJ-20 · PR #29</code><span>조치: loop build 실행</span></div>
-        <div class="rp"><b>8. 격리</b><code>PROJ-23 · 수정 한도 도달</code><span>조치: verification.md 확인 후 FIX 기재 또는 계획 변경</span></div>
+        <div class="rp"><b>8. 격리</b><code>PROJ-23 · 검증 미통과, “직접 본다” 응답</code><span>조치: verification.md 확인 후 FIX 기재 또는 직접 수정 후 재검증</span></div>
       </div>
       <figcaption>그림 7. 조치 사항 리포트의 주요 항목(예시). 해당 건이 없는 항목은 생략되며 5번은 구현 준비됨, 6번은 실행 중</figcaption>
     </figure>
@@ -581,7 +583,8 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
           <tr><td>검증 시간 초과</td><td>검사 명령 9분 초과</td><td>AGENTS.md 검사 명령 범위 축소</td></tr>
           <tr><td>검증 후 수정 커밋 차단</td><td>검증 대상과 내용 불일치</td><td>Jira 코멘트 또는 PR 코멘트에 <code>FIX &lt;수정 내용&gt;</code> 기록 후 auto 또는 loop 재실행</td></tr>
           <tr><td><code>FIX</code> 코멘트 미반영</td><td>미인정 계정(팀 이름으로만 등재된 코드 오너 포함), 인용·코드 블록 내 기재, 답글이 달린 코멘트의 사후 수정</td><td>인정 계정으로 신규 코멘트 기재</td></tr>
-          <tr><td>“질문 답변 대기” 정지</td><td>사용자 결정 사항 발생(명세 질의, 테스트 이견, 계획 변경 요청)</td><td>세션 응답 또는 Jira 코멘트 <code>ANSWER Q-01 2</code> 기록 후 동일 명령 재실행</td></tr>
+          <tr><td>“질문 답변 대기” 정지</td><td>사용자 결정 사항 발생(명세 질의, 테스트 이견, 계획 변경 요청, 검증 미통과)</td><td>세션 응답 또는 Jira 코멘트 <code>ANSWER Q-01 2</code> 기록 후 동일 명령 재실행</td></tr>
+          <tr><td>검증 미통과 질의 수신</td><td>자동 수정 2회 후 미통과, 수정 후 검사 실패, 이슈 “미해결” 판정</td><td>“한 번 더 고친다” 응답 시 잔여 항목과 응답 메모를 반영하여 재수정. “직접 본다” 응답 시 자동 실행 종료, 직접 수정·커밋 후 auto 재실행 시 처음부터 검증</td></tr>
           <tr><td>Jira 응답 미반영</td><td>응답자가 작업 담당자 또는 승인자 표의 Jira 계정 병기자가 아님, 형식 불일치</td><td>승인자 표에 <code>@계정 (jira: accountId)</code> 병기 후 기본 브랜치 반영, 형식에 맞춰 재응답</td></tr>
           <tr><td>“중단 · 다시 실행 가능” 종료</td><td>사용량 한도, 네트워크 오류, sub-agent 비정상 종료</td><td>일정 시간 경과 후 동일 명령 재실행. 3회 연속 시 원인 조사</td></tr>
           <tr><td>“실행 중” 즉시 종료</td><td>동일 이슈를 다른 세션이 실행 중</td><td>선행 실행 종료 대기</td></tr>
