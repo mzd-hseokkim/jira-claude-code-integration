@@ -154,9 +154,14 @@ def load_context(root: Path) -> dict:
         return {}
 
 
+def landing_branch(ctx: dict) -> str:
+    """승인자를 읽고 머지를 판정하는 브랜치. jira-auto-loop의 하위작업은 baseBranch가 통합 브랜치라 기본 브랜치를 따로 적는다."""
+    return ctx.get("landingBranch") or ctx.get("baseBranch") or "main"
+
+
 def base_agents(root: Path | str, ctx: dict) -> tuple[str, list[str]]:
     """base 브랜치의 AGENTS.md → (본문, 경고). 작업 브랜치에서 고친 승인자 표로 승인하지 못하게 한다."""
-    base = ctx.get("baseBranch") or "main"
+    base = landing_branch(ctx)
     for ref in (f"origin/{base}", base):
         if _run(["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], str(root)).returncode != 0:
             continue
@@ -218,7 +223,7 @@ def parse_codeowners(root: Path) -> list[str]:
 
 def base_codeowners(root: Path | str, ctx: dict) -> list[str]:
     """base 브랜치의 CODEOWNERS 계정. 작업 브랜치에서 고친 목록은 쓰지 않는다."""
-    base = ctx.get("baseBranch") or "main"
+    base = landing_branch(ctx)
     for ref in (f"origin/{base}", base):
         for rel in CODEOWNERS:
             p = _run(["git", "show", f"{ref}:{rel}"], str(root))
@@ -533,7 +538,8 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
 
     agents_md, warnings = base_agents(root, ctx)
     table = parse_approver_table(agents_md)
-    allowed, warns = approvers_for(artifact, risk, table, pr_author, parse_codeowners(root))
+    allowed, warns = approvers_for(artifact, risk, table, pr_author,
+                                   base_codeowners(root, ctx) if ctx.get("landingBranch") else parse_codeowners(root))
     warnings += warns
     files = target_files(key, artifact, level)
     spec_file = next((f for f in files if f.endswith("spec.md")), None)
@@ -617,7 +623,7 @@ def pr_state(key: str) -> dict:
         return {"state": "none"}
     st = (pr.get("state") or "").upper()
     state = {"MERGED": "merged", "CLOSED": "closed"}.get(st) or ("draft" if pr.get("isDraft") else "ready")
-    landed = landing_pr(pr, ctx.get("baseBranch")) if state == "merged" else None
+    landed = landing_pr(pr, ctx.get("landingBranch") or ctx.get("baseBranch")) if state == "merged" else None
     if state == "merged" and landed is None:
         state = "merged_to_stack"
     # 구현 전의 요청은 구현이 끝난 뒤에 읽는다

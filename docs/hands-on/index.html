@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Jira-Task 플러그인 사용자 매뉴얼</title>
-<meta name="claude:search" content="Jira 이슈를 코딩 agent에 위임하여 PR 병합까지 수행하는 절차를 다루는 사용자 매뉴얼입니다. 사전 준비, 단일 이슈 단계별 실행, 자동 실행, 다건 일괄 실행 순으로 명령을 복사해 실행합니다. 수행 주체별 흐름도, 등급별 절차 도표, 실습별 단계 도식과 명령 표로 구성한 핸즈온 튜토리얼 형식입니다.">
+<meta name="claude:search" content="Jira 이슈를 코딩 agent에 위임하여 PR 병합까지 수행하는 절차를 다루는 사용자 매뉴얼입니다. 사전 준비, 단일 이슈 단계별 실행, 자동 실행, 다건 일괄 실행, 하위작업 순차 실행 순으로 명령을 복사해 실행합니다. 수행 주체별 흐름도, 등급별 절차 도표, 실습별 단계 도식과 명령 표로 구성한 핸즈온 튜토리얼 형식입니다.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <style>
 /* Layout: 절마다 도식을 먼저, 명령 표를 그 아래에. 녹색 테두리는 agent 수행, 적색 테두리는 사용자 수행. */
@@ -142,7 +142,7 @@ code{font-family:var(--mono);font-size:13.5px;background:var(--code);padding:0 4
     <dl class="meta">
       <dt>대상</dt><dd>대화형 LLM 서비스 사용 경험만 있는 개발자</dd>
       <dt>목표</dt><dd>Jira 이슈를 agent에 위임하여 PR 병합까지 완료</dd>
-      <dt>기준 버전</dt><dd>플러그인 v0.99.2</dd>
+      <dt>기준 버전</dt><dd>플러그인 v0.102.0</dd>
     </dl>
     <ul class="legend">
       <li><span class="sw" style="--c:var(--harness)"></span>agent 수행</li>
@@ -161,6 +161,7 @@ code{font-family:var(--mono);font-size:13.5px;background:var(--code);padding:0 4
       <li><a href="#refine">사전 질의</a></li>
       <li><a href="#lab3">실습 3</a></li>
       <li><a href="#parallel">병렬 실행</a></li>
+      <li><a href="#subtasks">하위작업 순차 실행</a></li>
       <li><a href="#trouble">장애 조치</a></li>
       <li><a href="#ref">참고 자료</a></li>
       <li><a href="#app1">별첨 1</a></li>
@@ -452,7 +453,7 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
   node "${scripts[-1]}" "$@"
 }</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>jira-auto</code> 단독 입력 시 사용법 오류 출력이면 설정 완료</td></tr>
           <tr><th class="ag">실행</th><td><div class="cmd"><pre>jira-auto PROJ-13</pre></div></td><td>시작 카드 출력: 플러그인 이름·버전, 작업·등급, 다음 단계, 완료 단계, 브랜치, worktree, 실행 설정. 이후 단계 시작·결과, 커밋 전 작업 파일, 신규 커밋, 실행별 시간·비용 출력. 종료 시 수용 조건 충족·미확인 수치, Warning 건수, “직접 확인할 것” 출력. 프로그램·에이전트가 실행하는 경우 <code>--json</code> 지정 시 표준 출력에 JSON 이벤트만 출력</td></tr>
-          <tr><th class="hu">응답</th><td>Jira 코멘트로 질의 응답, PR에서 승인</td><td>실행기가 120초 간격으로 확인 후 속행. Ctrl+C 종료 후 동일 명령으로 재개 가능</td></tr>
+          <tr><th class="hu">응답</th><td>Jira 코멘트로 질의 응답, PR에서 승인</td><td>실행기가 120초 간격으로 확인 후 속행. 사용량 한도·네트워크 오류 발생 시 대기 후 자동 재실행. Ctrl+C 종료 후 동일 명령으로 재개 가능</td></tr>
         </tbody>
       </table>
     </div>
@@ -569,6 +570,63 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
     </div>
   </section>
 
+  <section id="subtasks">
+    <h2>하위작업 순차 실행</h2>
+    <dl class="io">
+      <dt>용도</dt><dd>상위 이슈 1건에 속한 하위작업 전체의 의존 순서별 무인 실행</dd>
+      <dt>제공 단계</dt><dd>시험 기능(experimental, v0.102.0). 연습용 저장소에서 선행 확인 권장</dd>
+      <dt>부적합 대상</dt><dd>하위작업별 개별 배포가 필요한 경우. 전체 완료 후 기본 브랜치에 일괄 반영</dd>
+    </dl>
+    <figure>
+      <div class="scroll">
+      <svg class="fg" viewBox="0 0 1000 230" role="img" aria-label="하위작업 순차 실행의 브랜치 흐름. 기본 브랜치에서 통합 브랜치를 생성하고 하위작업 1, 2, 3을 차례로 통합 브랜치에서 분기하여 검증 통과 후 통합한다. 전체 통합 후 최종 PR을 생성하고 사용자가 기본 브랜치에 병합한다.">
+        <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0L10 5L0 10z"/></marker></defs>
+        <text class="h" x="20" y="45">기본 브랜치</text>
+        <text class="h" x="20" y="115">통합 브랜치</text>
+        <path class="ln" marker-end="url(#a5)" d="M130 40H968"/>
+        <path class="ln" marker-end="url(#a5)" d="M170 40V110H808"/>
+        <text class="s" x="178" y="80">생성</text>
+        <path class="ln" marker-end="url(#a5)" d="M230 110V168"/>
+        <path class="ln" marker-end="url(#a5)" d="M340 170V114"/>
+        <path class="ln" marker-end="url(#a5)" d="M430 110V168"/>
+        <path class="ln" marker-end="url(#a5)" d="M540 170V114"/>
+        <path class="ln" marker-end="url(#a5)" d="M630 110V168"/>
+        <path class="ln" marker-end="url(#a5)" d="M740 170V114"/>
+        <text class="s" x="238" y="146">분기</text><text class="s" x="348" y="146">통합</text>
+        <text class="s" x="438" y="146">분기</text><text class="s" x="548" y="146">통합</text>
+        <text class="s" x="638" y="146">분기</text><text class="s" x="748" y="146">통합</text>
+        <path class="ln" marker-end="url(#a5)" d="M865 88V44"/>
+        <text x="875" y="72">병합</text>
+
+        <rect class="bx ag" x="215" y="170" width="140" height="44"/><text class="t" x="285" y="188">하위작업 1</text><text class="s m" x="285" y="205">구현·검증</text>
+        <rect class="bx ag" x="415" y="170" width="140" height="44"/><text class="t" x="485" y="188">하위작업 2</text><text class="s m" x="485" y="205">구현·검증</text>
+        <rect class="bx ag" x="615" y="170" width="140" height="44"/><text class="t" x="685" y="188">하위작업 3</text><text class="s m" x="685" y="205">구현·검증</text>
+        <rect class="bx hu" x="810" y="88" width="110" height="44"/><text class="t" x="865" y="106">최종 PR</text><text class="s m" x="865" y="123">리뷰·병합</text>
+      </svg>
+      </div>
+      <figcaption>그림 9. 하위작업 순차 실행의 브랜치 흐름. 후속 하위작업은 선행 하위작업이 통합된 코드에서 분기</figcaption>
+    </figure>
+    <p class="note"><b>통합 시점</b>검증을 통과한 하위작업은 사용자 리뷰 이전에 통합 브랜치에 통합. 사용자 리뷰는 최종 PR에서 수행하며, 최종 PR 본문의 하위작업 PR 목록으로 작업 단위별 검토 가능</p>
+    <div class="scroll">
+      <table class="lab">
+        <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
+        <tbody>
+          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function jira-auto-loop { python (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>플러그인 v0.102.0 이상 필요. 반영: <code>. $PROFILE</code></td></tr>
+          <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>jira-auto-loop() {
+  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/jira-integration/*/scripts/auto-loop.py(Nn))
+  (( ${#scripts} )) || { echo "jira-integration 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
+  python3 "${scripts[-1]}" "$@"
+}</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>jira-auto-loop</code> 단독 입력 시 “부모 이슈 키를 인자로 넘긴다” 출력이면 설정 완료</td></tr>
+          <tr><th class="hu">준비</th><td>하위작업 간 선후 관계를 Jira <code>Blocks</code> 링크로 등록. 하위작업별 등급 확정</td><td>하위작업마다 라벨 <code>sdlc-L*</code>과 <code>## SDLC Level</code> 코멘트 필요. 누락 시 실행 없이 대상 목록 출력</td></tr>
+          <tr><th class="ag">실행</th><td>저장소 루트에서 상위 이슈 키 지정<div class="cmd"><pre>jira-auto-loop PROJ-100 --total-budget 50</pre></div></td><td>통합 브랜치 <code>feature/PROJ-100</code> 생성. <code>--total-budget</code>은 전체 비용 상한(USD). 진행 중인 실행은 중단하지 않으므로 일부 초과 가능</td></tr>
+          <tr><th class="hu">응답</th><td>하위작업의 Jira 코멘트로 질의 응답, 하위작업 PR에서 승인</td><td>대기·충돌·실패 건과 그 후속 하위작업만 보류. 독립 하위작업은 계속 진행</td></tr>
+          <tr><th class="hu">병합</th><td>최종 PR 검토 후 draft 해제. 코드 오너의 코드 리뷰 후 병합</td><td>수정 사항은 동일 상위 이슈에 하위작업으로 추가 후 재실행. 통합 완료된 하위작업의 <code>FIX</code> 코멘트는 미반영</td></tr>
+          <tr><th class="ag">완료</th><td>병합 후 동일 명령 재실행<div class="cmd"><pre>jira-auto-loop PROJ-100</pre></div></td><td>하위작업의 Jira 완료 전환. 상위 이슈 상태는 사용자가 변경</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <section id="trouble">
     <h2>장애 조치</h2>
     <div class="scroll">
@@ -587,10 +645,12 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
           <tr><td>검증 미통과 질의 수신</td><td>자동 수정 2회 후 미통과, 수정 후 검사 실패, 이슈 “미해결” 판정</td><td>“한 번 더 고친다” 응답 시 잔여 항목과 응답 메모를 반영하여 재수정. “직접 본다” 응답 시 자동 실행 종료, 직접 수정·커밋 후 auto 재실행 시 처음부터 검증</td></tr>
           <tr><td>잔여 경고 질의 수신</td><td>검증 통과 후 경고(Warning) 1건 이상 잔존</td><td>“고친다” 응답 시 수정 후 재검증, 일부만 수정 시 메모에 번호 기재(<code>ANSWER Q-05 1 메모: W2만</code>). “그대로 둔다” 응답 시 리뷰 요청 준비로 종료</td></tr>
           <tr><td>Jira 응답 미반영</td><td>응답자가 작업 담당자 또는 승인자 표의 Jira 계정 병기자가 아님, 형식 불일치</td><td>승인자 표에 <code>@계정 (jira: accountId)</code> 병기 후 기본 브랜치 반영, 형식에 맞춰 재응답</td></tr>
-          <tr><td>“중단 · 다시 실행 가능” 종료</td><td>사용량 한도, 네트워크 오류, sub-agent 비정상 종료</td><td>일정 시간 경과 후 동일 명령 재실행. 3회 연속 시 원인 조사</td></tr>
+          <tr><td>“중단 · 다시 실행 가능” 종료</td><td>사용량 한도, 네트워크 오류, sub-agent 비정상 종료</td><td>일정 시간 경과 후 동일 명령 재실행. <code>jira-auto</code>는 자동 재실행. 3회 연속 시 원인 조사</td></tr>
           <tr><td>“실행 중” 즉시 종료</td><td>동일 이슈를 다른 세션이 실행 중</td><td>선행 실행 종료 대기</td></tr>
           <tr><td>파일 쓰기·커밋 일괄 거부</td><td><code>.jira-context.json</code> 손상</td><td>사용자가 파일 복구 또는 삭제 후 재실행</td></tr>
           <tr><td>PR·Jira 코멘트 작성 거부</td><td>본문 파일 판독 불가(미생성 파일, 변수 경로), agent의 승인·응답·수정 요청 줄 기재</td><td>정상 동작. 본문 파일을 실제 경로로 지정하면 agent가 재시도</td></tr>
+          <tr><td><code>jira-auto-loop</code> “시작할 수 없다” 종료</td><td>등급 미확정 하위작업, 순환 의존, 상위 이슈 외부의 미완료 선행 이슈</td><td>출력된 이슈별 사유 해소 후 재실행</td></tr>
+          <tr><td>하위작업의 <code>Merge Conflict</code> 코멘트 수신</td><td>먼저 합쳐진 하위작업과 동일 부분 변경</td><td>코멘트의 작업 폴더에서 충돌 해결 후 push. 실행기가 재검증 후 통합</td></tr>
           <tr><td>플러그인 갱신 미반영</td><td>캐시 미갱신</td><td><code>claude plugin marketplace update jira-claude-code-integration</code>, <code>claude plugin update jira-integration@jira-claude-code-integration</code>, 세션 재시작</td></tr>
         </tbody>
       </table>

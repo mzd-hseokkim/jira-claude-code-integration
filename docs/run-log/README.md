@@ -121,6 +121,20 @@ docs/run-log/
 
 판정에는 `outcome`을 쓴다. exit code는 `done`과 `waiting`이 둘 다 0이다. `finished` 없이 stdout이 끝나면 실행기가 강제로 종료된 것이다.
 
+### jira-auto-loop --json
+
+`auto-loop.py <부모 KEY> --json`(experimental)도 stdout에 이벤트를 한 줄에 하나씩 쓴다. 모든 이벤트에 `parentId`가 있다. 하위작업을 실행하는 동안 나온 `jira-auto` 이벤트는 `taskId`가 하위작업인 채로 그대로 나오고, 그 `finished`만 `task_finished`로 바뀐다. `finished`는 마지막에 한 번만 나온다.
+
+| `type` | 언제 | 필드 |
+|---|---|---|
+| `started` | 시작(`taskId`가 부모) | `branch`, `baseBranch`, `worktree`, `tasks`(`taskId`·`level`·`blockedBy`·`state`) |
+| `task_restacked` | 먼저 합쳐진 작업 위로 옮겨 다시 검증할 때 | `onto` |
+| `task_integrated` | 통합 브랜치에 합쳤을 때 | `sha`, `branch`, `prUrl` |
+| `task_failed` | 하위작업이 이번 실행에서 빠질 때 | `stage`, `reason` |
+| `task_done` | 최종 PR이 머지돼 Jira 완료로 옮겼을 때 | `status` |
+| `waiting` | 전체가 기다릴 때(`taskId`가 부모) | `signal`이 `tasks`면 `tasks`·`intervalSec`, `retry`면 `retryAt`·`reason` |
+| `finished` | 끝날 때 | `outcome`·`exitCode`·`totalCostUsd`, `tasks`(`state`는 `integrated`·`waiting`·`failed`·`todo`, `signal`·`reason`·`questions`), `prUrl`(최종 PR), 중단이면 `error`·`message` |
+
 ### `stageDurationsSec` 계산 규칙
 
 `ctx`(worktree-local `.jira-context.json`)의 `<step>At` 타임스탬프를 단계 순서(`init → start → approach → impl → test → review`)로 인접 차분한다.

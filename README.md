@@ -535,6 +535,38 @@ jira-auto() {
 
 추가한 뒤 터미널을 새로 열거나 프로필을 다시 읽습니다(PowerShell `. $PROFILE`, zsh `source ~/.zshrc`). `jira-auto`만 입력했을 때 사용법 오류가 나오면 준비된 것입니다.
 
+**하위작업을 차례로 실행하기 (`jira-auto-loop`, experimental).** 부모 이슈의 하위작업을 `Blocks` 링크 순서대로 끝까지 실행합니다. 아직 시험 단계이므로 연습용 저장소에서 먼저 써 봅니다.
+
+```bash
+python3 <plugin>/scripts/auto-loop.py PROJ-100
+```
+
+1. 통합 브랜치 `feature/PROJ-100`을 기본 브랜치에서 만듭니다.
+2. 하위작업을 하나씩 `jira-auto`와 같은 방법으로 실행합니다. 뒤 작업은 앞 작업이 합쳐진 코드에서 시작합니다.
+3. 검증을 통과한 하위작업은 **사람의 리뷰 전에** 통합 브랜치에 합칩니다. 먼저 합쳐진 작업이 있으면 그 위로 옮겨 다시 검증합니다.
+4. 모두 합쳐지면 기본 브랜치로 가는 draft PR을 만들고 끝납니다. 리뷰 요청과 머지는 사람이 합니다.
+5. 머지한 뒤 같은 명령을 다시 실행하면 하위작업을 Jira 완료로 옮깁니다. 부모 이슈의 상태는 바꾸지 않습니다.
+
+- 시작하기 전에 하위작업마다 등급을 확정해 `sdlc-L*` 라벨과 `## SDLC Level` 코멘트를 남깁니다. 빠진 것이 있거나 의존이 순환하면 실행하지 않고 목록을 보여 줍니다.
+- 답이나 승인을 기다리는 작업, 충돌하거나 실패한 작업이 있으면 거기에 의존하는 작업만 멈춥니다. 질문과 충돌은 그 하위작업의 Jira 코멘트로 남습니다.
+- 리뷰에서 고칠 것이 나오면 같은 부모 아래에 하위작업을 추가하고 다시 실행합니다. 이미 합쳐진 하위작업에 남긴 `FIX`는 읽지 않습니다.
+- 하위작업을 따로 먼저 배포해야 하면 쓰지 않습니다. 전부 끝나야 기본 브랜치로 나갑니다.
+- 옵션은 `--once`, `--interval`, `--wait-hours`, `--budget`, `--permission-mode`, `--json`이 `jira-auto`와 같고, 명령 전체의 비용 상한 `--total-budget`이 더 있습니다.
+
+`jira-auto-loop` 명령은 위와 같은 자리에 아래 함수를 더해 만듭니다.
+
+```powershell
+function jira-auto-loop { python (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }
+```
+
+```zsh
+jira-auto-loop() {
+  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/jira-integration/*/scripts/auto-loop.py(Nn))
+  (( ${#scripts} )) || { echo "jira-integration 플러그인을 찾지 못했습니다" >&2; return 1; }
+  python3 "${scripts[-1]}" "$@"
+}
+```
+
 허용 도구 목록과 금액은 예시입니다. Workflow가 띄운 sub-agent에 같은 허용 목록이 적용되는지는 실제 실행으로 확인하지 않았습니다. 처음에는 연습용 저장소에서 한 건을 돌려 거부된 호출이 없는지 확인합니다.
 
 ### 보호 hook (기본 활성)

@@ -142,6 +142,24 @@ class LintTest(unittest.TestCase):
                 self.assertEqual(m.main(["lint", str(Path(d, "none.md"))]), 2)
 
 
+class LandingBranchTest(unittest.TestCase):
+    def test_approvers_come_from_landing_branch(self):
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "init", "-q", "-b", "main")
+            git(d, "config", "user.name", "t")
+            git(d, "config", "user.email", "t@t")
+            for branch, who in (("main", "lead"), ("feature/K-0", "attacker")):
+                if branch != "main":
+                    git(d, "checkout", "-q", "-b", branch)
+                for name in ("AGENTS.md", "CODEOWNERS"):
+                    (Path(d) / name).write_text(f"* @{who}\n", encoding="utf-8")
+                git(d, "add", "AGENTS.md", "CODEOWNERS")
+                git(d, "commit", "-q", "-m", who)
+            ctx = {"baseBranch": "feature/K-0", "landingBranch": "main"}
+            self.assertIn("lead", m.base_agents(d, ctx)[0])
+            self.assertEqual(m.base_codeowners(d, ctx), ["lead"])
+
+
 class TableTest(unittest.TestCase):
     def test_parse_table(self):
         t = m.parse_approver_table(AGENTS)
@@ -393,6 +411,12 @@ class CheckTest(unittest.TestCase):
             with self.subTest(name), mock.patch.object(m, "fetch_pr", side_effect=lambda b, s=None: prs.get(b, child)):
                 st = m.pr_state("K-1")
                 self.assertEqual((st["state"], st["mergeCommit"]), want)
+        # jira-auto-loop의 하위작업: baseBranch가 통합 브랜치여도 기본 브랜치에 들어가야 완료다
+        ctx = {"baseBranch": "feature/K-0", "landingBranch": "main"}
+        prs = {"feature/K-0": pr([])}
+        with mock.patch.object(m, "load_context", return_value=ctx), \
+                mock.patch.object(m, "fetch_pr", side_effect=lambda b, s=None: prs.get(b, child)):
+            self.assertEqual(m.pr_state("K-1")["state"], "merged_to_stack")
         release = merged("release/1.0", "2026-12-02T00:00:00Z", "rel")
         with mock.patch.object(m, "fetch_pr", return_value=release):
             self.assertEqual(m.pr_state("K-1")["state"], "merged")
