@@ -20,6 +20,7 @@ const path = require('path')
 const { spawn, spawnSync } = require('child_process')
 
 const TOOLS = 'Skill,Workflow,Agent,Bash'
+const SETTINGS = '{"enableWorkflows":true}'   // Pro 요금제는 Workflow 도구가 기본으로 꺼져 있다
 const MAX_RETRY = 3   // 일시적 오류가 이어질 때 다시 실행하는 횟수
 
 function parseArgs(argv) {
@@ -309,7 +310,7 @@ async function main() {
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `jira-auto-${taskId}-`))
   const bin = process.env.CLAUDE_BIN || 'claude'
   const args = ['-p', `/jira-task auto ${taskId}`, '--permission-mode', opts.permissionMode, '--allowedTools', TOOLS,
-    '--output-format', 'json', '--max-budget-usd', String(opts.budget)]
+    '--settings', SETTINGS, '--output-format', 'json', '--max-budget-usd', String(opts.budget)]
   console.log(banner(taskId, ctx, worktree, opts, runDir))
 
   let cost = 0, retries = 0

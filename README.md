@@ -415,6 +415,16 @@ python3 <plugin>/scripts/ensure-workflow-dir.py    # ~/.claude/settings.json의 
 
 버전 디렉터리의 부모(`…/cache/<marketplace>/jira-integration`)를 등록하므로 플러그인을 업데이트해도 다시 할 필요가 없습니다. 등록은 **새 세션부터** 적용됩니다 — 지금 세션에서 바로 쓰려면 `/add-dir <출력된 dir>`.
 
+### Workflow 도구 켜기 (Pro 요금제)
+
+Claude Code는 Pro 요금제에서 Workflow 도구(dynamic workflows)를 기본으로 꺼 둡니다. 꺼져 있으면 `auto`·`loop`가 "Workflow 도구가 없어 auto 단계를 실행하지 못했다"며 멈춥니다. `/config`의 **Dynamic workflows**를 켜거나 `~/.claude/settings.json`에 아래 값을 넣고 새 세션을 엽니다.
+
+```json
+{ "enableWorkflows": true }
+```
+
+무인 실행기(`auto-claude.js`)는 0.99.3부터 스스로 켭니다. 켜도 도구가 없으면 `disableWorkflows` 설정, `CLAUDE_CODE_DISABLE_WORKFLOWS` 환경변수, 조직 정책 중 하나가 막고 있는지 확인합니다. 이 셋은 `enableWorkflows`보다 우선합니다.
+
 ### Codex에서 쓰기
 
 같은 플러그인을 Codex CLI에도 설치할 수 있습니다. 단계 명령과 auto는 쓸 수 있고, loop·대시보드는 Claude Code 전용입니다.
@@ -472,6 +482,7 @@ JIRA_TASK_HEADLESS=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-tas
 | 설정 | 내용 |
 |---|---|
 | 권한 | `-p`에는 권한 요청에 답할 사람이 없어서 허용되지 않은 도구 호출은 거부됩니다. `auto`는 Skill, Workflow, Agent, Bash, 파일 편집 도구를 씁니다. 프로젝트 `.claude/settings.json`의 `permissions.allow`나 `--allowedTools`로 허용하고 편집은 `--permission-mode acceptEdits`로 받습니다. 인터넷이 막힌 격리 환경이면 `--permission-mode bypassPermissions`를 쓸 수 있습니다. 보호 hook은 권한 모드와 별개로 동작합니다 |
+| Workflow 도구 | Pro 요금제는 기본으로 꺼져 있습니다. 사용자 설정에서 켜지 않았으면 `--settings '{"enableWorkflows":true}'`를 붙입니다 |
 | 비용 상한 | `--max-budget-usd <금액>`. 넘으면 실행이 끊기고, 다음 실행이 멈춘 단계부터 이어 갑니다 |
 | 결과와 비용 | `--output-format json`으로 받은 결과의 `total_cost_usd`가 그 실행의 비용입니다. 단계 결과는 run-log 한 줄에서 읽습니다. run-log의 `costUsd`는 실행기가 넘겨줄 때만 채워집니다 |
 | `--bare` | 쓰지 않습니다. 설치한 플러그인의 hook을 건너뛰므로 보호 hook과 단계 순서 확인이 동작하지 않습니다 |

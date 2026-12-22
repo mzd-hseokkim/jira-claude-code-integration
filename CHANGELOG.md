@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [0.99.3] - 2026-12-22
+
+### Fixed
+- Pro 요금제에서 무인 실행기(`auto-claude.js`)가 "Workflow 도구가 없다"며 시작하지 못했다. Claude Code는 Pro에서 dynamic workflows를 기본으로 꺼 두므로 실행기가 `enableWorkflows`를 켜서 띄운다. 대화 세션이나 직접 부르는 `claude -p`에서는 `/config`의 Dynamic workflows를 켠다.
+
+### Changed
+- hands-on 매뉴얼 본문에 0.97.3~0.99.0의 동작을 더했다. 실행 근거 없는 수용 조건의 미확인 판정, 검증 미통과 질문과 선택지별 결과, 무인 실행기의 작업 파일·종료 수치 출력이 들어간다.
+
 ## [0.99.2] - 2026-12-21
 
 ### Changed

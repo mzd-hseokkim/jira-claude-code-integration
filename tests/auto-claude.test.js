@@ -80,6 +80,7 @@ test('완료: 무인 실행 설정으로 한 번 실행하고 exit 0', () => {
   assert.equal(c.ceiling, '0')
   assert.deepEqual(c.argv.slice(0, 2), ['-p', '/jira-task auto DEMO-1'])
   assert.ok(c.argv.includes('acceptEdits') && c.argv.includes('--max-budget-usd'))
+  assert.equal(JSON.parse(c.argv[c.argv.indexOf('--settings') + 1]).enableWorkflows, true)
   assert.match(r.out, /리뷰 요청 준비됨/)
   assert.match(r.out, /누적 \$1\.50/)
 })
