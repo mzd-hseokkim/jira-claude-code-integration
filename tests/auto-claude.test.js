@@ -116,6 +116,51 @@ test('run-log에 결과가 없으면 exit 1', () => {
   assert.match(r.out, /run-log에 남지 않았습니다/)
 })
 
+test('사용량 한도·네트워크 오류로 끊겨 run-log가 없어도 다시 실행해 이어 간다', () => {
+  const r = run(worktree(), 'limit,network,network,network,network,completed')   // 비용 없는 실패는 횟수로 끊지 않는다
+  assert.equal(r.code, 0, r.out)
+  assert.equal(r.calls.length, 6)
+  assert.match(r.out, /5-hour limit/)
+})
+
+test('비용이 든 실행이 진행 없이 계속 끊기면 3번 다시 실행한 뒤 exit 1', () => {
+  const r = run(worktree(), 'limit$')
+  assert.equal(r.code, 1, r.out)
+  assert.equal(r.calls.length, 4)
+})
+
+test('다시 실행해도 풀리지 않는 오류는 원인을 보여 주고 끝낸다', () => {
+  const auth = run(worktree(), 'auth')
+  assert.deepEqual([auth.code, auth.calls.length], [1, 1])
+  assert.match(auth.out, /Invalid API key/)
+  assert.match(run(worktree(), 'budget').out, /비용 상한\(\$20\)/)
+})
+
+test('한도가 풀리는 시각이 최대 대기 시간 뒤면 기다리지 않고 waiting으로 끝낸다', () => {
+  const d = new Date(Date.now() + 3 * 86400000)
+  process.env.FAKE_CLAUDE_LIMIT = `You've hit your weekly limit · resets ${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}, 3pm`
+  try {
+    const r = runJson(worktree(), 'limit')
+    const f = r.events.at(-1)
+    assert.deepEqual([r.code, f.outcome, f.signal, f.status, f.retryable], [0, 'waiting', 'retry', 'aborted', true])
+    assert.ok(Date.parse(f.retryAt) > Date.now() + 86400000)
+  } finally { delete process.env.FAKE_CLAUDE_LIMIT }
+})
+
+test('resetAt: 한도 문구에서 풀리는 시각을 읽는다(1분 여유)', () => {
+  const { resetAt } = require('../scripts/auto-claude.js')
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const at = (...a) => new Date(...a).getTime()
+  const now = at(2026, 11, 22, 18, 17)
+  assert.equal(resetAt(`You've hit your 5-hour limit · resets 8:40pm (${tz}) · out of usage credits`, now), at(2026, 11, 22, 20, 41))
+  assert.equal(resetAt('resets 2am', now), at(2026, 11, 23, 2, 1))
+  assert.equal(resetAt('resets 6:16pm', now), now + 60000)   // 방금 지났다
+  assert.equal(resetAt('resets Dec 25, 3pm', now), at(2026, 11, 25, 15, 1))
+  assert.equal(resetAt('resets Jan 2 at 12am', now), at(2027, 0, 2, 0, 1))
+  assert.equal(resetAt('resets 8pm (Nowhere/City)', now), null)
+  assert.equal(resetAt('Connection refused', now), null)
+})
+
 test('메인 레포에서 실행하면 aggregate의 worktree에서 claude를 돌린다', () => {
   const main = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-main-'))
   const wt = worktree({ repoRoot: main })

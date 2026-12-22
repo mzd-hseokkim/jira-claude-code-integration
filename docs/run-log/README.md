@@ -86,7 +86,8 @@ docs/run-log/
 | `level_unconfirmed` | 사람이 세션에서 등급을 확정한다 |
 | `already_running` | 먼저 시작한 실행이 끝나기를 기다린다 |
 | `plan_ready` | `--stop-after approach`로 계획까지만 실행했다. 이어서 구현을 실행한다 |
-| `aborted`이고 `retryable`이 `true` | 간격을 두고 다시 실행한다. 3회 연속이면 사람이 확인한다 |
+| `aborted`이고 `retryable`이 `true` | 간격을 두고 다시 실행한다. 새 단계나 커밋 없이 3회 연속이면 사람이 확인한다 |
+| 줄이 없음 | `claude` 출력의 `terminal_reason`이 `api_error`이고 사용량 한도·네트워크·서버 오류면 `retryable`인 `aborted`와 같다. 한도는 `result`에 적힌 시각(`resets …`) 뒤에 다시 실행한다. 비용이 0인 실패는 횟수에 넣지 않는다 |
 | `handed_over` | 검증 미통과 질문에 작업 담당자가 직접 보겠다고 답했다. 자동 재시도하지 않는다. 사람이 고쳐 커밋하거나 `FIX`를 남긴 뒤 다시 실행하면 이어 간다 |
 | 그 밖의 `aborted` | 사람 확인. 자동 재시도하지 않는다 |
 
@@ -107,8 +108,8 @@ docs/run-log/
 | `resumed` | 기다리던 신호가 왔을 때 | `signal` |
 | `finished` | 끝날 때 한 번, 항상 마지막 줄 | `outcome`, `exitCode`, 그리고 아래 표의 필드 |
 
-- 결과 필드: `status`(위 표의 값. run-log 줄이 없으면 `null`), `stoppedAt`, `failedStage`, `reason`, `retryable`, `prUrl`, `completedSteps`, `metrics`.
-- 대기 필드: `signal`(`answers`·`approval`·`retry`), `artifacts`(승인을 기다리는 산출물), `questions`(답 없는 질문의 `id`, `text`, `class`, `options`, `commentUrl`). 답은 `ANSWER <id> <선택지 번호>`로 Jira에 적고, 번호는 `options`의 순서대로 1부터다.
+- 결과 필드: `status`(위 표의 값. run-log 줄이 없으면 `null`, 사용량 한도·네트워크·서버 오류로 끊긴 실행은 `aborted`), `stoppedAt`, `failedStage`, `reason`, `retryable`, `prUrl`, `completedSteps`, `metrics`.
+- 대기 필드: `signal`(`answers`·`approval`·`retry`), `artifacts`(승인을 기다리는 산출물), `retryAt`(일시적 오류 뒤 다시 실행할 시각, 없으면 `null`), `questions`(답 없는 질문의 `id`, `text`, `class`, `options`, `commentUrl`). 답은 `ANSWER <id> <선택지 번호>`로 Jira에 적고, 번호는 `options`의 순서대로 1부터다.
 
 | `finished.outcome` | 뜻 | 함께 오는 필드 |
 |---|---|---|

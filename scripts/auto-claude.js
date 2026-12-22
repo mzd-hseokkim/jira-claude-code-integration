@@ -22,7 +22,8 @@ const { spawn, spawnSync } = require('child_process')
 
 const TOOLS = 'Skill,Workflow,Agent,Bash'
 const SETTINGS = '{"enableWorkflows":true}'   // Pro 요금제는 Workflow 도구가 기본으로 꺼져 있다
-const MAX_RETRY = 3   // 일시적 오류가 이어질 때 다시 실행하는 횟수
+const MAX_RETRY = 3   // 일시적 오류가 진행 없이 이어질 때 다시 실행하는 횟수. 비용이 들지 않은 실패는 세지 않는다
+const MAX_BACKOFF = 900   // 일시적 오류 뒤 다시 실행하기까지의 최대 간격(초)
 
 function parseArgs(argv) {
   const opts = { taskId: null, once: false, interval: 120, waitHours: 12, budget: 20, permissionMode: 'acceptEdits', json: false }
@@ -85,11 +86,38 @@ function decide(entry, retries = 0) {
     case 'level_unconfirmed':
       return { action: 'stop', code: 2 }
     case 'aborted':
-      if (entry.retryable && retries < MAX_RETRY) return { action: 'wait', signal: 'retry', retry: true }
+      if (entry.retryable && (entry.free || retries < MAX_RETRY)) return { action: 'wait', signal: 'retry', retry: true }
       return { action: 'stop', code: 1 }
     default:
       return { action: 'stop', code: 1 }
   }
+}
+
+// claude가 API 오류(사용량 한도, 네트워크, 서버 오류)로 끝나면 세션이 run-log를 남기지 못한다.
+// 다시 실행하면 될 오류면 run-log 한 줄을 대신할 결과를, 아니면 null을 돌려준다
+function apiFailure(out, completedSteps = []) {
+  if (!out.is_error || out.terminal_reason !== 'api_error') return null
+  const s = Number(out.api_error_status) || 0
+  const text = String(out.result || out.api_error || 'API 오류')
+  const temporary = s ? s === 408 || s === 429 || s >= 500
+    : /connect|network|time[d_ ]*out|socket|overloaded|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN/i.test(`${out.api_error} ${text}`)
+  if (!temporary) return null
+  return { status: 'aborted', retryable: true, reason: text, completedSteps, free: !(Number(out.total_cost_usd) > 0) }
+}
+
+// "resets 8:40pm (Asia/Seoul)", "resets Dec 25, 3pm (Asia/Seoul)" → 다시 실행할 시각(ms). 읽지 못하면 null
+function resetAt(text, now = Date.now()) {
+  const m = /resets (?:at )?(?:([a-z]{3})[a-z]* (\d{1,2})(?:,| at)* )?(\d{1,2})(?::(\d{2}))? ?([ap])m(?: \(([^)]+)\))?/i.exec(text || '')
+  if (!m || (m[6] && m[6] !== Intl.DateTimeFormat().resolvedOptions().timeZone)) return null
+  const d = new Date(now)
+  d.setHours((Number(m[3]) % 12) + (m[5].toLowerCase() === 'p' ? 12 : 0), Number(m[4] || 0), 0, 0)
+  if (m[1]) {
+    const month = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].toLowerCase()) / 3
+    if (!Number.isInteger(month) || month < 0) return null
+    d.setMonth(month, Number(m[2]))
+    if (d.getTime() < now - 86400000) d.setFullYear(d.getFullYear() + 1)
+  } else if (d.getTime() < now - 3600000) d.setDate(d.getDate() + 1)   // 방금 지난 시각은 내일이 아니라 지금이다
+  return Math.max(d.getTime(), now) + 60000
 }
 
 function lastEntry(logFile, taskId, sinceMs) {
@@ -151,7 +179,7 @@ function signaled(step, taskId, worktree) {
   if (step.signal === 'approval') {
     return step.artifacts.every((a) => py('sdlc-gate.py', ['check', taskId, a], worktree).status === 0)
   }
-  return true   // retry: 간격만 두고 다시 실행한다
+  return Date.now() >= (step.at || 0)   // retry: 정한 시각이 되면 다시 실행한다
 }
 
 // 검증 미통과로 멈춘 실행은 reason이 없다 — 수치와 지적이 적힌 곳을 알린다.
@@ -333,7 +361,7 @@ function banner(taskId, ctx, worktree, opts, runDir) {
 function pending(step, worktree) {
   const open = step.signal === 'answers' ? openQuestions(worktree) : []
   return {
-    signal: step.signal, artifacts: step.artifacts || [],
+    signal: step.signal, artifacts: step.artifacts || [], retryAt: step.at ? new Date(step.at).toISOString() : null,
     questions: open.map((q) => ({ id: q.id, text: q.text, class: q.class || 'blocking', options: (q.options || []).map((o) => o.label), commentUrl: q.commentUrl || null })),
   }
 }
@@ -364,18 +392,20 @@ async function main() {
     permissionMode: opts.permissionMode, budgetUsd: opts.budget, outputDir: runDir,
   })
 
-  let cost = 0, retries = 0
+  let cost = 0, retries = 0, fails = 0, failSince = 0   // fails·failSince: 진행 없이 이어진 일시적 오류
   for (let n = 1; ; n++) {
     const t0 = Date.now()
     const outFile = path.join(runDir, `run-${n}.json`)
     say(`\n▶ 실행 ${n}`)
     emit('run_started', { run: n })
+    const before = snapshot(worktree)
     const unwatch = watch(worktree, t0, n)
     const code = await runClaude(bin, args, worktree, outFile)
     unwatch()
     const out = readJson(outFile) || {}
     cost += Number(out.total_cost_usd) || 0
-    const entry = lastEntry(logFile, taskId, t0)
+    const after = snapshot(worktree)
+    const entry = lastEntry(logFile, taskId, t0) || apiFailure(out, after.steps)
     say(`  ${Math.round((Date.now() - t0) / 1000)}s, 비용 $${(Number(out.total_cost_usd) || 0).toFixed(2)} (누적 $${cost.toFixed(2)})`)
     const denied = (out.permission_denials || []).map((d) => d.tool_name || '?')
     if (denied.length) say(`  ⚠ 권한이 거부된 호출 ${denied.length}건: ${[...new Set(denied)].join(', ')} — 출력: ${outFile}`)
@@ -388,20 +418,31 @@ async function main() {
       totalCostUsd: cost, deniedTools: [...new Set(denied)], claudeExitCode: code, outputFile: outFile,
     })
     if (!entry) {
-      return fail(1, 'no_result', `실행 결과가 run-log에 남지 않았습니다 (claude exit ${code}). 권한이 거부된 호출이나 예산 초과일 수 있습니다. 출력: ${outFile}`, { totalCostUsd: cost })
+      const why = out.subtype === 'error_max_budget_usd' ? `실행 한 번의 비용 상한($${opts.budget})에 닿았습니다. 같은 명령으로 이어 가고, 상한은 --budget으로 바꿉니다`
+        : String(out.result || out.subtype || '').slice(0, 500) || '출력이 없습니다. claude가 비정상 종료했을 수 있습니다'
+      return fail(1, 'no_result', `실행 결과가 run-log에 남지 않았습니다 (claude exit ${code}).\n원인: ${why}\n출력: ${outFile}`, { totalCostUsd: cost })
     }
     say(describe(taskId, entry, worktree))
+    if (after.head !== before.head || String(after.steps) !== String(before.steps)) retries = fails = 0
     const step = decide(entry, retries)
-    retries = step.retry ? retries + 1 : 0
+    if (step.retry) {
+      if (!fails++) failSince = Date.now()
+      if (!entry.free) retries++
+      step.at = resetAt(entry.reason) || Date.now() + Math.min(opts.interval * 2 ** (fails - 1), Math.max(MAX_BACKOFF, opts.interval)) * 1000
+    } else retries = fails = 0
     const finish = (outcome, exitCode, more = {}) => { emit('finished', { outcome, exitCode, ...result, totalCostUsd: cost, ...more }); return exitCode }
     if (step.action === 'done') return finish('done', 0, { manualChecks: entry.status === 'completed' ? manualChecks(taskId, worktree) : [] })
     if (step.action === 'stop') return finish('needs_human', step.code)
     const waiting = pending(step, worktree)
     if (opts.once) return finish('waiting', 0, waiting)
 
-    const until = Date.now() + opts.waitHours * 3600000
+    const until = (step.retry ? failSince : Date.now()) + opts.waitHours * 3600000
+    if (step.at > until) {
+      say(`⏸ ${new Date(step.at).toLocaleString('ko-KR')} 이후에 다시 실행할 수 있어, 최대 대기 시간(${opts.waitHours}시간)을 넘으므로 끝냅니다. 그 뒤 같은 명령으로 이어 갑니다.`)
+      return finish('waiting', 0, waiting)
+    }
     emit('waiting', { status: entry.status, ...waiting, intervalSec: opts.interval, until: new Date(until).toISOString() })
-    say(`… ${{ answers: '답', approval: '승인', retry: '다시 실행할 때' }[step.signal]}을 기다립니다 (${opts.interval}초 간격). Ctrl+C로 끝내도 같은 명령으로 이어 갑니다.`)
+    say(`… ${step.at ? `${new Date(step.at).toLocaleString('ko-KR')}에 다시 실행합니다` : `${{ answers: '답을', approval: '승인을', retry: '다시 실행할 때를' }[step.signal]} 기다립니다 (${opts.interval}초 간격)`}. Ctrl+C로 끝내도 같은 명령으로 이어 갑니다.`)
     for (;;) {
       await sleep(opts.interval)
       if (signaled(step, taskId, worktree)) { emit('resumed', { signal: step.signal }); break }
@@ -418,4 +459,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, changeEvents, touched, stageLines, stageEvents, verdict, card, nextStage, leftovers }
+module.exports = { parseArgs, decide, apiFailure, resetAt, findWorktree, lastEntry, changes, changeEvents, touched, stageLines, stageEvents, verdict, card, nextStage, leftovers }
