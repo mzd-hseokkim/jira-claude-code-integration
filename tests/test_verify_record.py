@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
-PASS = {"result": "검증 통과", "acMet": 3, "acTotal": 3, "acUnverified": 0, "acUnmet": 0, "criticalCount": 0, "issueResolved": "resolved"}
+PASS = {"result": "검증 통과", "acMet": 3, "acTotal": 3, "acUnverified": 0, "acUnmet": 0, "criticalCount": 0, "issueResolved": "resolved", "warnings": []}
 
 
 class VerifyRecordTest(unittest.TestCase):
@@ -84,6 +84,16 @@ class VerifyRecordTest(unittest.TestCase):
         self.checks()
         for over in ({"acMet": 2}, {"acUnmet": 1}, {"criticalCount": 1}, {"issueResolved": "unresolved"}, {"result": "검증 미통과"}, {"acTotal": None}):
             self.assertEqual(self.record(**over)[0], 2, over)
+
+    def test_requires_every_warning_to_be_listed(self):
+        self.write("work/K-1/evidence/verification.md", "<!-- verify-metrics\nwarningCount: 2\n-->\n")
+        self.commit_push()
+        self.checks()
+        for warnings in (None, "a.ts:1", [""], [], ["a.ts:1 — x"]):
+            code, err = self.record(warnings=warnings)
+            self.assertEqual(code, 2, warnings)
+            self.assertIn("warnings", err)
+        self.assertEqual(self.record(warnings=["a.ts:1 — x", "b.ts:2 — y"]), (0, ""))
 
     def test_rejects_without_impl(self):
         self.checks()

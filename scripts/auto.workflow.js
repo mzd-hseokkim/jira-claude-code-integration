@@ -14,7 +14,7 @@ export const meta = {
 // 설계: tasks/sdlc-alignment-design.md §8 (구 설계: tasks/auto-workflow-design.md)
 // launcher(skills/jira-task-auto/SKILL.md)가 등급을 확정하고 args를 조립해 호출한다. 반환 객체로 한국어 요약을 렌더링한다.
 // 이 스크립트는 제어 흐름(순서·게이트·triage·fix loop)만 담당 — 판단 작업은 전부 agent()에 위임.
-// 잠금·답 반영·질문 게시·run-log는 scripts/auto-run.py가 실행 앞뒤에서 한다. awaiting_decision·test_dispute와 검증 미통과로 끝난 결과(scope_shortfall·fix_exhausted·fix_unconverged)도 거기서 질문이 된다.
+// 잠금·답 반영·질문 게시·run-log는 scripts/auto-run.py가 실행 앞뒤에서 한다. awaiting_decision·test_dispute와 검증 미통과로 끝난 결과(scope_shortfall·fix_exhausted·fix_unconverged), 통과했지만 남은 경고(context verifyResult.warnings)도 거기서 질문이 된다.
 // 멈추는 곳: L2·L3 승인 대기(approach 뒤, 또는 승인 확인 실패) / 답변 대기(단계가 사람 확인이 필요한 질문을 남김) / 리뷰 요청 준비됨(verify 통과). draft 해제와 머지는 사람.
 // 단계마다 새 sub-agent라 test-write / impl / verify는 서로 다른 컨텍스트다 (TA-COM-AGT-001, SD-COM-VER-003).
 
@@ -416,6 +416,7 @@ function verifyPrompt(delta, recheck = false, testRuling = null) {
     `verify-metrics 블록 값을 metrics로 반환하라.`,
     `unmet에는 미충족 AC, Critical finding, 실패한 검사를 한 줄씩 넣어라 (예: "AC-02 PAID 주문 취소가 관리자 외에도 허용됨 — src/order/cancel.ts:42"). 통과면 빈 배열.`,
     `missingTests에는 unmet 가운데 plan·spec이 적어 둔 테스트가 없어서 미충족인 항목(category: missing-test)만 같은 글로 넣어라. 없으면 빈 배열.`,
+    `"${worktreeCtx}"의 questions에 artifact가 "verify-warnings"이고 answer가 있는 항목은 작업 담당자가 경고를 어떻게 할지 정한 것이다. 그대로 두기로 한 경고는 다시 Warning으로 올리지 말고 Info에 "그대로 두기로 함"으로 적는다. 고치기로 한 경고가 남아 있으면 Warning으로 올린다.`,
     testRuling ? `앞선 판정: ${testRuling}. 그 테스트가 실제로 있고 통과하는지 확인해 판정한다.` : ``,
     `prUrl에 PR URL을 넣어라.`,
     `Skill Step 4(review-log 기록)를 빠뜨리지 마라 — 실패해도 계속하지만 생략하지는 않는다.`,

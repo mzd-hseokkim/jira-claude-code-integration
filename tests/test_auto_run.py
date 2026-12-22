@@ -316,6 +316,88 @@ class AutoRunTest(unittest.TestCase):
         self.assertEqual((args["fixItems"], args["fixAttempts"]), ([], 0))
         self.assertNotIn("handedOver", self.ctx())
 
+    # ---- 검증은 통과했지만 경고가 남은 실행 → 질문
+
+    def warned(self, warnings=("a.ts:1 — 중복 조회", "b.ts:2 — 이름"), at="2026-12-22T00:00:00Z", **ctx):
+        self.write(**{"completedSteps": [*self.IMPL, "verify"], "verifyAt": at, **ctx,
+                      "verifyResult": {"result": "검증 통과", "acMet": 3, "acTotal": 3, "acUnverified": 0, "warnings": list(warnings)}})
+
+    def finish(self, **kw):
+        return self.end(self.begin(force=True)["token"], status="completed", completedSteps=[*self.IMPL, "verify"], **kw)
+
+    def test_warnings_are_asked_in_jira_and_fixed_after_the_answer(self):
+        self.warned()
+        with mock.patch.dict(os.environ, {"JIRA_TASK_HEADLESS": "1"}):
+            out = self.finish(prUrl="https://gh/pr/7")
+            q = out["open"][0]
+            self.assertEqual((out["result"]["status"], q["artifact"], q["commentUrl"]), ("awaiting_answers", "verify-warnings", "https://j/c1"))
+            self.assertIn("- W2. b.ts:2 — 이름", q["text"])
+            self.assertEqual(self.logs()[-1]["status"], "awaiting_answers")
+            self.assertEqual(self.begin()["result"]["status"], "awaiting_answers")   # 답이 없으면 진행하지 않는다
+            self.cli.answers = {q["id"]: "고친다"}
+            args = self.begin()["args"]
+        self.assertEqual(args["fixItems"], ["W1. a.ts:1 — 중복 조회", "W2. b.ts:2 — 이름"])
+        self.assertEqual(self.ctx()["pendingFix"]["items"], args["fixItems"])
+
+    def test_kept_warnings_complete_and_are_not_asked_again(self):
+        self.warned()
+        self.finish(prUrl="https://gh/pr/7")
+        self.answer("그대로 둔다")
+        start = self.begin()
+        self.assertEqual(start["args"]["fixItems"], [])
+        r = self.end(start["token"], status="completed", metrics=None, prUrl=None)["result"]
+        self.assertEqual((r["status"], r["metrics"]["acMet"], r["metrics"]["warningCount"], r["prUrl"]), ("completed", 3, 2, "https://gh/pr/7"))
+
+    def test_note_or_own_words_narrow_the_warning_fix(self):
+        for answer in ({"choice": "고친다", "note": "W2만"}, {"choice": "W2만"}):
+            self.warned()
+            self.finish()
+            qid = m.open_questions(self.ctx())[0]["id"]
+            m.upd.update_context(str(self.ctx_file), "K-1", "-", "-", m.upd._now_utc_iso(), questions=[{"id": qid, "answer": answer}])
+            items = self.begin(force=True)["args"]["fixItems"]
+            self.assertEqual(len(items), 3)
+            self.assertRegex(items[-1], r"^작업 담당자 지시 .*: W2만$")
+
+    def test_warning_list_sits_under_the_question_in_jira(self):
+        spec = importlib.util.spec_from_file_location("jira_cli", SCRIPT.with_name("jira-cli.py"))
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        self.warned()
+        self.finish()
+        lines = cli.questions_comment(self.ctx()["questions"], ["dev"]).splitlines()
+        at = next(i for i, x in enumerate(lines) if x.startswith("- Q-01."))
+        self.assertTrue(lines[at].endswith("2건. (blocking)"))
+        self.assertEqual(lines[at + 1:at + 3], ["  - W1. a.ts:1 — 중복 조회", "  - W2. b.ts:2 — 이름"])
+        self.assertTrue(lines[at + 3].startswith("  - 1번: 고친다"))
+
+    def test_new_verification_asks_about_its_own_warnings(self):
+        self.warned()
+        self.finish()
+        self.answer("고친다")
+        self.begin()
+        self.warned(["c.ts:3 — 새 경고"], at="2026-12-22T01:00:00Z", questions=self.ctx()["questions"])
+        self.assertIn("c.ts:3", self.finish()["open"][0]["text"])
+        self.warned([], at="2026-12-22T02:00:00Z")
+        self.assertEqual(self.finish()["result"]["status"], "completed")
+
+    def test_warning_count_without_a_list_is_still_asked(self):
+        self.warned([])
+        self.assertIn("경고 1건", self.finish(metrics={"warningCount": 1})["open"][0]["text"])
+
+    def test_fix_request_reply_says_passed_even_when_warnings_are_asked(self):
+        self.pr_fix("c1")
+        token = self.begin()["token"]
+        self.git_commit("fix(K-1): 검증 지적 수정")
+        self.patch_ctx(pendingFix=None, verifyAt="2026-12-22T00:00:00Z", verifyResult={"warnings": ["a.ts:1 — x"]})
+        self.assertEqual(self.end(token, status="completed")["result"]["status"], "awaiting_answers")
+        self.assertIn("재검증을 통과", FakeGate.replies[0][1])
+
+    def test_stuck_question_mentions_warnings(self):
+        self.write(completedSteps=self.IMPL, verifyResult={"warnings": ["a.ts:1 — x"]})
+        out = self.end(self.begin()["token"], status="fix_exhausted", unmet=["AC-02"])
+        self.assertIn("- a.ts:1 — x", out["open"][0]["text"])
+        self.assertEqual(self.ctx()["questions"][0]["items"], ["AC-02"])
+
     # ---- 수정 요청과 마무리
 
     def test_fix_request_survives_an_interrupted_run(self):

@@ -167,6 +167,7 @@ test('완료 출력: 미확인·Warning 건수와 직접 확인할 것을 보여
   assert.match(out, /15건 중 충족 14, 미확인 1 · Warning 2건/)
   assert.match(out, /직접 확인할 것:\n {2}1\. AC-15 캡처 비교가 없다\n {2}2\. AC-04/)
   assert.doesNotMatch(out, /수용 조건별 판정/)
+  assert.match(out, /그대로 두기로 함/)
   const clean = leftovers({ metrics: { ...m, acMet: 15, acUnverified: 0, warningCount: 0 } }, 'DEMO-1', fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-')))
   assert.doesNotMatch(clean, /직접 확인/)
   assert.equal(leftovers({}, 'DEMO-1', d), '')

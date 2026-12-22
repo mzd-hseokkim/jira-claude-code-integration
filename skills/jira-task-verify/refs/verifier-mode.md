@@ -19,7 +19,7 @@
 
 **조건**: `[verify-self-mode]`와 함께 온다 — auto fix 루프의 재검증. 1회차는 항상 전체 검증이다.
 **입력**: 직전 `work/<KEY>/evidence/verification.md`(L1은 context `verifyResult`) + context `fixSelfCheck.files`.
-**재검증 범위**: 직전 미충족·미확인 AC 전부, 직전 Critical 전부, `fixSelfCheck.files`의 diff 라인. 이 항목을 먼저 판정한다 — 남은 것이 있으면 전체 검사를 기다리지 않고 끝낸다(Step 1.5의 재검증 규칙). 남은 것이 없으면 전체 검사 결과를 받는다(수정이 다른 AC를 깨뜨렸을 수 있다). 그 밖에 직전에 충족한 AC는 `(직전 검증 승계)`로 표기한다. 직전 검증이 Step 1.5의 검사 실패로 끝났으면 승계할 판정이 없으므로 전체 검증을 한다.
+**재검증 범위**: 직전 미충족·미확인 AC 전부, 직전 Critical 전부, `fixSelfCheck.files`의 diff 라인. 이 항목을 먼저 판정한다 — 남은 것이 있으면 전체 검사를 기다리지 않고 끝낸다(Step 1.5의 재검증 규칙). 남은 것이 없으면 전체 검사 결과를 받는다(수정이 다른 AC를 깨뜨렸을 수 있다). 직전 Warning(context `verifyResult.warnings`)은 고쳐졌는지 보고 남은 것만 이어서 적는다. 그 밖에 직전에 충족한 AC는 `(직전 검증 승계)`로 표기한다. 직전 검증이 Step 1.5의 검사 실패로 끝났으면 승계할 판정이 없으므로 전체 검증을 한다.
 **출력**: 같은 형식. `verify-metrics` 카운트는 승계 + 재검증을 합산한 현재 상태다. review-log에 `deltaReview: true`를 넣는다.
 
 ## Mode A — subagent 호출 prompt

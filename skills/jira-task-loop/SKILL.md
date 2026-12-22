@@ -28,7 +28,7 @@ init된 태스크 큐를 **사람 게이트 단위의 패스**로 돈다. `auto`
 | `prep` | 등급 없는 태스크 | 등급을 표로 제안하고 한 번에 확정 |
 | `refine` | L2·L3 중 approach 전이고 질문을 아직 모으지 않은 태스크 | 질문을 한 번에 모아 받는다(`jira-task-refine`). 답이 남은 태스크는 plan 패스에서 auto가 sub-agent 없이 건너뛴다 |
 | `plan` | L2·L3 중 plan 승인 전 | 태스크마다 auto(approach까지) → 승인 대기. 승인자가 본인이면 구현 준비됨이 되고 build 패스가 이어 간다 (L1은 건너뜀) |
-| `build` | L1 + plan 승인된 L2·L3, Jira나 PR에 수정 요청(`FIX`)이 있는 태스크 | 태스크마다 auto → 리뷰 요청 준비됨 |
+| `build` | L1 + plan 승인된 L2·L3, Jira나 PR에 수정 요청(`FIX`)이 있거나 남은 경고를 묻는 중인 태스크 | 태스크마다 auto → 리뷰 요청 준비됨 |
 | `sync` | PR이 있는 태스크 | PR 상태 → Jira 반영(검토 중·완료), stacked 브랜치 재정렬 |
 
 인자 없이 부르면 `prep → sync → refine → plan → build` 순서로 모두 돈다. 패스 이름을 주면 그 패스만 돈다.
@@ -114,7 +114,7 @@ cd "<worktreePath>" && python3 "<sdlc-gate.py>" check <KEY> plan   # exit 0만 �
 ```
 context에 `planApproval`이 이미 있으면 확인을 건너뛴다.
 
-`verify`가 기록된 태스크도 `fixRequests`가 1 이상이면 대상이다. 승인 확인과 5-b 없이 5-c로 간다(sync를 돌지 않았으면 `impl`이 기록된 태스크마다 `pr-state`를 먼저 확인한다). 수정 요청은 auto가 PR에서 직접 읽으므로 내용을 옮기지 않는다.
+`verify`가 기록된 태스크도 `fixRequests`가 1 이상이거나, worktree context `questions`에 `artifact`가 `verify-warnings`이고 `appliedAt`이 없는 항목(남은 경고를 고칠지 묻는 질문)이 있으면 대상이다. 승인 확인과 5-b 없이 5-c로 간다(sync를 돌지 않았으면 `impl`이 기록된 태스크마다 `pr-state`를 먼저 확인한다). 수정 요청은 auto가 PR에서 직접 읽으므로 내용을 옮기지 않는다.
 
 ### 5-a. 순서와 의존
 

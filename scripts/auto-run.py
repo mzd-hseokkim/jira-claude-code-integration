@@ -17,7 +17,8 @@ begin: 실행 잠금을 잡고 Jira 답을 반영한 뒤 실행할 수 있는지
     구현이 끝난 작업이면 Jira와 PR의 `FIX <고칠 것>` 코멘트도 읽어 같은 길로 넘긴다(형식·인정 범위는 jira-cli.py, sdlc-gate.py).
     처리한 요청에는 end가 답글을 달고 context `prFixes`에 남긴다. PR을 읽지 못하면 실행하지 않는다(retryable).
 
-end: 테스트 이견(test_dispute)과 결정 요청(awaiting_decision), 검증 미통과로 끝난 결과(scope_shortfall·fix_exhausted·fix_unconverged)를 질문으로 바꾸고, 답할 사람이 세션에 없는 질문을
+end: 테스트 이견(test_dispute)과 결정 요청(awaiting_decision), 검증 미통과로 끝난 결과(scope_shortfall·fix_exhausted·fix_unconverged),
+    통과했지만 경고가 남은 결과(completed + context `verifyResult.warnings`)를 질문으로 바꾸고, 답할 사람이 세션에 없는 질문을
     Jira에 올리고, run-log를 남기고, 잠금을 푼다. 출력 {result, open, approveLine, notes, runLog}.
     사람이 "테스트를 고친다"고 답하면 다음 begin이 test-write부터 다시 돌게 단계 기록을 지운다.
 
@@ -67,6 +68,11 @@ STUCK = {
 STUCK_OPTIONS = [
     {"label": "한 번 더 고친다", "effect": "남은 항목을 다시 고치고 재검증한다. 답에 덧붙인 글은 고칠 것에 더한다"},
     {"label": "직접 본다", "effect": "자동 실행을 여기서 끝낸다"}]
+
+# 검증은 통과했지만 경고(Warning)가 남은 결과 → "고칠까요" 질문. 검증 한 번(verifyAt)에 한 번만 묻는다
+WARNING_OPTIONS = [
+    {"label": "고친다", "effect": "경고를 고치고 재검증한다. 일부만 고치려면 메모에 적는다 (예: 메모: W2만)"},
+    {"label": "그대로 둔다", "effect": "고치지 않고 리뷰 요청 준비로 끝낸다"}]
 
 
 class RunError(Exception):
@@ -242,11 +248,16 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
     """테스트 이견·결정 요청의 답을 단계 기록과 약속 장부에 반영한다 (질문마다 한 번)."""
     for q in ctx.get("questions") or []:
         a = q.get("answer")
-        if q.get("artifact") not in ("test-dispute", "decision", "verify-stuck") or not a or q.get("appliedAt"):
+        if q.get("artifact") not in ("test-dispute", "decision", "verify-stuck", "verify-warnings") or not a or q.get("appliedAt"):
             continue
         ts = upd._now_utc_iso()
         first, second = (o["label"] for o in q["options"][:2])
         remove, ledger, extra = None, None, {}
+        if q["artifact"] == "verify-warnings" and a["choice"] != second:
+            said = "; ".join(s for s in ("" if a["choice"] == first else a["choice"], a.get("note")) if s)
+            items = [*((ctx.get("pendingFix") or {}).get("items") or []), *q["items"],
+                     *([f"작업 담당자 지시 (경고 항목보다 우선한다. 빼라고 한 경고는 고치지 않는다): {said}"] if said else [])]
+            extra = {"fixAttempts": None, "pendingFix": {"items": list(dict.fromkeys(items)), "requestedAt": ts}}
         if q["artifact"] == "verify-stuck":
             if a["choice"] == second:
                 # 사람이 고친 커밋이 생기면 다음 실행이 다시 검증하도록 지금 커밋을 적어 둔다
@@ -276,27 +287,54 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
                 upd.update_context(f, key, "-", "-", ts, remove_steps=remove)
 
 
+def recall(result: dict, ctx: dict) -> dict:
+    """검증이 앞 실행에서 끝났으면(경고를 그대로 두기로 한 재실행 등) 이번 결과에 없는 수치와 PR을 context에서 채운다."""
+    out, vr = dict(result), ctx.get("verifyResult")
+    if not out.get("metrics") and isinstance(vr, dict):
+        out["metrics"] = {**{k: v for k, v in vr.items() if k not in ("result", "warnings")}, "warningCount": len(vr.get("warnings") or [])}
+    if not out.get("prUrl"):
+        out["prUrl"] = next((q["prUrl"] for q in reversed(ctx.get("questions") or []) if q.get("prUrl")), None)
+    return out
+
+
+def warnings_of(ctx: dict, result: dict) -> list[str]:
+    """마지막 검증의 경고. 목록이 없고 건수만 있으면 볼 곳을 알린다."""
+    listed = [" ".join(str(w).split()) for w in (ctx.get("verifyResult") or {}).get("warnings") or []]
+    n = (result.get("metrics") or {}).get("warningCount") or 0
+    return listed or ([f"경고 {n}건 — 내용은 verification.md(L1은 PR 본문)의 독립 검증"] if n else [])
+
+
 def to_question(key: str, ctx_file: Path, result: dict, notes: list[str]) -> dict:
     """사람이 정할 보고를 질문으로 바꿔 답을 받는 길을 하나로 만든다."""
     status = result.get("status")
-    if status not in RULINGS and status not in STUCK:
+    ctx = read_ctx(ctx_file)
+    warned = warnings_of(ctx, result) if status in STUCK or status == "completed" else []
+    # 이 검증의 경고를 이미 물었으면 다시 묻지 않는다. 물은 기록은 context에 있어 실행이 끊겨도 빠지지 않는다
+    asked = any(q.get("artifact") == "verify-warnings" and q.get("verifyAt") == ctx.get("verifyAt") for q in ctx.get("questions") or [])
+    if status not in RULINGS and status not in STUCK and (not warned or asked):
         return result
-    left = []
-    if status in STUCK:
+    left, more = [], {}
+    if status == "completed":
+        left = [f"W{i}. {w}" for i, w in enumerate(warned, 1)]
+        artifact, lead, options = "verify-warnings", "검증은 통과했지만 경고가 남았습니다. 고칠까요? — ", WARNING_OPTIONS
+        detail = "\n".join([f"{len(warned)}건.", *(f"- {w}" for w in left)])
+        more = {"verifyAt": ctx.get("verifyAt"), "prUrl": result.get("prUrl")}
+    elif status in STUCK:
         left = [str(u) for u in result.get("unmet") or []]
         artifact, lead, options = "verify-stuck", "검증을 통과하지 못했습니다. 한 번 더 고칠까요? — ", STUCK_OPTIONS
         detail = "\n".join([STUCK[status] + ".", *([f"마지막 검사 출력: {result['sensorSummary']}"] if result.get("sensorSummary") else []),
-                            *(["고치려던 항목:"] if status == "fix_unconverged" and left else []), *(f"- {u}" for u in left)])
+                            *(["고치려던 항목:"] if status == "fix_unconverged" and left else []), *(f"- {u}" for u in left),
+                            *(["함께 나온 경고 (검증을 통과한 뒤에도 남으면 따로 묻는다):", *(f"- {w}" for w in warned)] if warned else [])])
     else:
         artifact, field, lead, options = RULINGS[status]
         detail = str(result.get(field) or "사유 미보고").strip()
     stage = result.get("stage") or "verify-fix"
     q = {"artifact": artifact, "stage": stage, "class": "blocking", "classReason": "답에 따라 다시 할 단계가 달라진다",
-         "text": lead + detail, "options": options, **({"items": left} if left else {})}
+         "text": lead + detail, "options": options, **({"items": left} if left else {}), **more}
     did = re.match(r"\W*(D-\d+)", detail)
     if artifact == "decision" and did:
         q["ledgerId"] = did.group(1)
-    if not any(o.get("text") == q["text"] for o in open_questions(read_ctx(ctx_file))):
+    if not any(o.get("text") == q["text"] for o in open_questions(ctx)):
         try:
             upd.update_context(str(ctx_file), key, "-", "-", upd._now_utc_iso(), questions=[q])
         except upd.QuestionError as e:   # 답 없는 질문이 이미 상한이다. 그 답을 받은 뒤 같은 보고가 다시 올라온다
@@ -503,10 +541,13 @@ def end(key: str, ctx_file: Path, token: str | None, text: str) -> dict:
             result = {"status": "aborted", "failedStage": None, "retryable": True, "reason": f"실행 결과를 읽지 못했다: {e}"}
         if held.get("token") == token and result.get("durationSec") is None:
             result["durationSec"] = max(0, int(time.time() - held["at"]))
+        verified = result["status"]   # 경고를 묻느라 답변 대기로 바뀌어도 재검증은 통과한 것이다
+        if verified == "completed":
+            result = recall(result, read_ctx(ctx_file))
         result = to_question(key, ctx_file, result, notes)
         if result["status"] == "awaiting_answers":
             publish(key, ctx_file, root, notes)
-        settle_fixes(key, ctx_file, root, result["status"], notes)
+        settle_fixes(key, ctx_file, root, verified, notes)
         ctx = read_ctx(ctx_file)
         return {"result": result, "open": brief(open_questions(ctx)), "approveLine": approve_line(key, result, root),
                 "notes": notes, "runLog": write_log(key, result, ctx, root)}

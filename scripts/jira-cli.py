@@ -593,7 +593,9 @@ def _all_comments(c: Client, key: str) -> list[dict]:
 def questions_comment(questions: list[dict], logins: list[str]) -> str:
     out = ["## Questions Pending", "", "정할 것이 있어 작업을 멈췄습니다. 답이 모이면 이어서 진행합니다.", ""]
     for q in questions:
-        out.append(f"- {q['id']}. {q.get('text')} ({q.get('class') or 'blocking'})")
+        first, *rest = str(q.get("text")).splitlines()
+        out.append(f"- {q['id']}. {first} ({q.get('class') or 'blocking'})")
+        out += [f"  {line}" for line in rest]   # 질문에 딸린 목록은 질문 아래에 둔다
         out += [f"  - {i}번: {o.get('label')}" + (f" — {o['effect']}" if o.get("effect") else "") + (" (제안)" if i == 1 else "")
                 for i, o in enumerate(q.get("options") or [], 1)]
     first = questions[0]["id"]

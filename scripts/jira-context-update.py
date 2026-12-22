@@ -78,6 +78,7 @@ Behavior:
 
 verify 기록 조건 (v0.94.0): worktree context에 step `verify`를 쓰려면 같은 호출의 `verifyResult`가 통과 수치이고,
     `impl`이 기록돼 있고, 커밋하지 않은 파일이 없고, push가 끝났고, 지금 코드로 검사 명령을 통과한 기록이 있어야 한다.
+    `verifyResult.warnings`(경고 한 줄씩, 없으면 [])도 있어야 한다 — auto-run.py가 이 목록으로 사람에게 묻는다.
     어긋나면 아무것도 쓰지 않고 exit 2. worktree context를 aggregate보다 먼저 넘긴다.
 
 동시 쓰기 (v0.94.0): 읽기부터 쓰기까지 파일 잠금 안에서 하고, 다 쓴 파일로 바꿔 끼운다. JSON이 깨진 파일은
@@ -331,6 +332,15 @@ def _verify_errors(ctx: dict, ctx_file: str, task_id: str, patch: dict | None) -
         if (unmet or critical or met + unverified < total or r.get("issueResolved") == "unresolved"
                 or not str(r.get("result", "")).startswith("검증 통과")):
             errors.append("verifyResult가 통과가 아니다. 미통과면 step 자리에 -를 쓴다")
+    warnings = r.get("warnings") if isinstance(r, dict) else None
+    if not isinstance(warnings, list) or not all(isinstance(w, str) and w.strip() for w in warnings):
+        errors.append("--patch verifyResult에 warnings(경고 한 줄씩 적은 문자열 배열, 없으면 [])가 필요하다")
+    else:
+        # 검증 세션이 센 건수보다 적게 적으면 빠진 경고를 사람에게 묻지 못한다 (findings는 상위 10건까지 적는다)
+        evidence = Path(os.path.abspath(ctx_file)).parent / "work" / task_id / "evidence" / "verification.md"
+        m = re.search(r"^warningCount:\s*(\d+)", evidence.read_text(encoding="utf-8"), re.M) if evidence.is_file() else None
+        if m and len(warnings) < min(int(m.group(1)), 10):
+            errors.append(f"verifyResult.warnings가 {len(warnings)}건인데 verification.md의 warningCount는 {m.group(1)}건이다. 빠진 경고를 적는다")
     return errors + _verify_checks().verify_record_errors(Path(os.path.abspath(ctx_file)).parent, task_id)
 
 

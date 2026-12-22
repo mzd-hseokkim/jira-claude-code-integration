@@ -82,7 +82,7 @@ python3 "<scriptsDir>/auto-run.py" end <TASK-ID> --token <token> <<'JSON'
 <Workflow 반환 객체 JSON 그대로>
 JSON
 ```
-출력 `result`(결정 요청, 테스트 작성 세션의 판정 뒤에도 남은 테스트 이견, 검증 미통과로 끝난 결과는 질문으로 바뀌어 `awaiting_answers`가 된다), `open`(답 없는 질문), `approveLine`, `notes`로 Step 5를 한다. `runLog`가 `false`면 경고 한 줄만 남긴다(loop가 부른 경우 loop가 대신 기록한다).
+출력 `result`(결정 요청, 테스트 작성 세션의 판정 뒤에도 남은 테스트 이견, 검증 미통과로 끝난 결과, 통과했지만 남은 경고는 질문으로 바뀌어 `awaiting_answers`가 된다), `open`(답 없는 질문), `approveLine`, `notes`로 Step 5를 한다. `runLog`가 `false`면 경고 한 줄만 남긴다(loop가 부른 경우 loop가 대신 기록한다).
 
 `scriptPath must be a script path this tool returned, or a file you can already read …`로 거부되면 플러그인 경로가 워킹 디렉터리에 없는 것이다. 등록하고 `{"status":"aborted","reason":"Workflow 경로 거부"}`로 `end`를 실행한 뒤 중단한다(재시도하지 않는다 — settings는 세션 시작 시 읽힌다):
 
@@ -104,6 +104,7 @@ settings.json에 등록했습니다 — 새 세션부터 자동 적용됩니다.
 ✅ 리뷰 요청 준비됨 — <TASK-ID>
 - ⚠ 이슈 재현은 사람이 확인해야 합니다 — verification.md "직접 확인할 것" 첫 줄   ← metrics.issueResolved가 unverified일 때만
 - 수용 조건: <metrics.acMet>/<metrics.acTotal> 충족 (미확인 <acUnverified>)
+- 경고: <metrics.warningCount>건 (그대로 두기로 함)   ← 0이면 생략
 - fix loop: <fixAttempts>회
 - PR: <prUrl> (draft)
 
@@ -164,6 +165,8 @@ diff와 검증 결과를 직접 확인한 뒤 `gh pr ready <번호>`로 리뷰�
 ```
 
 검증을 통과하지 못한 채 끝난 실행(수정 2회 뒤에도 미통과, 수정이 검사로 수렴하지 않음, 이슈 미해결)은 남은 항목과 함께 "한 번 더 고칠까요" 질문이 되어 `awaiting_answers`로 온다.
+
+검증을 통과했어도 경고가 하나라도 있으면 `completed`가 아니라 경고 목록과 함께 "고칠까요" 질문이 되어 `awaiting_answers`로 온다. "고친다"면 수정 → 재검증으로 이어 가고(메모로 일부만 고를 수 있다), "그대로 둔다"면 다음 실행이 `completed`로 끝난다.
 
 ## 재개
 

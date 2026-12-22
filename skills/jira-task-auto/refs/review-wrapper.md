@@ -11,7 +11,7 @@ verify wrapper를 `jira-integration:jira-reviewer`로 두면 inner verifier와 2
 검증을 통과하지 못하면 미충족이 몇 건이든 수정으로 넘긴다(v0.99.0). 무인 실행에서 수정을 건너뛰고 끝내면 사람이 알아챌 때까지 작업이 서 있다.
 
 - plan·spec이 적어 둔 테스트가 없다는 항목(`missingTests`)은 수정 세션이 쓸 수 없으므로 테스트 작성 세션이 먼저 더한다. 수정 중 올라온 테스트 이견도 구현 단계처럼 테스트 작성 세션이 먼저 판정한다.
-- 수정은 최대 2회다. 그 뒤에도 미통과이거나 수정이 검사로 수렴하지 않으면 `auto-run.py`가 남은 항목을 질문으로 올린다("한 번 더 고친다 / 직접 본다").
+- 수정은 최대 2회다. 그 뒤에도 미통과이거나 수정이 검사로 수렴하지 않으면 `auto-run.py`가 남은 항목을 질문으로 올린다("한 번 더 고친다 / 직접 본다"). 통과했지만 경고가 남아도 질문으로 올린다("고친다 / 그대로 둔다").
 - `issueResolved: unresolved`(설계가 이슈 기대 동작과 어긋남)는 구현 수정으로 메울 수 없어 수정 없이 바로 같은 질문이 된다.
 
 분기 판정은 `scripts/auto.workflow.js`가 JS로 한다. 신호는 verify sub-agent가 schema 강제 StructuredOutput으로 반환하는 `metrics`에서 읽으므로 파싱 실패 경로가 없다. `verification.md` 맨 위 `<!-- verify-metrics -->` 블록은 사람·대시보드용 기록이다.

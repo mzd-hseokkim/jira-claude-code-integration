@@ -121,10 +121,11 @@ set -e
 ```bash
 python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> verify "-" \
     "<worktree>/.jira-context.json" "<repoRoot>/.jira-context.json" \
-    --patch '{"activeRole":null,"verifyResult":{"result":"검증 통과","acMet":<n>,"acTotal":<n>,"acUnverified":<n>,"acUnmet":<n>,"criticalCount":<n>,"issueResolved":"<resolved|unresolved|unverified|n/a>"}}'
+    --patch '{"activeRole":null,"verifyResult":{"result":"검증 통과","acMet":<n>,"acTotal":<n>,"acUnverified":<n>,"acUnmet":<n>,"criticalCount":<n>,"issueResolved":"<resolved|unresolved|unverified|n/a>","warnings":["<파일:라인> — <요약과 근거 한 줄>", …]}}'
 # 미통과: step 자리에 "-"를 주고 같은 patch(result만 "검증 미통과")
 ```
-통과 기록은 스크립트가 수치, 커밋하지 않은 파일, push, 검사 통과 기록을 확인하고 어긋나면 거부한다(exit 2). push가 빠진 것이면 push하고 다시 기록한다. 그 밖의 이유면 통과로 보고하지 않고 그 이유를 결과에 적는다(auto면 `unmet`).
+`warnings`에는 Warning finding을 빠짐없이 넣는다(없으면 `[]`). auto는 이 목록으로 고칠지 사람에게 묻는다.
+통과 기록은 스크립트가 수치, 커밋하지 않은 파일, push, 검사 통과 기록을 확인하고 어긋나면 거부한다(exit 2). push나 `warnings`가 빠진 것이면 채워서 다시 기록한다. 그 밖의 이유면 통과로 보고하지 않고 그 이유를 결과에 적는다(auto면 `unmet`).
 
 **검증 통과:**
 ```
