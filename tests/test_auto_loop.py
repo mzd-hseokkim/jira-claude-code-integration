@@ -151,7 +151,8 @@ class LoopTest(unittest.TestCase):
         self.cli = getattr(self, "cli", None) or FakeCli(issues)
         self.cli.issues, self.ghs, out = issues, [], io.StringIO()
         runner = (lambda loop, key: self.fake_run(loop, key))
-        with mock.patch.object(m, "cli", self.cli), mock.patch.object(m.gate, "fetch_pr", lambda b, s=None: self.prs.get(b)), \
+        # main이 켜는 JIRA_TASK_HEADLESS가 다른 테스트로 새지 않게 한다
+        with mock.patch.dict(os.environ), mock.patch.object(m, "cli", self.cli), mock.patch.object(m.gate, "fetch_pr", lambda b, s=None: self.prs.get(b)), \
                 mock.patch.object(m.gate, "pr_state", self.pr_state), mock.patch.object(m.gate, "prior_prs", lambda k: {"reopened": False}), \
                 mock.patch.object(m.gate, "_run", self.gh), mock.patch.object(m.Loop, "run_task", runner), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
