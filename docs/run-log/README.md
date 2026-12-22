@@ -74,7 +74,7 @@ docs/run-log/
 | 고정비 | 답 없는 질문이 있으면 sub-agent를 띄우기 전에 `awaiting_answers`로 끝난다(`auto-run.py begin`) |
 | 중복 실행 | 같은 worktree에서 이미 돌고 있으면 `already_running`으로 끝난다. 죽은 실행의 잠금은 다음 실행이 회수한다. 실행한 프로세스를 알 수 없는 환경이면 2시간 동안 변화가 없을 때 회수한다 |
 | 재개 신호 — 답 | `python3 scripts/jira-cli.py answers pull <KEY> --ctx <worktree>/.jira-context.json` 출력의 `all_answered`가 `true` |
-| 재개 신호 — 승인 | worktree에서 `python3 scripts/sdlc-gate.py check <KEY> <intent\|spec\|plan>`의 exit code 0 |
+| 재개 신호 — 승인 | worktree에서 `python3 scripts/sdlc-gate.py check <KEY> <intent\|spec\|plan>`의 exit code 0. L2의 `spec·plan`은 `plan`만 확인한다 |
 | 재개 신호 — 수정 요청 | worktree에서 `python3 scripts/sdlc-gate.py pr-state <KEY>` 출력의 `fixRequests`가 1 이상 (Jira 이슈 코멘트와 PR의 `FIX`를 합친 수) |
 | 재개 | 같은 명령을 다시 실행한다. 멈춘 단계부터 이어 간다 |
 

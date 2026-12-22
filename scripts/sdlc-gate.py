@@ -20,6 +20,10 @@ Usage (작업 worktree에서 실행):
 승인 코멘트 형식 (PR 코멘트나 리뷰 본문의 한 줄):
     APPROVE <intent|spec|plan> <커밋 SHA 7자 이상>
 
+pr-state의 state: draft | ready | merged | merged_to_stack | closed | none
+    merged           변경이 기본 브랜치에 들어갔다. mergeCommit은 기본 브랜치의 커밋이다
+    merged_to_stack  앞 태스크 브랜치로 머지됐고 기본 브랜치에는 아직 없다. 완료로 보지 않는다
+
 check 판정 — 아래를 모두 만족하는 코멘트가 하나라도 있으면 통과:
     1. 작성자가 그 산출물의 승인자다
          intent             제품 책임자
@@ -249,7 +253,7 @@ def fetch_pr(branch: str, superseded: list[int] | None = None) -> dict | None:
     if chosen is None:
         return None
     return _gh_json(["pr", "view", str(chosen["number"]), "--json",
-                     "number,url,state,isDraft,mergeable,author,headRefName,baseRefName,mergeCommit,comments,reviews"])
+                     "number,url,state,isDraft,mergeable,author,headRefName,baseRefName,mergeCommit,mergedAt,comments,reviews"])
 
 
 # ---------------------------------------------------------------- Jira 코멘트 (답의 출처 확인)
@@ -585,6 +589,26 @@ def jira_fix_count(root: Path, key: str) -> int:
     return sum(len(f["items"]) for f in out["fixes"])
 
 
+def landing_pr(pr: dict, base: str | None) -> dict | None:
+    """머지된 PR의 변경을 기본 브랜치로 옮긴 PR. 아직 앞 태스크 브랜치에만 있으면 None.
+
+    앞 태스크 브랜치(feature/*)로 머지된 PR은, 그 뒤에 앞 태스크의 PR이 머지돼야 기본 브랜치에 들어간다.
+    """
+    seen = set()
+    while True:
+        target = pr.get("baseRefName") or ""
+        if not target.startswith("feature/") or target == base:
+            return pr
+        if target in seen:
+            return None
+        seen.add(target)
+        parent = fetch_pr(target)
+        if (parent is None or (parent.get("state") or "").upper() != "MERGED"
+                or (parent.get("mergedAt") or "") < (pr.get("mergedAt") or "")):
+            return None
+        pr = parent
+
+
 def pr_state(key: str) -> dict:
     root = _repo_root()
     ctx = load_context(root)
@@ -593,6 +617,9 @@ def pr_state(key: str) -> dict:
         return {"state": "none"}
     st = (pr.get("state") or "").upper()
     state = {"MERGED": "merged", "CLOSED": "closed"}.get(st) or ("draft" if pr.get("isDraft") else "ready")
+    landed = landing_pr(pr, ctx.get("baseBranch")) if state == "merged" else None
+    if state == "merged" and landed is None:
+        state = "merged_to_stack"
     # 구현 전의 요청은 구현이 끝난 뒤에 읽는다
     todo, ignored = fix_requests(root, ctx, pr) if st == "OPEN" and "impl" in (ctx.get("completedSteps") or []) else ([], [])
     return {"state": state, "number": pr.get("number"), "url": pr.get("url"),
@@ -601,7 +628,7 @@ def pr_state(key: str) -> dict:
             "base": pr.get("baseRefName"), "head": pr.get("headRefName"),
             # MERGEABLE | CONFLICTING | UNKNOWN — 열린 PR이 base와 충돌하는지 (loop sync가 격리 판단에 쓴다)
             "mergeable": pr.get("mergeable"),
-            "mergeCommit": (pr.get("mergeCommit") or {}).get("oid")}
+            "mergeCommit": ((landed or pr).get("mergeCommit") or {}).get("oid")}
 
 
 def prior_prs(key: str) -> dict:

@@ -32,7 +32,10 @@ function parseArgs(argv) {
       opts.stageTimeout = Number(argv[++i])
       if (!(opts.stageTimeout > 0)) throw new Error('--stage-timeout은 0보다 큰 분 단위 숫자다')
     } else if (a === '--fix') opts.fixItems.push(argv[++i])
-    else if (!a.startsWith('-')) opts.taskId = a
+    else if (!a.startsWith('-')) {
+      if (opts.taskId) throw new Error(`TASK-ID는 하나만 받는다: ${opts.taskId}, ${a}`)
+      opts.taskId = a
+    }
     else throw new Error(`알 수 없는 옵션: ${a}`)
   }
   return opts

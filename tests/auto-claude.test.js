@@ -28,7 +28,7 @@ function run(cwd, statuses, argv = [], repo = cwd) {
 test('decide: status별 다음 행동', () => {
   assert.deepEqual(decide({ status: 'completed' }), { action: 'done' })
   assert.deepEqual(decide({ status: 'awaiting_answers' }), { action: 'wait', signal: 'answers' })
-  assert.deepEqual(decide({ status: 'awaiting_approval', artifact: 'spec·plan' }), { action: 'wait', signal: 'approval', artifacts: ['spec', 'plan'] })
+  assert.deepEqual(decide({ status: 'awaiting_approval', artifact: 'spec·plan' }), { action: 'wait', signal: 'approval', artifacts: ['plan'] })
   assert.deepEqual(decide({ status: 'awaiting_approval' }).artifacts, ['plan'])
   assert.equal(decide({ status: 'level_unconfirmed' }).code, 2)
   assert.equal(decide({ status: 'aborted', retryable: true }, 0).action, 'wait')
@@ -67,6 +67,7 @@ test('stageLines: workflow 기록에서 단계 시작과 결과를 한 줄씩 �
 test('parseArgs: TASK-ID가 없거나 모르는 옵션이면 거부', () => {
   assert.throws(() => parseArgs([]))
   assert.throws(() => parseArgs(['DEMO-1', '--nope']))
+  assert.throws(() => parseArgs(['DEMO-1', 'DEMO-2']), /하나만/)
   assert.equal(parseArgs(['DEMO-1', '--once']).once, true)
 })
 

@@ -40,7 +40,10 @@ function parseArgs(argv) {
     else if (a === '--wait-hours') opts.waitHours = num(a, argv[++i], 0)
     else if (a === '--budget') opts.budget = num(a, argv[++i], 0)
     else if (a === '--permission-mode') opts.permissionMode = argv[++i]
-    else if (!a.startsWith('-')) opts.taskId = a
+    else if (!a.startsWith('-')) {
+      if (opts.taskId) throw new Error(`TASK-ID는 하나만 받는다: ${opts.taskId}, ${a}`)
+      opts.taskId = a
+    }
     else throw new Error(`알 수 없는 옵션: ${a}`)
   }
   if (!opts.taskId) throw new Error('TASK-ID를 인자로 넘긴다')
@@ -80,7 +83,8 @@ function decide(entry, retries = 0) {
     case 'awaiting_answers':
       return { action: 'wait', signal: 'answers' }
     case 'awaiting_approval':
-      return { action: 'wait', signal: 'approval', artifacts: String(entry.artifact || 'plan').split('·') }
+      // L2의 "spec·plan"은 plan 승인 하나로 확인한다(sdlc-gate.py check는 L2의 spec을 받지 않는다)
+      return { action: 'wait', signal: 'approval', artifacts: [String(entry.artifact || 'plan').split('·').pop()] }
     case 'already_running':
       return { action: 'wait', signal: 'retry' }
     case 'level_unconfirmed':

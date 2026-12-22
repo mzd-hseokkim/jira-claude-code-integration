@@ -377,6 +377,26 @@ class CheckTest(unittest.TestCase):
         with mock.patch.object(m, "fetch_pr", return_value=None):
             self.assertEqual(m.pr_state("K-1"), {"state": "none"})
 
+    def test_pr_state_merged_into_stack(self):
+        def merged(base, at, oid):
+            return {**pr([], state="MERGED"), "baseRefName": base, "mergedAt": at, "mergeCommit": {"oid": oid}}
+
+        child = merged("feature/K-0", "2026-12-02T00:00:00Z", "child")
+        cases = [
+            ("앞 PR이 열려 있다", pr([]), ("merged_to_stack", "child")),
+            ("앞 PR이 먼저 머지됐다", merged("main", "2026-12-01T00:00:00Z", "parent"), ("merged_to_stack", "child")),
+            ("앞 PR이 나중에 머지됐다", merged("main", "2026-12-03T00:00:00Z", "parent"), ("merged", "parent")),
+            ("앞 PR이 없다", None, ("merged_to_stack", "child")),
+        ]
+        for name, parent, want in cases:
+            prs = {"feature/K-0": parent}
+            with self.subTest(name), mock.patch.object(m, "fetch_pr", side_effect=lambda b, s=None: prs.get(b, child)):
+                st = m.pr_state("K-1")
+                self.assertEqual((st["state"], st["mergeCommit"]), want)
+        release = merged("release/1.0", "2026-12-02T00:00:00Z", "rel")
+        with mock.patch.object(m, "fetch_pr", return_value=release):
+            self.assertEqual(m.pr_state("K-1")["state"], "merged")
+
 
 class SelectPrTest(unittest.TestCase):
     PRS = [

@@ -75,6 +75,7 @@ cd "<worktreePath>" && python3 "<sdlc-gate.py>" pr-state <KEY>
 | ready + `pr` 미기록 | `Skill({ skill: "jira-integration:jira-task-pr", args: "<KEY>" })` — Jira 검토 중 전이 |
 | draft·ready(기록됨) | 변화 없음 |
 | draft·ready + `mergeable: "CONFLICTING"` (`stackedOn` 없음) | 격리 `base-conflict` — 앞서 머지된 PR과 충돌. 사람이 해결을 지시하면 `skills/_shared/base-conflict.md` (rebase → 역할별 해결 → 재검증). 위 행의 처리(pr 기록 등)는 그대로 한다 |
+| merged_to_stack | 앞 태스크 브랜치로만 머지됨 — 완료하지 않고 리포트에 한 줄 남긴다 |
 | closed | 격리 `pr-closed` |
 
 출력의 `fixRequests`가 1 이상이면 Jira나 PR에 사람이 남긴 수정 요청이 있다. build 대상으로 기억한다(이번 run에 build가 없으면 리포트 "수정 요청 있음"). `fixIgnored`는 권한이 없는 사람의 요청이다. 리포트에 작성자와 URL을 한 줄로 남긴다.

@@ -35,7 +35,7 @@ context(`level`, `riskSignals`, `planApproval`, `testExpectationChanges`, `knowl
 ### Step 2: 상태 확인
 
 ```bash
-python3 "<scripts>/sdlc-gate.py" pr-state <TASK-ID>   # {"state": draft|ready|merged|closed|none, "number", "url", "mergeCommit"}
+python3 "<scripts>/sdlc-gate.py" pr-state <TASK-ID>   # {"state": draft|ready|merged|merged_to_stack|closed|none, "number", "url", "mergeCommit"}
 ```
 
 | state | 할 일 |
@@ -43,6 +43,7 @@ python3 "<scripts>/sdlc-gate.py" pr-state <TASK-ID>   # {"state": draft|ready|me
 | draft | 검증 통과(context `verifyResult.result`)면 `gh pr ready <번호>`를 사람이 실행하도록 안내. 아니면 다음 단계(verify 등) 안내 |
 | ready | Step 3 |
 | merged | `/jira-task done <TASK-ID>` 안내 |
+| merged_to_stack | 앞 태스크 브랜치(`base`)로만 머지됨 — 그 PR이 기본 브랜치에 머지된 뒤 done을 하도록 안내 |
 | closed | 머지 없이 닫힘 — 사용자에게 알리고 멈춘다 |
 
 `mergeable`이 `CONFLICTING`이면 state와 별개로 알린다: "base와 충돌해 머지할 수 없습니다 — `skills/_shared/base-conflict.md` 절차로 해결 후 재검증이 필요합니다."
