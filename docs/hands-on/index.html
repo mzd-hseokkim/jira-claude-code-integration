@@ -334,9 +334,9 @@ code{font-family:var(--mono);font-size:13.5px;background:var(--code);padding:0 4
         <thead><tr><th>단계</th><th>명령 또는 내용</th><th>요건 및 비고</th></tr></thead>
         <tbody>
           <tr><th class="hu">준비 1</th><td><div class="cmd"><pre>claude --version
-python --version
+python3 --version
 gh auth status
-git remote -v</pre></div></td><td>Python 3.10 이상, GitHub CLI 인증, GitHub 원격 저장소. Jira <a href="https://id.atlassian.com/manage-profile/security/api-tokens">API 토큰</a> 사전 발급</td></tr>
+git remote -v</pre></div></td><td>Python 3.10 이상(<code>python3</code> 명령 필수. Windows에서 <code>python</code>·<code>py</code>만 실행되는 경우 <code>python3</code> 실행 경로 설정), GitHub CLI 인증, GitHub 원격 저장소. Jira <a href="https://id.atlassian.com/manage-profile/security/api-tokens">API 토큰</a> 사전 발급</td></tr>
           <tr><th class="hu">준비 2</th><td><div class="cmd"><pre>claude plugin marketplace add mzd-hseokkim/jira-claude-code-integration
 claude plugin install jira-integration@jira-claude-code-integration</pre></div></td><td>설치 패키지명 jira-integration</td></tr>
           <tr><th class="hu">준비 3</th><td><div class="cmd"><pre>/jira setup</pre></div></td><td>Jira URL, 이메일, API 토큰, 프로젝트 키 입력. 완료 후 Claude Code 재시작 필수</td></tr>
@@ -611,7 +611,7 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function jira-auto-loop { python (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>플러그인 v0.102.0 이상 필요. 반영: <code>. $PROFILE</code></td></tr>
+          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function jira-auto-loop { python3 (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>플러그인 v0.102.0 이상 필요. 반영: <code>. $PROFILE</code></td></tr>
           <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>jira-auto-loop() {
   local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/jira-integration/*/scripts/auto-loop.py(Nn))
   (( ${#scripts} )) || { echo "jira-integration 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }

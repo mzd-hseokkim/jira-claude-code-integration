@@ -35,7 +35,7 @@ Jira 이슈 하나를 **등급 판정 → 명세·계획 → 승인 → 테스�
 | 항목 | 용도 |
 |---|---|
 | Claude Code 또는 Codex CLI | 플러그인 실행 환경 (Codex는 [Codex에서 쓰기](#codex에서-쓰기) 참고) |
-| Python 3.10+ | `jira-cli.py`(Jira REST, 표준 라이브러리만)와 공용 스크립트 실행 |
+| Python 3.10+ (`python3` 명령) | `jira-cli.py`(Jira REST, 표준 라이브러리만)와 공용 스크립트 실행. 스킬이 `python3`로 부르므로 `python3 --version`이 되는지 확인합니다. Windows에서 `python`이나 `py`만 되면 `python3`도 실행되게 PATH를 맞춥니다 |
 | Git + GitHub 원격 저장소 | 브랜치·worktree·PR. 에이전트 코드는 PR로만 들어갑니다 |
 | `gh` CLI (로그인) | draft PR 생성, 승인 확인, PR 상태 조회 |
 | Jira Cloud 계정 + [API 토큰](https://id.atlassian.com/manage-profile/security/api-tokens) | Jira 연동 |
@@ -556,7 +556,7 @@ python3 <plugin>/scripts/auto-loop.py PROJ-100
 `jira-auto-loop` 명령은 위와 같은 자리에 아래 함수를 더해 만듭니다.
 
 ```powershell
-function jira-auto-loop { python (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }
+function jira-auto-loop { python3 (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }
 ```
 
 ```zsh
