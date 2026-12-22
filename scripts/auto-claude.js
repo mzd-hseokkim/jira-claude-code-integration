@@ -3,12 +3,13 @@
 // LLM 없이 재개 신호만 확인하다가 이어서 실행한다. 신호와 status별 행동은 docs/run-log/README.md "외부 실행기 계약".
 //
 // Usage (메인 레포나 작업 worktree에서):
-//   node <scriptsDir>/auto-claude.js <TASK-ID> [--once] [--interval <초>] [--wait-hours <시간>] [--budget <USD>] [--permission-mode <모드>]
+//   node <scriptsDir>/auto-claude.js <TASK-ID> [--once] [--interval <초>] [--wait-hours <시간>] [--budget <USD>] [--permission-mode <모드>] [--json]
 //   --once: 한 번만 실행하고 끝낸다(기다리지 않는다).
 //   --interval: 재개 신호를 확인하는 간격(기본 120초).
 //   --wait-hours: 신호를 기다리는 최대 시간(기본 12). 넘으면 끝내고, 같은 명령으로 이어 간다.
 //   --budget: 실행 한 번의 비용 상한(`claude --max-budget-usd`, 기본 20).
 //   --permission-mode: 기본 acceptEdits.
+//   --json: stdout에는 JSON 이벤트만 한 줄에 하나씩 쓰고, 사람이 읽는 출력은 stderr로 보낸다. 형식은 docs/run-log/README.md "jira-auto --json".
 // 환경변수: CLAUDE_BIN(기본 claude, .js면 node로 실행), PYTHON(기본 python3)
 // exit: 0 completed·plan_ready, 기다리다 끝냄(--once·대기 시간 초과) / 1 사람이 봐야 하는 중단 / 2 실행 전 중단(인자·worktree·등급)
 
@@ -24,7 +25,7 @@ const SETTINGS = '{"enableWorkflows":true}'   // Pro 요금제는 Workflow 도�
 const MAX_RETRY = 3   // 일시적 오류가 이어질 때 다시 실행하는 횟수
 
 function parseArgs(argv) {
-  const opts = { taskId: null, once: false, interval: 120, waitHours: 12, budget: 20, permissionMode: 'acceptEdits' }
+  const opts = { taskId: null, once: false, interval: 120, waitHours: 12, budget: 20, permissionMode: 'acceptEdits', json: false }
   const num = (flag, v, min) => {
     const n = Number(v)
     if (!(n >= min)) throw new Error(`${flag}은 ${min} 이상의 숫자다`)
@@ -33,6 +34,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--once') opts.once = true
+    else if (a === '--json') opts.json = true
     else if (a === '--interval') opts.interval = num(a, argv[++i], 0)
     else if (a === '--wait-hours') opts.waitHours = num(a, argv[++i], 0)
     else if (a === '--budget') opts.budget = num(a, argv[++i], 0)
@@ -43,6 +45,17 @@ function parseArgs(argv) {
   if (!opts.taskId) throw new Error('TASK-ID를 인자로 넘긴다')
   return opts
 }
+
+// --json이면 stdout은 이벤트 전용이다. finished 뒤에는 아무 이벤트도 쓰지 않는다
+let json = false, taskKey = null, finished = false
+const say = (text) => (json ? console.error : console.log)(text)
+function emit(type, data) {
+  if (!json || finished) return
+  finished = type === 'finished'
+  process.stdout.write(`${JSON.stringify({ schemaVersion: 1, type, taskId: taskKey, timestamp: new Date().toISOString(), ...data })}\n`)
+}
+// 파이프에 쓴 이벤트가 다 나간 뒤에 끝낸다
+const quit = (code) => process.stdout.write('', () => process.exit(code))
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null }
@@ -96,7 +109,7 @@ function quoteWin(a) {
 }
 
 let running = null
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (running) running.kill(); process.exit(130) })
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (running) running.kill(); emit('finished', { outcome: 'interrupted', exitCode: 130, killedBy: sig }); quit(130) })
 
 function runClaude(bin, args, cwd, logFile) {
   return new Promise((resolve) => {
@@ -130,7 +143,8 @@ function signaled(step, taskId, worktree) {
     for (const g of out.ignored || []) {
       if (told.has(g.url)) continue
       told.add(g.url)
-      console.log(`  ⚠ 반영하지 않은 답: ${g.reason} — ${g.url}\n    답을 기다리는 질문: ${(out.open || []).join(', ')}`)
+      emit('answer_ignored', { reason: g.reason, url: g.url, openQuestions: out.open || [] })
+      say(`  ⚠ 반영하지 않은 답: ${g.reason} — ${g.url}\n    답을 기다리는 질문: ${(out.open || []).join(', ')}`)
     }
     return out.all_answered === true
   }
@@ -153,17 +167,23 @@ function verdict(entry, taskId) {
 }
 
 // 통과했어도 사람이 봐야 할 것: 미확인 건수와 verification.md의 "직접 확인할 것"
+function manualChecks(taskId, worktree) {
+  let text = ''
+  try { text = fs.readFileSync(path.join(worktree, 'work', taskId, 'evidence', 'verification.md'), 'utf8') } catch { /* L1은 없다 */ }
+  return ((text.match(/\*\*직접 확인할 것\*\*:[^\n]*\n?((?:[ \t]*\S[^\n]*\n?)*)/) || [])[0] || '')
+    .replace(/\*\*직접 확인할 것\*\*:/, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l !== '없음')
+}
+
 function leftovers(entry, taskId, worktree) {
   const m = entry.metrics
   if (!m) return ''
-  let text = ''
-  try { text = fs.readFileSync(path.join(worktree, 'work', taskId, 'evidence', 'verification.md'), 'utf8') } catch { /* L1은 없다 */ }
-  const todo = ((text.match(/\*\*직접 확인할 것\*\*:[^\n]*\n?((?:[ \t]*\S[^\n]*\n?)*)/) || [])[0] || '')
-    .replace(/\*\*직접 확인할 것\*\*:/, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l !== '없음')
+  const todo = manualChecks(taskId, worktree)
   const head = `- 수용 조건 ${m.acTotal}건 중 충족 ${m.acMet}, 미확인 ${m.acUnverified} · Warning ${m.warningCount || 0}건${m.warningCount ? '(그대로 두기로 함)' : ''}`   // 경고가 남으면 auto-run.py가 먼저 묻는다
   if (!m.acUnverified && !todo.length) return `\n${head}`
   return `\n${head}\n⚠ 리뷰를 요청하기 전에 직접 확인할 것${todo.length ? `:\n${todo.map((l) => `  ${l.length > 300 ? `${l.slice(0, 300)}…` : l}`).join('\n')}` : ` — work/${taskId}/evidence/verification.md`}`
 }
+
+const openQuestions = (worktree) => ((readJson(path.join(worktree, '.jira-context.json')) || {}).questions || []).filter((q) => !q.answer)
 
 function describe(taskId, entry, worktree) {
   const pr = entry.prUrl ? `\n- PR: ${entry.prUrl}` : ''
@@ -171,7 +191,7 @@ function describe(taskId, entry, worktree) {
     case 'completed': return `✅ 리뷰 요청 준비됨 — ${taskId}${pr}${leftovers(entry, taskId, worktree)}\n고칠 것은 Jira 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 같은 명령을 다시 실행합니다.`
     case 'plan_ready': return `✅ 계획까지 작성됨 — ${taskId}${pr}`
     case 'awaiting_answers': {
-      const open = ((readJson(path.join(worktree, '.jira-context.json')) || {}).questions || []).filter((q) => !q.answer)
+      const open = openQuestions(worktree)
       const url = (open.find((q) => q.commentUrl) || {}).commentUrl
       return `⏸ 답변 대기 — ${taskId} (${entry.stoppedAt || '-'} 단계)\n${open.map((q) => `- ${q.id}. ${q.text}`).join('\n')}${url ? `\nJira 코멘트에 \`ANSWER ${open[0].id} <번호>\` 형식으로 답합니다: ${url}` : ''}`
     }
@@ -209,14 +229,16 @@ function snapshot(worktree) {
 
 const fileList = (ps) => `${ps.slice(0, 3).join(', ')}${ps.length > 3 ? ` 외 ${ps.length - 3}개` : ''}`
 
-function changes(prev, cur) {
-  const out = cur.steps.filter((s) => !prev.steps.includes(s)).map((s) => `단계 완료: ${s}`)
-  if (cur.role && cur.role !== prev.role) out.push(`${ROLES[cur.role] || cur.role} 중`)
-  if (cur.head && cur.head !== prev.head) out.push(`커밋 ${cur.head}`)
+// 진행 이벤트. message는 사람이 읽는 줄이고 나머지 필드는 --json이 그대로 내보낸다
+function changeEvents(prev, cur) {
+  const out = cur.steps.filter((s) => !prev.steps.includes(s)).map((s) => ({ kind: 'step_completed', step: s, message: `단계 완료: ${s}` }))
+  if (cur.role && cur.role !== prev.role) out.push({ kind: 'role_changed', role: cur.role, message: `${ROLES[cur.role] || cur.role} 중` })
+  if (cur.head && cur.head !== prev.head) out.push({ kind: 'commit', sha: cur.head.split(' ')[0], subject: cur.head.replace(/^\S+ ?/, ''), message: `커밋 ${cur.head}` })
   const added = Object.keys(cur.files || {}).filter((p) => !(p in (prev.files || {})))
-  if (added.length) out.push(`작업 파일: ${fileList(added)}`)
+  if (added.length) out.push({ kind: 'files_added', files: added.slice(0, 50), message: `작업 파일: ${fileList(added)}` })
   return out
 }
+const changes = (prev, cur) => changeEvents(prev, cur).map((e) => e.message)
 
 // 이미 알린 파일을 다시 고친 것. 조용한 구간 요약에 쓴다
 const touched = (prev, cur) => Object.keys(cur.files || {}).filter((p) => p in (prev.files || {}) && cur.files[p] !== prev.files[p])
@@ -236,32 +258,40 @@ function journal(worktree, t0) {
   } catch { return [] }
 }
 
-function stageLines(events) {
+function stageEvents(events) {
   const names = new Map()
   return events.flatMap((e) => {
-    if (e.type === 'started') { names.set(e.agentId, String(e.label || '').split(':')[0]); return [`▶ ${names.get(e.agentId)} 단계 시작`] }
+    if (e.type === 'started') {
+      const stage = String(e.label || '').split(':')[0]
+      names.set(e.agentId, stage)
+      return [{ kind: 'stage_started', stage, message: `▶ ${stage} 단계 시작` }]
+    }
     if (e.type !== 'result') return []
-    const r = e.result || {}
+    const r = e.result || {}, ok = r.result === 'success', stage = names.get(e.agentId) || r.step || null
     const why = String(r.testDispute ? `테스트 이견 — ${r.testDispute}` : r.failureReason || '').replace(/\s+/g, ' ').slice(0, 160)
-    return [`${r.result === 'success' ? '✓' : '⏸'} ${names.get(e.agentId) || r.step || '단계'} ${r.result === 'success' ? '끝' : '멈춤'}${why ? `: ${why}` : ''}`]
+    return [{ kind: 'stage_finished', stage, ok, reason: why || null, message: `${ok ? '✓' : '⏸'} ${stage || '단계'} ${ok ? '끝' : '멈춤'}${why ? `: ${why}` : ''}` }]
   })
 }
+const stageLines = (events) => stageEvents(events).map((e) => e.message)
 
-function watch(worktree, t0) {
+function watch(worktree, t0, run) {
   let prev = snapshot(worktree), quiet = 0, shown = 0
   const edited = new Set()
-  const min = () => `${Math.round((Date.now() - t0) / 60000)}분`
+  const report = (e) => {
+    emit('progress', { run, elapsedSec: Math.round((Date.now() - t0) / 1000), ...e })
+    say(`  · [${Math.round((Date.now() - t0) / 60000)}분] ${e.message}`)
+  }
   const timer = setInterval(() => {
     const cur = snapshot(worktree)
-    const stages = stageLines(journal(worktree, t0))
-    const lines = [...stages.slice(shown), ...changes(prev, cur)]
+    const stages = stageEvents(journal(worktree, t0))
+    const events = [...stages.slice(shown), ...changeEvents(prev, cur)]
     for (const p of touched(prev, cur)) edited.add(p)
     shown = Math.max(shown, stages.length)
     prev = cur
-    quiet = lines.length ? 0 : quiet + 1
-    for (const l of lines) console.log(`  · [${min()}] ${l}`)
+    quiet = events.length ? 0 : quiet + 1
+    events.forEach(report)
     if (quiet && quiet % 20 === 0) {
-      console.log(`  · [${min()}] 진행 중 (${quiet / 4}분째 새 커밋·단계 기록 없음${edited.size ? `, 그동안 수정: ${fileList([...edited])}` : ''})`)
+      report({ kind: 'quiet', quietSec: quiet * 15, files: [...edited].slice(0, 50), message: `진행 중 (${quiet / 4}분째 새 커밋·단계 기록 없음${edited.size ? `, 그동안 수정: ${fileList([...edited])}` : ''})` })
       edited.clear()
     }
   }, 15000)
@@ -299,57 +329,93 @@ function banner(taskId, ctx, worktree, opts, runDir) {
   ])
 }
 
+// 기다리는 것. waiting과, 기다리지 않고 끝낸 finished에 같은 모양으로 싣는다
+function pending(step, worktree) {
+  const open = step.signal === 'answers' ? openQuestions(worktree) : []
+  return {
+    signal: step.signal, artifacts: step.artifacts || [],
+    questions: open.map((q) => ({ id: q.id, text: q.text, class: q.class || 'blocking', options: (q.options || []).map((o) => o.label), commentUrl: q.commentUrl || null })),
+  }
+}
+
 async function main() {
+  json = process.argv.includes('--json')   // 인자 오류도 이벤트로 알린다
+  const fail = (code, error, message, more = {}) => {
+    console.error(`❌ ${message}`)
+    emit('finished', { outcome: 'error', exitCode: code, error, message, ...more })
+    return code
+  }
   let opts
-  try { opts = parseArgs(process.argv.slice(2)) } catch (e) { console.error(`❌ ${e.message}`); return 2 }
+  try { opts = parseArgs(process.argv.slice(2)) } catch (e) { return fail(2, 'invalid_arguments', e.message) }
   const { taskId } = opts
+  taskKey = taskId
   const worktree = findWorktree(process.cwd(), taskId)
-  if (!worktree) { console.error(`❌ ${taskId}의 worktree를 찾지 못했습니다. 메인 레포나 그 작업의 worktree에서 실행하고, 없으면 \`/jira-task start ${taskId}\`부터 합니다.`); return 2 }
+  if (!worktree) return fail(2, 'worktree_not_found', `${taskId}의 worktree를 찾지 못했습니다. 메인 레포나 그 작업의 worktree에서 실행하고, 없으면 \`/jira-task start ${taskId}\`부터 합니다.`)
   const ctx = readJson(path.join(worktree, '.jira-context.json')) || {}
   const logFile = path.join(ctx.repoRoot || worktree, 'docs', 'run-log', '_index.jsonl')
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `jira-auto-${taskId}-`))
   const bin = process.env.CLAUDE_BIN || 'claude'
   const args = ['-p', `/jira-task auto ${taskId}`, '--permission-mode', opts.permissionMode, '--allowedTools', TOOLS,
     '--settings', SETTINGS, '--output-format', 'json', '--max-budget-usd', String(opts.budget)]
-  console.log(banner(taskId, ctx, worktree, opts, runDir))
+  say(banner(taskId, ctx, worktree, opts, runDir))
+  emit('started', {
+    pluginVersion: (readJson(path.join(__dirname, '..', '.claude-plugin', 'plugin.json')) || {}).version || null,
+    level: ctx.level || null, nextStage: nextStage(ctx), completedSteps: ctx.completedSteps || [], branch: ctx.branch || null, worktree,
+    permissionMode: opts.permissionMode, budgetUsd: opts.budget, outputDir: runDir,
+  })
 
   let cost = 0, retries = 0
   for (let n = 1; ; n++) {
     const t0 = Date.now()
     const outFile = path.join(runDir, `run-${n}.json`)
-    console.log(`\n▶ 실행 ${n}`)
-    const unwatch = watch(worktree, t0)
+    say(`\n▶ 실행 ${n}`)
+    emit('run_started', { run: n })
+    const unwatch = watch(worktree, t0, n)
     const code = await runClaude(bin, args, worktree, outFile)
     unwatch()
     const out = readJson(outFile) || {}
     cost += Number(out.total_cost_usd) || 0
     const entry = lastEntry(logFile, taskId, t0)
-    console.log(`  ${Math.round((Date.now() - t0) / 1000)}s, 비용 $${(Number(out.total_cost_usd) || 0).toFixed(2)} (누적 $${cost.toFixed(2)})`)
+    say(`  ${Math.round((Date.now() - t0) / 1000)}s, 비용 $${(Number(out.total_cost_usd) || 0).toFixed(2)} (누적 $${cost.toFixed(2)})`)
     const denied = (out.permission_denials || []).map((d) => d.tool_name || '?')
-    if (denied.length) console.log(`  ⚠ 권한이 거부된 호출 ${denied.length}건: ${[...new Set(denied)].join(', ')} — 출력: ${outFile}`)
-    if (!entry) {
-      console.error(`❌ 실행 결과가 run-log에 남지 않았습니다 (claude exit ${code}). 권한이 거부된 호출이나 예산 초과일 수 있습니다. 출력: ${outFile}`)
-      return 1
+    if (denied.length) say(`  ⚠ 권한이 거부된 호출 ${denied.length}건: ${[...new Set(denied)].join(', ')} — 출력: ${outFile}`)
+    const result = entry && {
+      status: entry.status, stoppedAt: entry.stoppedAt || null, failedStage: entry.failedStage || null, reason: entry.reason || null,
+      retryable: entry.retryable === true, prUrl: entry.prUrl || null, completedSteps: entry.completedSteps || [], metrics: entry.metrics || null,
     }
-    console.log(describe(taskId, entry, worktree))
+    emit('run_finished', {
+      run: n, ...(result || { status: null }), durationSec: Math.round((Date.now() - t0) / 1000), costUsd: Number(out.total_cost_usd) || 0,
+      totalCostUsd: cost, deniedTools: [...new Set(denied)], claudeExitCode: code, outputFile: outFile,
+    })
+    if (!entry) {
+      return fail(1, 'no_result', `실행 결과가 run-log에 남지 않았습니다 (claude exit ${code}). 권한이 거부된 호출이나 예산 초과일 수 있습니다. 출력: ${outFile}`, { totalCostUsd: cost })
+    }
+    say(describe(taskId, entry, worktree))
     const step = decide(entry, retries)
     retries = step.retry ? retries + 1 : 0
-    if (step.action === 'done') return 0
-    if (step.action === 'stop') return step.code
-    if (opts.once) return 0
+    const finish = (outcome, exitCode, more = {}) => { emit('finished', { outcome, exitCode, ...result, totalCostUsd: cost, ...more }); return exitCode }
+    if (step.action === 'done') return finish('done', 0, { manualChecks: entry.status === 'completed' ? manualChecks(taskId, worktree) : [] })
+    if (step.action === 'stop') return finish('needs_human', step.code)
+    const waiting = pending(step, worktree)
+    if (opts.once) return finish('waiting', 0, waiting)
 
     const until = Date.now() + opts.waitHours * 3600000
-    console.log(`… ${{ answers: '답', approval: '승인', retry: '다시 실행할 때' }[step.signal]}을 기다립니다 (${opts.interval}초 간격). Ctrl+C로 끝내도 같은 명령으로 이어 갑니다.`)
+    emit('waiting', { status: entry.status, ...waiting, intervalSec: opts.interval, until: new Date(until).toISOString() })
+    say(`… ${{ answers: '답', approval: '승인', retry: '다시 실행할 때' }[step.signal]}을 기다립니다 (${opts.interval}초 간격). Ctrl+C로 끝내도 같은 명령으로 이어 갑니다.`)
     for (;;) {
       await sleep(opts.interval)
-      if (signaled(step, taskId, worktree)) break
-      if (Date.now() >= until) { console.log(`⏸ ${opts.waitHours}시간 동안 신호가 없어 끝냅니다. 같은 명령으로 이어 갑니다.`); return 0 }
+      if (signaled(step, taskId, worktree)) { emit('resumed', { signal: step.signal }); break }
+      if (Date.now() >= until) { say(`⏸ ${opts.waitHours}시간 동안 신호가 없어 끝냅니다. 같은 명령으로 이어 갑니다.`); return finish('waiting', 0, waiting) }
     }
   }
 }
 
 if (require.main === module) {
-  main().then((code) => process.exit(code), (e) => { console.error(`❌ ${e.stack || e}`); process.exit(1) })
+  main().then(quit, (e) => {
+    console.error(`❌ ${e.stack || e}`)
+    emit('finished', { outcome: 'error', exitCode: 1, error: 'internal_error', message: String(e.message || e) })
+    quit(1)
+  })
 }
 
-module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, touched, stageLines, verdict, card, nextStage, leftovers }
+module.exports = { parseArgs, decide, findWorktree, lastEntry, changes, changeEvents, touched, stageLines, stageEvents, verdict, card, nextStage, leftovers }

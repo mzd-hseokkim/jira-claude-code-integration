@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { decide, parseArgs, changes, touched, stageLines } = require('../scripts/auto-claude.js')
 
 const RUNNER = path.join(__dirname, '..', 'scripts', 'auto-claude.js')
@@ -171,4 +171,75 @@ test('완료 출력: 미확인·Warning 건수와 직접 확인할 것을 보여
   const clean = leftovers({ metrics: { ...m, acMet: 15, acUnverified: 0, warningCount: 0 } }, 'DEMO-1', fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-')))
   assert.doesNotMatch(clean, /직접 확인/)
   assert.equal(leftovers({}, 'DEMO-1', d), '')
+})
+
+// --json: stdout 줄마다 JSON 이벤트, 사람용 출력은 stderr
+function runJson(cwd, statuses, argv = []) {
+  const p = spawnSync(process.execPath, [RUNNER, 'DEMO-1', '--json', '--interval', '0', ...argv], {
+    cwd, encoding: 'utf8',
+    env: { ...process.env, CLAUDE_BIN: FAKE, FAKE_CLAUDE_LOG: path.join(cwd, 'calls.jsonl'), FAKE_CLAUDE_STATUSES: statuses, FAKE_CLAUDE_REPO: cwd },
+  })
+  return { code: p.status, err: p.stderr, events: p.stdout.split('\n').filter(Boolean).map(JSON.parse) }
+}
+
+test('--json 완료: stdout은 이벤트뿐이고 finished로 끝난다', () => {
+  const r = runJson(worktree({ level: 'L2' }), 'completed')
+  assert.deepEqual(r.events.map((e) => e.type), ['started', 'run_started', 'run_finished', 'finished'])
+  assert.ok(r.events.every((e) => e.schemaVersion === 1 && e.taskId === 'DEMO-1' && e.timestamp))
+  const f = r.events.at(-1)
+  assert.deepEqual([f.outcome, f.status, f.exitCode, r.code, f.totalCostUsd, f.prUrl], ['done', 'completed', 0, 0, 1.5, 'https://github.com/o/r/pull/1'])
+  assert.match(r.err, /리뷰 요청 준비됨/)
+})
+
+test('--json 답 대기: 완료와 구분되고 질문과 선택지를 싣는다', () => {
+  const questions = [
+    { id: 'Q-01', text: '끝난 질문', options: [{ label: 'a' }, { label: 'b' }], answer: { choice: 'a' } },
+    { id: 'Q-02', text: '경고를 고칠까요?', class: 'blocking', options: [{ label: '고친다' }, { label: '그대로 둔다' }], commentUrl: 'https://j/1' },
+  ]
+  const want = [{ id: 'Q-02', text: '경고를 고칠까요?', class: 'blocking', options: ['고친다', '그대로 둔다'], commentUrl: 'https://j/1' }]
+  const once = runJson(worktree({ questions }), 'awaiting_answers', ['--once'])
+  const f = once.events.at(-1)
+  assert.deepEqual([f.type, f.outcome, f.signal, f.exitCode, once.code], ['finished', 'waiting', 'answers', 0, 0])
+  assert.deepEqual(f.questions, want)
+})
+
+test('--json 대기 시간 초과: waiting 뒤에 finished(waiting)로 끝난다', () => {
+  const r = runJson(worktree(), 'already_running,completed')
+  assert.deepEqual(r.events.map((e) => e.type), ['started', 'run_started', 'run_finished', 'waiting', 'resumed', 'run_started', 'run_finished', 'finished'])
+  assert.equal(r.events[3].signal, 'retry')
+  const t = runJson(worktree(), 'awaiting_answers', ['--wait-hours', '0'])
+  assert.deepEqual(t.events.slice(-2).map((e) => [e.type, e.outcome]), [['waiting', undefined], ['finished', 'waiting']])
+})
+
+test('--json 사람이 봐야 하는 중단과 실행 오류를 구분한다', () => {
+  const stop = runJson(worktree(), 'aborted')
+  assert.deepEqual([stop.events.at(-1).outcome, stop.events.at(-1).reason, stop.code], ['needs_human', 'fake', 1])
+  assert.deepEqual([runJson(worktree(), 'level_unconfirmed').events.at(-1).outcome, runJson(worktree(), 'handed_over').events.at(-1).outcome], ['needs_human', 'needs_human'])
+  const none = runJson(worktree(), 'none')
+  assert.deepEqual([none.events.at(-1).outcome, none.events.at(-1).error, none.code], ['error', 'no_result', 1])
+  const bad = runJson(worktree(), 'completed', ['--nope'])
+  assert.deepEqual([bad.events.length, bad.events[0].type, bad.events[0].error, bad.code], [1, 'finished', 'invalid_arguments', 2])
+  const lost = runJson(fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-none-')), 'completed')
+  assert.deepEqual([lost.events[0].error, lost.code], ['worktree_not_found', 2])
+})
+
+test('--json 중지 신호: 마지막 이벤트는 finished(interrupted)다', { skip: process.platform === 'win32' }, async () => {
+  const d = worktree()
+  const p = spawn(process.execPath, [RUNNER, 'DEMO-1', '--json', '--interval', '60'], {
+    cwd: d, env: { ...process.env, CLAUDE_BIN: FAKE, FAKE_CLAUDE_LOG: path.join(d, 'calls.jsonl'), FAKE_CLAUDE_STATUSES: 'already_running', FAKE_CLAUDE_REPO: d },
+  })
+  let out = ''
+  p.stdout.on('data', (c) => { out += c; if (/"type":"waiting"/.test(out)) p.kill('SIGTERM') })
+  const code = await new Promise((r) => p.on('close', r))
+  const last = JSON.parse(out.trim().split('\n').at(-1))
+  assert.deepEqual([code, last.type, last.outcome, last.killedBy], [130, 'finished', 'interrupted', 'SIGTERM'])
+})
+
+test('진행 이벤트: 기계가 읽는 필드를 싣는다', () => {
+  const { stageEvents, changeEvents } = require('../scripts/auto-claude.js')
+  const { message, ...stage } = stageEvents([{ type: 'started', agentId: 'a', label: 'impl:K-1' }, { type: 'result', agentId: 'a', result: { result: 'failed', failureReason: '오류' } }])[1]
+  assert.deepEqual(stage, { kind: 'stage_finished', stage: 'impl', ok: false, reason: '오류' })
+  assert.equal(message, '⏸ impl 멈춤: 오류')
+  const commit = changeEvents({ steps: [], head: 'a1 x' }, { steps: [], head: 'b2 feat: 새 기능' })[0]
+  assert.deepEqual([commit.kind, commit.sha, commit.subject], ['commit', 'b2', 'feat: 새 기능'])
 })

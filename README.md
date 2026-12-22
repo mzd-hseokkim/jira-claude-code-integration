@@ -1,6 +1,6 @@
 # jira-integration · Claude Code Plugin
 
-[![Version](https://img.shields.io/badge/version-0.100.0-blue)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.101.0-blue)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-8A2BE2)](#)
 [![Jira](https://img.shields.io/badge/Jira-REST_CLI-orange)](scripts/jira-cli.py)
@@ -512,6 +512,7 @@ node <plugin>/scripts/auto-claude.js PROJ-123
 - 리뷰 요청 준비까지 가면 끝납니다. Jira나 PR에 `FIX`를 남긴 뒤에는 같은 명령을 다시 실행합니다. 검증을 통과하지 못하거나 경고가 남으면 질문으로 올라오고, 답하면 이어 갑니다.
 - 12시간(`--wait-hours`) 동안 신호가 없으면 끝납니다. 터미널을 닫았을 때도 같은 명령으로 이어 갑니다. 상태는 context 파일과 Jira·GitHub에 있습니다.
 - `--once`는 한 번만 실행하고 기다리지 않습니다.
+- `--json`은 다른 프로그램이나 에이전트가 실행할 때 씁니다. 표준 출력에 JSON 이벤트만 한 줄에 하나씩 쓰고, 사람이 읽는 출력은 stderr로 보냅니다. 마지막 줄 `finished`의 `outcome`으로 결과를 판정합니다(`docs/run-log/README.md` "jira-auto --json").
 - 등급은 미리 확정해 둡니다(`/jira-task start`). 질문은 `/jira-task refine`으로 미리 받아 두면 왕복이 줄어듭니다.
 
 **`jira-auto` 명령 만들기.** 셸 프로필에 아래 함수를 두면 `jira-auto PROJ-123`으로 실행합니다. 함수는 설치된 플러그인 중 가장 높은 버전의 실행기를 찾아 부르므로, 플러그인을 업데이트해도 고칠 것이 없습니다. 옵션은 그대로 전달됩니다(`jira-auto PROJ-123 --once`).

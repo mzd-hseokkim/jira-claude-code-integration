@@ -90,6 +90,36 @@ docs/run-log/
 | `handed_over` | 검증 미통과 질문에 작업 담당자가 직접 보겠다고 답했다. 자동 재시도하지 않는다. 사람이 고쳐 커밋하거나 `FIX`를 남긴 뒤 다시 실행하면 이어 간다 |
 | 그 밖의 `aborted` | 사람 확인. 자동 재시도하지 않는다 |
 
+### jira-auto --json
+
+`auto-claude.js <KEY> --json`은 stdout에 JSON 이벤트를 한 줄에 하나씩 쓴다. 사람이 읽는 출력은 stderr로 나간다. 필드를 빼거나 뜻을 바꾸면 이벤트의 `schemaVersion`을 올린다(run-log의 `schemaVersion`과 별개, 현재 `1`). 필드와 이벤트 종류는 버전을 올리지 않고 더할 수 있으므로 모르는 것은 무시한다.
+
+모든 이벤트에 `schemaVersion`, `type`, `taskId`(인자 오류면 `null`), `timestamp`가 있다.
+
+| `type` | 언제 | 필드 |
+|---|---|---|
+| `started` | 시작 | `pluginVersion`, `level`, `nextStage`, `completedSteps`, `branch`, `worktree`, `permissionMode`, `budgetUsd`, `outputDir` |
+| `run_started` | `claude`를 띄울 때마다 | `run`(1부터) |
+| `progress` | 실행 중 변화가 있을 때(15초 간격 확인) | `run`, `elapsedSec`, `kind`, `message`. `kind`별로 `stage_started`(`stage`), `stage_finished`(`stage`·`ok`·`reason`), `step_completed`(`step`), `role_changed`(`role`), `commit`(`sha`·`subject`), `files_added`(`files`), `quiet`(`quietSec`·`files`) |
+| `run_finished` | `claude`가 끝날 때마다 | `run`, 결과 필드, `durationSec`, `costUsd`, `totalCostUsd`, `deniedTools`, `claudeExitCode`, `outputFile` |
+| `waiting` | 답·승인·재시도를 기다리기 시작할 때 | `status`, 대기 필드, `intervalSec`, `until` |
+| `answer_ignored` | Jira의 답을 반영하지 않았을 때 | `reason`, `url`, `openQuestions` |
+| `resumed` | 기다리던 신호가 왔을 때 | `signal` |
+| `finished` | 끝날 때 한 번, 항상 마지막 줄 | `outcome`, `exitCode`, 그리고 아래 표의 필드 |
+
+- 결과 필드: `status`(위 표의 값. run-log 줄이 없으면 `null`), `stoppedAt`, `failedStage`, `reason`, `retryable`, `prUrl`, `completedSteps`, `metrics`.
+- 대기 필드: `signal`(`answers`·`approval`·`retry`), `artifacts`(승인을 기다리는 산출물), `questions`(답 없는 질문의 `id`, `text`, `class`, `options`, `commentUrl`). 답은 `ANSWER <id> <선택지 번호>`로 Jira에 적고, 번호는 `options`의 순서대로 1부터다.
+
+| `finished.outcome` | 뜻 | 함께 오는 필드 |
+|---|---|---|
+| `done` | `completed`나 `plan_ready`로 끝났다 | 결과 필드, `totalCostUsd`, `manualChecks`(리뷰를 요청하기 전에 직접 확인할 것) |
+| `waiting` | 답·승인·재시도가 필요한 채로 끝났다(`--once`, 대기 시간 초과). 신호가 오면 같은 명령을 다시 실행한다 | 결과 필드, 대기 필드, `totalCostUsd` |
+| `needs_human` | 다시 실행해도 풀리지 않는다. `status`와 `reason`을 사람이 확인한다 | 결과 필드, `totalCostUsd` |
+| `error` | 실행기가 결과를 얻지 못했다 | `error`(`invalid_arguments`·`worktree_not_found`·`no_result`·`internal_error`), `message` |
+| `interrupted` | SIGINT·SIGTERM으로 중지됐다 | `killedBy` |
+
+판정에는 `outcome`을 쓴다. exit code는 `done`과 `waiting`이 둘 다 0이다. `finished` 없이 stdout이 끝나면 실행기가 강제로 종료된 것이다.
+
 ### `stageDurationsSec` 계산 규칙
 
 `ctx`(worktree-local `.jira-context.json`)의 `<step>At` 타임스탬프를 단계 순서(`init → start → approach → impl → test → review`)로 인접 차분한다.
