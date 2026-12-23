@@ -7,7 +7,7 @@
 ## [0.106.0] - 2026-12-24
 
 ### Added
-- (experimental) `/jira-task` 스킬을 Easy Redmine 이슈에도 쓸 수 있다. `/jira setup`에서 Easy Redmine을 고르면 연결, 기본 프로젝트, 유형·우선순위·상태 이름 대응까지 정한다. 시험 일감으로 스크립트 흐름(시작, 등급, 질문, 검토, 완료)은 확인했고, 스킬로 PR까지 끝낸 기록은 아직 없다. 대시보드는 Jira만 지원한다.
+- (experimental) `/jira-task` 스킬을 Easy Redmine 이슈에도 쓸 수 있다. `/jira setup`에서 Easy Redmine을 고르면 연결, 기본 프로젝트, 유형·우선순위·상태 이름 대응까지 정한다. L1 일감 한 건을 start부터 무인 실행, PR 머지, done까지 끝냈다. L2·L3 일감과 `create`·`init`·`report`·`pr` 스킬은 아직 실행해 보지 않았다. 대시보드는 Jira만 지원한다.
 - `jira-cli.py transition <KEY> @progress|@review|@done`: 상태 이름을 몰라도 역할로 옮긴다. 이미 그 상태면 그대로 둔다.
 - `jira-cli.py url <KEY>`, `find`·`active-sprints`의 `--project`, Easy Redmine용 `config project|options|map`.
 
