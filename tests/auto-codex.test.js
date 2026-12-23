@@ -11,7 +11,7 @@ const FAKE = path.join(__dirname, 'fixtures', 'fake-codex.js')
 
 function worktree(ctx) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-codex-'))
-  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'DEMO-1', worktreePath: d, repoRoot: d, ...ctx }))
+  fs.writeFileSync(path.join(d, '.greenlight-context.json'), JSON.stringify({ taskId: 'DEMO-1', worktreePath: d, repoRoot: d, ...ctx }))
   return d
 }
 
@@ -49,7 +49,7 @@ test('L1: start → test-write → impl → verify, 단계마다 새 codex exec,
     assert.equal(fs.realpathSync.native(c.cd), fs.realpathSync.native(d))   // Windows 임시 경로는 짧은 이름(RUNNER~1)으로 올 수 있다
     assert.ok(c.schemaStrict)
     assert.ok(c.argv.includes('danger-full-access'))
-    assert.match(c.prompt, /\$jira-task-/)
+    assert.match(c.prompt, /\$greenlight-/)
     assert.doesNotMatch(c.prompt, /StructuredOutput|Bash 도구만/)
   }
   assert.ok(r.calls[0].argv.includes('model_reasoning_effort=low'))   // start = haiku
@@ -114,7 +114,7 @@ test('등급 미확정이면 codex를 부르지 않는다', () => {
   const r = run(d)
   assert.equal(r.code, 2)
   assert.equal(r.calls.length, 0)
-  assert.match(r.out, /\$jira-task-start DEMO-1/)
+  assert.match(r.out, /\$greenlight-start DEMO-1/)
 })
 
 test('worktree가 아닌 곳에서 실행하면 중단', () => {
@@ -127,12 +127,12 @@ test('worktree가 아닌 곳에서 실행하면 중단', () => {
 test('후반 단계 질문: impl이 질문을 남기면 aborted가 아니라 답변 대기, 재실행은 impl부터', () => {
   const d = worktree({ level: 'L1', completedSteps: ['start', 'test-write'] })
   // fake codex는 질문을 기록하지 않으므로 impl 호출 뒤에 기록되는 것처럼 미리 넣지 않고, 렌더링만 본다
-  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({
-    ...JSON.parse(fs.readFileSync(path.join(d, '.jira-context.json'), 'utf8')),
+  fs.writeFileSync(path.join(d, '.greenlight-context.json'), JSON.stringify({
+    ...JSON.parse(fs.readFileSync(path.join(d, '.greenlight-context.json'), 'utf8')),
     questions: [{ id: 'Q-01', artifact: 'impl', text: '만료 토큰은 401입니까 403입니까?', via: 'session', options: [{ label: '401' }, { label: '403' }] }],
   }))
   // Ready 확인을 지나도록 질문은 impl이 실행되는 동안 기록된 것으로 둔다
-  const ctxFile = path.join(d, '.jira-context.json')
+  const ctxFile = path.join(d, '.greenlight-context.json')
   const asked = JSON.parse(fs.readFileSync(ctxFile, 'utf8')).questions
   fs.writeFileSync(ctxFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(ctxFile, 'utf8')), questions: [] }))
   const r = run(d, 'ask', [], { FAKE_CODEX_QUESTIONS: JSON.stringify(asked) })
@@ -188,7 +188,7 @@ test('수정 요청은 실행이 끝나지 못해도 남아 다음 실행이 이
   fs.rmSync(path.join(d, 'calls.jsonl'), { force: true })
   // 수정이 수렴하지 못하면 질문이 된다. 답이 없으면 기다린다
   assert.match(run(d).out, /답변 대기/)
-  const ctxFile = path.join(d, '.jira-context.json')
+  const ctxFile = path.join(d, '.greenlight-context.json')
   const ctx = JSON.parse(fs.readFileSync(ctxFile, 'utf8'))
   ctx.questions[0].answer = { choice: '한 번 더 고친다' }
   fs.writeFileSync(ctxFile, JSON.stringify(ctx))

@@ -3,7 +3,7 @@
 - **Slug**: <slug>
 - **Mode**: <default | lite | from | lite+from>
 - **Generated At**: <ISO8601 timestamp>
-- **Source**: jira-task-discover
+- **Source**: greenlight-discover
 
 ## Stakeholders
 
@@ -102,7 +102,7 @@
      입력 규모에 맞는 1개만 채운다. 항상 트리 강제 X.
      서브태스크는 파일군 덩어리에서 도출한다 — 덩어리 1개 = 서브태스크 1개.
      모든 Sub-task는 `범위:` 자식 줄 필수. 채울 수 없으면 서브태스크가 아니다.
-     형태 정의·도출 순서·경계 규칙은 skills/jira-task-discover/refs/breakdown-shape.md 참조. -->
+     형태 정의·도출 순서·경계 규칙은 skills/greenlight-discover/refs/breakdown-shape.md 참조. -->
 
 <!-- single 예시:
 

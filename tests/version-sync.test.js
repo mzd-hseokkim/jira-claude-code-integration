@@ -15,12 +15,12 @@ test('V1: plugin.json version = CHANGELOG 최상단 버전 섹션', () => {
 });
 
 test('V2: 배포 경로가 바뀌었는데 CHANGELOG가 없으면 그 파일들을 돌려준다', () => {
-  assert.deepEqual(missingChangelog(['skills/jira-task-impl/SKILL.md', 'README.md']), ['skills/jira-task-impl/SKILL.md']);
+  assert.deepEqual(missingChangelog(['skills/greenlight-impl/SKILL.md', 'README.md']), ['skills/greenlight-impl/SKILL.md']);
   assert.deepEqual(missingChangelog(['hooks/hooks.json', '.claude-plugin/plugin.json']), ['hooks/hooks.json', '.claude-plugin/plugin.json']);
 });
 
 test('V3: CHANGELOG가 같이 바뀌었거나 배포 경로가 아니면 통과', () => {
-  assert.deepEqual(missingChangelog(['scripts/jira-cli.py', 'CHANGELOG.md']), []);
-  assert.deepEqual(missingChangelog(['tests/test_jira_cli.py', 'docs/jira-cli.md', 'package.json']), []);
+  assert.deepEqual(missingChangelog(['scripts/pms-cli.py', 'CHANGELOG.md']), []);
+  assert.deepEqual(missingChangelog(['tests/test_pms_cli.py', 'docs/pms-cli.md', 'package.json']), []);
   assert.deepEqual(missingChangelog(['hooks/scripts/guards.test.js', 'scripts/dashboard/__tests__/store.test.js']), []);
 });

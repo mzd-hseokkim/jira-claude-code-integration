@@ -3,29 +3,33 @@
 /**
  * SessionStart Hook: Load Jira task context at session start.
  *
- * Reads .jira-context.json to provide Claude with awareness of the
+ * Reads .greenlight-context.json to provide Claude with awareness of the
  * current development context. Also detects worktree-based tasks.
  *
  * Note: MCP server env vars (JIRA_HOST, etc.) are not available in
- * hook scripts. Connection status should be checked via /jira command.
+ * hook scripts. Connection status should be checked via /greenlight command.
  *
  * Output: JSON with additionalContext for Claude.
  */
 
 const fs = require('fs');
 const path = require('path');
+const { contextPath, OLD_CONTEXT } = require('../../scripts/names');
 
 function main() {
   const lines = [];
 
-  lines.push('Jira integration plugin active. Use /jira to check connection status.');
-  lines.push('Available commands: /jira [setup] (status/wizard), /jira-task [discover|create|init|start|approach|test-write|impl|verify|pr|done|report|status|auto|loop|clean] <TASK-ID>');
+  lines.push('Greenlight plugin active (formerly jira-integration; /jira and /jira-task still work). Use /greenlight to check connection status.');
+  lines.push('Available commands: /greenlight [setup] (status/wizard), /greenlight [discover|create|init|start|approach|test-write|impl|verify|pr|done|report|status|auto|loop|clean] <TASK-ID>');
 
   // Check for active task context
-  const contextPath = path.join(process.cwd(), '.jira-context.json');
-  if (fs.existsSync(contextPath)) {
+  const contextFile = contextPath(process.cwd());
+  if (fs.existsSync(contextFile)) {
+    if (path.basename(contextFile) === OLD_CONTEXT) {
+      lines.push(`Context file here is ${OLD_CONTEXT} (old name, still in use). Wherever a skill says .greenlight-context.json, read this file; do not create a new one.`);
+    }
     try {
-      const context = JSON.parse(fs.readFileSync(contextPath, 'utf8'));
+      const context = JSON.parse(fs.readFileSync(contextFile, 'utf8'));
       if (context.taskId && context.status !== 'Done') {
         lines.push('');
         lines.push(`Active task: ${context.taskId} - ${context.summary || 'No summary'}`);
@@ -71,7 +75,7 @@ function main() {
         const lastCompleted = [...completed].reverse().find(s => steps.includes(s));
         if (lastCompleted && nextStepMap[lastCompleted]) {
           lines.push('');
-          lines.push(`Next step: /jira-task ${nextStepMap[lastCompleted]} ${taskId}`);
+          lines.push(`Next step: /greenlight ${nextStepMap[lastCompleted]} ${taskId}`);
         }
       }
     } catch {
@@ -87,7 +91,7 @@ function main() {
       lines.push('');
       lines.push(`Detected task from worktree: ${dirName}`);
       lines.push(`Task README: TASK-README.md (read for details)`);
-      lines.push(`Run \`/jira-task start ${dirName}\` to begin work`);
+      lines.push(`Run \`/greenlight start ${dirName}\` to begin work`);
     }
   }
 

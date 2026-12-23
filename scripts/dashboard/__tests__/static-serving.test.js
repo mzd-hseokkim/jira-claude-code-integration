@@ -58,7 +58,7 @@ test('server.js static serving — index.html 200', async (t) => {
   process.env.JIRA_USERNAME = process.env.JIRA_USERNAME ?? 'test@example.com';
   process.env.JIRA_API_TOKEN = process.env.JIRA_API_TOKEN ?? 'test-token';
 
-  // 이 레포의 .jira-context.json(개발자마다 다르다)을 읽지 않게 빈 폴더에서 띄운다
+  // 이 레포의 .greenlight-context.json(개발자마다 다르다)을 읽지 않게 빈 폴더에서 띄운다
   const cwd = process.cwd();
   process.chdir(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'static-serving-')));
   let server;

@@ -1,15 +1,15 @@
 # Shared: Transition Verify (SSOT)
 
-`jira-task-pr`/`jira-task-done` 등에서 Jira transition 직후 실제 status를 확정하는 공용 절차.
+`greenlight-pr`/`greenlight-done` 등에서 Jira transition 직후 실제 status를 확정하는 공용 절차.
 
 ## When to Read
 
-`python3 "<scripts>/jira-cli.py" transition` 호출 직후, `.jira-context.json`을 갱신하기 직전에 1회 적용한다.
+`python3 "<scripts>/pms-cli.py" transition` 호출 직후, `.greenlight-context.json`을 갱신하기 직전에 1회 적용한다.
 
-## Transition 절차 (jira-cli)
+## Transition 절차 (pms-cli)
 
 ```bash
-python3 "<scripts>/jira-cli.py" transition <TASK-ID> <@progress|@review|@done>   # {"key","status"}
+python3 "<scripts>/pms-cli.py" transition <TASK-ID> <@progress|@review|@done>   # {"key","status"}
 ```
 
 역할에 맞는 상태를 찾지 못하면 exit 2와 함께 가능한 전이의 id를 출력한다. 거기서 고를 수 있으면 `transition <TASK-ID> <id>`로 다시 실행한다. 이미 그 상태면 그대로 두고 성공한다.

@@ -47,7 +47,7 @@ test('parseGitWorktreeList handles multiple worktrees', () => {
 test('U11: readJiraContext returns taskId/cachedIssue from valid JSON', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mae209-wt-'));
   const ctx = { taskId: 'T-42', cachedIssue: { key: 'T-42', summary: 'Test', fetchedAt: '2026-01-01T00:00:00Z' } };
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify(ctx));
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify(ctx));
 
   const result = readJiraContext(dir);
   assert.equal(result.taskId, 'T-42');
@@ -67,7 +67,7 @@ test('U12: readJiraContext returns null when file is absent', () => {
 // U13: readJiraContext returns null and calls logger.warn on corrupt JSON
 test('U13: readJiraContext returns null and warns on corrupt JSON', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mae209-wt-'));
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), '{ invalid json %%% }');
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), '{ invalid json %%% }');
 
   let warnCalled = false;
   const mockLogger = { warn: () => { warnCalled = true; } };
@@ -87,7 +87,7 @@ test('U14: top-level summary takes priority over cachedIssue.summary', () => {
     summary: 'A',
     cachedIssue: { key: 'T-1', summary: 'B' },
   };
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify(ctx));
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify(ctx));
 
   const result = readJiraContext(dir);
   assert.equal(result.summary, 'A');
@@ -102,7 +102,7 @@ test('U15: falls back to cachedIssue.summary when top-level summary is absent', 
     taskId: 'T-1',
     cachedIssue: { key: 'T-1', summary: 'B' },
   };
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify(ctx));
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify(ctx));
 
   const result = readJiraContext(dir);
   assert.equal(result.summary, 'B');
@@ -113,7 +113,7 @@ test('U15: falls back to cachedIssue.summary when top-level summary is absent', 
 // U16: completedSteps 누락 시 기본값 []
 test('U16: completedSteps defaults to [] when absent', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mae235-wt-'));
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify({ taskId: 'T-1' }));
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify({ taskId: 'T-1' }));
 
   const result = readJiraContext(dir);
   assert.deepEqual(result.completedSteps, []);
@@ -124,7 +124,7 @@ test('U16: completedSteps defaults to [] when absent', () => {
 // U17: completedSteps가 배열이 아니면 [] 대체
 test('U17: completedSteps defaults to [] when not an array', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mae235-wt-'));
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify({ taskId: 'T-1', completedSteps: 'init' }));
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify({ taskId: 'T-1', completedSteps: 'init' }));
 
   const result = readJiraContext(dir);
   assert.deepEqual(result.completedSteps, []);
@@ -146,7 +146,7 @@ test('U19: reads activeTask when top-level fields absent (aggregate format)', ()
     },
     tasks: [],
   };
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify(ctx));
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify(ctx));
 
   const result = readJiraContext(dir);
   assert.equal(result.taskId, 'ATL-493');
@@ -162,7 +162,7 @@ test('U19: reads activeTask when top-level fields absent (aggregate format)', ()
 // U18: 모든 신규 필드 부재 시 기본값
 test('U18: all new fields default to null/[] when absent from top-level and cachedIssue', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mae235-wt-'));
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify({ taskId: 'T-1', cachedIssue: {} }));
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify({ taskId: 'T-1', cachedIssue: {} }));
 
   const result = readJiraContext(dir);
   assert.equal(result.summary, null);

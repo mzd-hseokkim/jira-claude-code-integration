@@ -15,10 +15,11 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { resolveCredentials } = require('./credentials');
+const { contextPath } = require('../names');
 
 /**
  * 워크스페이스 경로에서 Jira project key를 추론한다.
- * 1. .jira-context.json 컨텍스트 prefix (단일 taskId/parent + aggregate tasks[]/epic)
+ * 1. .greenlight-context.json 컨텍스트 prefix (단일 taskId/parent + aggregate tasks[]/epic)
  * 2. JIRA_DEFAULT_PROJECT 환경변수 (폴백)
  * 3. null (추론 실패)
  *
@@ -29,9 +30,9 @@ const { resolveCredentials } = require('./credentials');
  * @returns {string|null}
  */
 function inferProjectKey(workspacePath) {
-  // 1. .jira-context.json 컨텍스트에서 project key prefix
+  // 1. .greenlight-context.json 컨텍스트에서 project key prefix
   try {
-    const ctxFile = path.join(workspacePath, '.jira-context.json');
+    const ctxFile = contextPath(workspacePath);
     if (fs.existsSync(ctxFile)) {
       const ctx = JSON.parse(fs.readFileSync(ctxFile, 'utf8'));
       const candidates = [ctx.taskId, ctx.parent, ctx.epic];

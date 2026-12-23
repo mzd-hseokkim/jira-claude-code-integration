@@ -338,8 +338,8 @@ python3 --version
 gh auth status
 git remote -v</pre></div></td><td>Python 3.10 이상(<code>python3</code> 명령 필수. Windows에서 <code>python</code>·<code>py</code>만 실행되는 경우 <code>python3</code> 실행 경로 설정), GitHub CLI 인증, GitHub 원격 저장소. Jira <a href="https://id.atlassian.com/manage-profile/security/api-tokens">API 토큰</a> 사전 발급</td></tr>
           <tr><th class="hu">준비 2</th><td><div class="cmd"><pre>claude plugin marketplace add mzd-hseokkim/jira-claude-code-integration
-claude plugin install jira-integration@jira-claude-code-integration</pre></div></td><td>설치 패키지명 jira-integration</td></tr>
-          <tr><th class="hu">준비 3</th><td><div class="cmd"><pre>/jira setup</pre></div></td><td>Jira URL, 이메일, API 토큰, 프로젝트 키 입력. 완료 후 Claude Code 재시작 필수</td></tr>
+claude plugin install greenlight@jira-claude-code-integration</pre></div></td><td>설치 패키지명 greenlight</td></tr>
+          <tr><th class="hu">준비 3</th><td><div class="cmd"><pre>/greenlight setup</pre></div></td><td>Jira URL, 이메일, API 토큰, 프로젝트 키 입력. 완료 후 Claude Code 재시작 필수</td></tr>
           <tr><th class="hu">준비 4</th><td><div class="cmd"><pre>## 검사
 
 ```bash
@@ -372,16 +372,16 @@ npm test
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="ag">1</th><td><div class="cmd"><pre>/jira-task create 빈 입력 시 오류 메시지 미출력</pre></div></td><td>Jira 이슈 생성, 이슈 키 발급</td></tr>
-          <tr><th class="ag">2</th><td><div class="cmd"><pre>/jira-task start PROJ-12</pre></div></td><td>등급 L1 확정. Jira 라벨 <code>sdlc-L1</code></td></tr>
+          <tr><th class="ag">1</th><td><div class="cmd"><pre>/greenlight create 빈 입력 시 오류 메시지 미출력</pre></div></td><td>Jira 이슈 생성, 이슈 키 발급</td></tr>
+          <tr><th class="ag">2</th><td><div class="cmd"><pre>/greenlight start PROJ-12</pre></div></td><td>등급 L1 확정. Jira 라벨 <code>sdlc-L1</code></td></tr>
           <tr><th class="hu">3</th><td><div class="cmd"><pre>cd ../&lt;프로젝트&gt;_worktree/PROJ-12
 claude</pre></div></td><td>이후 단계의 실행 위치</td></tr>
-          <tr><th class="ag">4</th><td><div class="cmd"><pre>/jira-task test-write</pre></div></td><td><code>test(PROJ-12)</code> 커밋. 테스트와 의도한 동작의 일치 여부</td></tr>
-          <tr><th class="ag">5</th><td><div class="cmd"><pre>/jira-task impl</pre></div></td><td>GitHub draft PR 생성</td></tr>
-          <tr><th class="ag">6</th><td><div class="cmd"><pre>/jira-task verify</pre></div></td><td>판정 “검증 통과”. 실행 근거 없이 코드 판독만 거친 수용 조건은 “미확인”으로 판정되므로 직접 확인. “이슈 해결 미확인” 시 재현 절차 직접 수행</td></tr>
-          <tr><th class="hu">7</th><td><div class="cmd"><pre>gh pr ready &lt;PR 번호&gt;</pre></div></td><td>작업 담당자의 결과 검토(diff, 검증 판정) 후 draft 해제. 코드 오너의 코드 리뷰 후 병합. 수정 사항은 PR 코멘트 <code>FIX &lt;수정 내용&gt;</code> 기록 후 <code>/jira-task auto PROJ-12</code></td></tr>
-          <tr><th class="ag">8</th><td><div class="cmd"><pre>/jira-task done PROJ-12
-/jira-task clean PROJ-12</pre></div></td><td>Jira 완료 전환. 작업 폴더 수동 삭제 금지</td></tr>
+          <tr><th class="ag">4</th><td><div class="cmd"><pre>/greenlight test-write</pre></div></td><td><code>test(PROJ-12)</code> 커밋. 테스트와 의도한 동작의 일치 여부</td></tr>
+          <tr><th class="ag">5</th><td><div class="cmd"><pre>/greenlight impl</pre></div></td><td>GitHub draft PR 생성</td></tr>
+          <tr><th class="ag">6</th><td><div class="cmd"><pre>/greenlight verify</pre></div></td><td>판정 “검증 통과”. 실행 근거 없이 코드 판독만 거친 수용 조건은 “미확인”으로 판정되므로 직접 확인. “이슈 해결 미확인” 시 재현 절차 직접 수행</td></tr>
+          <tr><th class="hu">7</th><td><div class="cmd"><pre>gh pr ready &lt;PR 번호&gt;</pre></div></td><td>작업 담당자의 결과 검토(diff, 검증 판정) 후 draft 해제. 코드 오너의 코드 리뷰 후 병합. 수정 사항은 PR 코멘트 <code>FIX &lt;수정 내용&gt;</code> 기록 후 <code>/greenlight auto PROJ-12</code></td></tr>
+          <tr><th class="ag">8</th><td><div class="cmd"><pre>/greenlight done PROJ-12
+/greenlight clean PROJ-12</pre></div></td><td>Jira 완료 전환. 작업 폴더 수동 삭제 금지</td></tr>
         </tbody>
       </table>
     </div>
@@ -406,8 +406,8 @@ claude</pre></div></td><td>이후 단계의 실행 위치</td></tr>
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="ag">1</th><td><div class="cmd"><pre>/jira-task start PROJ-13</pre></div></td><td>등급 L2 확정 후 작업 폴더에서 Claude Code 실행</td></tr>
-          <tr><th class="ag">2</th><td><div class="cmd"><pre>/jira-task auto PROJ-13</pre></div></td><td><code>work/PROJ-13/spec.md</code>, <code>plan.md</code>, draft PR</td></tr>
+          <tr><th class="ag">1</th><td><div class="cmd"><pre>/greenlight start PROJ-13</pre></div></td><td>등급 L2 확정 후 작업 폴더에서 Claude Code 실행</td></tr>
+          <tr><th class="ag">2</th><td><div class="cmd"><pre>/greenlight auto PROJ-13</pre></div></td><td><code>work/PROJ-13/spec.md</code>, <code>plan.md</code>, draft PR</td></tr>
           <tr><th class="hu">3</th><td>선택지형 질의 최대 3건. 첫 선택지가 agent 제안안. 응답 즉시 속행</td><td><code>spec.md</code>의 수용 조건(AC-01…)과 “결정 사항” 검토</td></tr>
           <tr><th class="ag">4</th><td>자동 진행. “리뷰 요청 준비됨”에서 정지</td><td><code>evidence/verification.md</code>의 수용 조건별 판정과 “직접 확인할 것”. 검증 미통과 시 최대 2회 자동 수정·재검증, 이후 잔여 항목은 질의로 전환</td></tr>
           <tr><th class="hu">5</th><td>실습 1의 7~8단계와 동일</td><td>수정 사항은 Jira 코멘트 또는 PR 코멘트에 <code>FIX &lt;수정 내용&gt;</code> 기록 후 auto 재실행. 중단 시 동일 명령 재실행으로 속행</td></tr>
@@ -416,7 +416,7 @@ claude</pre></div></td><td>이후 단계의 실행 위치</td></tr>
     </div>
     <p class="note"><b>승인자가 타인인 경우</b>3단계에서 정지. 승인자의 PR 코멘트 <code>APPROVE plan &lt;커밋 SHA&gt;</code> 기록 후 auto 재실행</p>
     <p class="note"><b>응답자가 타인인 경우</b>질의가 Jira 이슈 코멘트로 게시되고 “질문 답변 대기”로 정지. 응답자의 Jira 코멘트 <code>ANSWER Q-01 2</code> 기록 후 auto 재실행. 응답 내용은 agent가 PR 코멘트 “결정 기록”으로 전기</p>
-    <p class="note"><b>사전 질의</b>1단계 직후 <code>/jira-task refine PROJ-13</code> 실행 시 명세 작성 전 질의 일괄 수령. 절차는 <a href="#refine">사전 질의</a> 참조</p>
+    <p class="note"><b>사전 질의</b>1단계 직후 <code>/greenlight refine PROJ-13</code> 실행 시 명세 작성 전 질의 일괄 수령. 절차는 <a href="#refine">사전 질의</a> 참조</p>
     <p class="note"><b>수정 요청 형식</b>Jira 이슈 코멘트, PR의 코드 줄 코멘트, PR 코멘트, 리뷰 본문 중 한 곳에 <code>FIX</code>로 시작하는 줄 기재. Jira는 작업 담당자와 승인자 표에 Jira 계정이 등재된 사람, PR은 작업 담당자, 승인자 표 등재자, 코드 오너의 요청만 인정. 차기 실행이 수정·재검증 후 해당 위치에 답글 기록. Jira 요청은 PR에도 접수 내용과 결과 기록. 추가 요청은 신규 코멘트로 기재</p>
   </section>
 
@@ -431,30 +431,30 @@ claude</pre></div></td><td>이후 단계의 실행 위치</td></tr>
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="ag">1</th><td><div class="cmd"><pre>/jira-task refine PROJ-13 PROJ-14</pre></div></td><td>이슈·첨부·요구사항 문서 분석 후 질의 선정(이슈당 최대 6건, 해당 없으면 0건). 키 생략 시 대기열의 미수집 L2·L3 전체</td></tr>
+          <tr><th class="ag">1</th><td><div class="cmd"><pre>/greenlight refine PROJ-13 PROJ-14</pre></div></td><td>이슈·첨부·요구사항 문서 분석 후 질의 선정(이슈당 최대 6건, 해당 없으면 0건). 키 생략 시 대기열의 미수집 L2·L3 전체</td></tr>
           <tr><th class="hu">2</th><td>본인 응답 대상: 전체 이슈의 질의를 화면에서 일괄 응답. 첫 선택지가 agent 제안안</td><td>질의 말미의 분류. <code>blocking</code>은 응답 전 진행 불가, <code>defaultable</code>은 사전 위임 시 제안안으로 진행</td></tr>
           <tr><th class="hu">3</th><td>타인 응답 대상: Jira 이슈 코멘트 <code>## Questions Pending</code> 게시. 응답자가 Jira 코멘트로 회신<div class="cmd"><pre>ANSWER Q-01 2
 ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선택지 번호. 형식 외 문장은 응답으로 미인정</td></tr>
-          <tr><th class="ag">4</th><td><div class="cmd"><pre>/jira-task refine --pull</pre></div></td><td>Jira 응답 반영. auto·loop 시작 시에도 자동 반영</td></tr>
-          <tr><th class="ag">5</th><td><div class="cmd"><pre>/jira-task auto PROJ-13</pre></div></td><td>요약 표의 Ready 건만 실행. 수령한 응답은 재질의 없이 <code>spec.md</code> “결정 사항”에 반영. 미응답 질의 잔존 건은 실행 보류</td></tr>
+          <tr><th class="ag">4</th><td><div class="cmd"><pre>/greenlight refine --pull</pre></div></td><td>Jira 응답 반영. auto·loop 시작 시에도 자동 반영</td></tr>
+          <tr><th class="ag">5</th><td><div class="cmd"><pre>/greenlight auto PROJ-13</pre></div></td><td>요약 표의 Ready 건만 실행. 수령한 응답은 재질의 없이 <code>spec.md</code> “결정 사항”에 반영. 미응답 질의 잔존 건은 실행 보류</td></tr>
         </tbody>
       </table>
     </div>
     <p class="note"><b>생략 가능한 경우</b>단일 이슈 대화식 실행(auto가 명세 단계에서 동일 질의 수행), loop 실행(등급 확정 직후 순서에 포함)</p>
-    <p class="note"><b>무인 실행 절차</b>대화 세션에서 작업 착수(등급 확정)와 사전 질의 완료 후 터미널에서 <code>jira-auto PROJ-13</code> 실행. 무인 실행 중 발생한 질의는 Jira 코멘트로 게시되며, 실행기가 응답 등록을 확인한 뒤 속행</p>
+    <p class="note"><b>무인 실행 절차</b>대화 세션에서 작업 착수(등급 확정)와 사전 질의 완료 후 터미널에서 <code>greenlight-auto PROJ-13</code> 실행. 무인 실행 중 발생한 질의는 Jira 코멘트로 게시되며, 실행기가 응답 등록을 확인한 뒤 속행</p>
     <div class="scroll">
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function jira-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-claude.js" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>설치된 플러그인 중 최고 버전의 실행기 호출. 플러그인 업데이트 후 수정 불필요. 반영: <code>. $PROFILE</code></td></tr>
-          <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>jira-auto() {
-  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/jira-integration/*/scripts/auto-claude.js(Nn))
-  (( ${#scripts} )) || { echo "jira-integration 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
+          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function greenlight-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\greenlight\*\scripts\auto-claude.js" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>설치된 플러그인 중 최고 버전의 실행기 호출. 플러그인 업데이트 후 수정 불필요. 반영: <code>. $PROFILE</code></td></tr>
+          <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>greenlight-auto() {
+  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/greenlight/*/scripts/auto-claude.js(Nn))
+  (( ${#scripts} )) || { echo "greenlight 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
   node "${scripts[-1]}" "$@"
-}</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>jira-auto</code> 단독 입력 시 사용법 오류 출력이면 설정 완료</td></tr>
-          <tr><th class="ag">실행</th><td><div class="cmd"><pre>jira-auto PROJ-13</pre></div></td><td>시작 카드 출력: 플러그인 이름·버전, 작업·등급, 다음 단계, 완료 단계, 브랜치, worktree, 실행 설정. 이후 단계 시작·결과, 커밋 전 작업 파일, 신규 커밋, 실행별 시간·비용 출력. 종료 시 수용 조건 충족·미확인 수치, Warning 건수, “직접 확인할 것” 출력.</td></tr>
-          <tr><th class="ag">출력 형식</th><td>기본값은 텍스트. JSON 필요 시 <code>--json</code> 지정<div class="cmd"><pre>jira-auto PROJ-13 --json</pre></div>JSON만 표시 (macOS)<div class="cmd"><pre>jira-auto PROJ-13 --json 2&gt;/dev/null</pre></div>JSON만 표시 (Windows)<div class="cmd"><pre>jira-auto PROJ-13 --json 2&gt;$null</pre></div>화면은 텍스트, 파일은 JSON (macOS)<div class="cmd"><pre>jira-auto PROJ-13 --json &gt; run.jsonl</pre></div>화면은 텍스트, 파일은 JSON (Windows)<div class="cmd"><pre>[Console]::OutputEncoding = [Text.Encoding]::UTF8
-jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td><code>--json</code> 지정 시 JSON 이벤트는 표준 출력(stdout), 텍스트 로그는 표준 오류(stderr)로 출력. 터미널에는 양쪽 모두 표시. JSON은 한 줄에 이벤트 1건이며, 마지막 <code>finished</code> 이벤트의 <code>outcome</code>으로 완료(<code>done</code>)·대기(<code>waiting</code>)·사람 확인 필요(<code>needs_human</code>) 등 판정. <code>jira-auto-loop</code>에도 동일 적용</td></tr>
+}</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>greenlight-auto</code> 단독 입력 시 사용법 오류 출력이면 설정 완료</td></tr>
+          <tr><th class="ag">실행</th><td><div class="cmd"><pre>greenlight-auto PROJ-13</pre></div></td><td>시작 카드 출력: 플러그인 이름·버전, 작업·등급, 다음 단계, 완료 단계, 브랜치, worktree, 실행 설정. 이후 단계 시작·결과, 커밋 전 작업 파일, 신규 커밋, 실행별 시간·비용 출력. 종료 시 수용 조건 충족·미확인 수치, Warning 건수, “직접 확인할 것” 출력.</td></tr>
+          <tr><th class="ag">출력 형식</th><td>기본값은 텍스트. JSON 필요 시 <code>--json</code> 지정<div class="cmd"><pre>greenlight-auto PROJ-13 --json</pre></div>JSON만 표시 (macOS)<div class="cmd"><pre>greenlight-auto PROJ-13 --json 2&gt;/dev/null</pre></div>JSON만 표시 (Windows)<div class="cmd"><pre>greenlight-auto PROJ-13 --json 2&gt;$null</pre></div>화면은 텍스트, 파일은 JSON (macOS)<div class="cmd"><pre>greenlight-auto PROJ-13 --json &gt; run.jsonl</pre></div>화면은 텍스트, 파일은 JSON (Windows)<div class="cmd"><pre>[Console]::OutputEncoding = [Text.Encoding]::UTF8
+greenlight-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td><code>--json</code> 지정 시 JSON 이벤트는 표준 출력(stdout), 텍스트 로그는 표준 오류(stderr)로 출력. 터미널에는 양쪽 모두 표시. JSON은 한 줄에 이벤트 1건이며, 마지막 <code>finished</code> 이벤트의 <code>outcome</code>으로 완료(<code>done</code>)·대기(<code>waiting</code>)·사람 확인 필요(<code>needs_human</code>) 등 판정. <code>greenlight-auto-loop</code>에도 동일 적용</td></tr>
           <tr><th class="hu">응답</th><td>Jira 코멘트로 질의 응답, PR에서 승인</td><td>실행기가 120초 간격으로 확인 후 속행. 사용량 한도·네트워크 오류 발생 시 대기 후 자동 재실행. Ctrl+C 종료 후 동일 명령으로 재개 가능</td></tr>
         </tbody>
       </table>
@@ -496,9 +496,9 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="ag">1</th><td><div class="cmd"><pre>/jira-task init 3</pre></div></td><td>할당 이슈 상위 3건의 작업 폴더 생성. 상위 이슈 키 지정 시 하위작업 조회</td></tr>
-          <tr><th class="ag">2</th><td><div class="cmd"><pre>/jira-task loop</pre></div></td><td>등급 일괄 확정, 전 이슈의 질의 일괄 응답. 실패 건은 격리 후 잔여 건 속행</td></tr>
-          <tr><th class="hu">3</th><td>리포트 항목별 조치 후 loop 재실행</td><td>현황 조회 <code>/jira dashboard</code></td></tr>
+          <tr><th class="ag">1</th><td><div class="cmd"><pre>/greenlight init 3</pre></div></td><td>할당 이슈 상위 3건의 작업 폴더 생성. 상위 이슈 키 지정 시 하위작업 조회</td></tr>
+          <tr><th class="ag">2</th><td><div class="cmd"><pre>/greenlight loop</pre></div></td><td>등급 일괄 확정, 전 이슈의 질의 일괄 응답. 실패 건은 격리 후 잔여 건 속행</td></tr>
+          <tr><th class="hu">3</th><td>리포트 항목별 조치 후 loop 재실행</td><td>현황 조회 <code>/greenlight dashboard</code></td></tr>
         </tbody>
       </table>
     </div>
@@ -557,16 +557,16 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
           <tr><td>독립 이슈</td><td>최신 기본 브랜치에서 분기. 병행 처리 대상</td></tr>
           <tr><td>의존 이슈</td><td>선행 이슈 우선 처리. 선행 PR 미병합 시 선행 브랜치 위에 적층(stacked PR)</td></tr>
           <tr><td>동시 건수</td><td>사용자의 질의 응답·승인 처리 속도 기준으로 결정</td></tr>
-          <tr><th rowspan="6">진행</th><td>일괄 방식</td><td>저장소 루트에서 <code>/jira-task loop</code>. 1개 세션이 대기열을 건별 처리. 사용자 대기 건은 보류 후 차순위 건 진행</td></tr>
-          <tr><td>동시 방식</td><td>이슈별 작업 폴더마다 별도 터미널에서 <code>/jira-task auto &lt;이슈키&gt;</code>. 동일 이슈의 중복 실행은 즉시 종료</td></tr>
-          <tr><td>무인 방식</td><td><code>JIRA_TASK_HEADLESS=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/jira-task loop"</code>. 질의는 Jira 이슈에 게시. 등급은 사전 확정 필수</td></tr>
-          <tr><td>현황 관찰</td><td><code>/jira dashboard</code>. 전 작업 폴더의 진행 단계와 대기 상태 표시</td></tr>
+          <tr><th rowspan="6">진행</th><td>일괄 방식</td><td>저장소 루트에서 <code>/greenlight loop</code>. 1개 세션이 대기열을 건별 처리. 사용자 대기 건은 보류 후 차순위 건 진행</td></tr>
+          <tr><td>동시 방식</td><td>이슈별 작업 폴더마다 별도 터미널에서 <code>/greenlight auto &lt;이슈키&gt;</code>. 동일 이슈의 중복 실행은 즉시 종료</td></tr>
+          <tr><td>무인 방식</td><td><code>GREENLIGHT_HEADLESS=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/greenlight loop"</code>. 질의는 Jira 이슈에 게시. 등급은 사전 확정 필수</td></tr>
+          <tr><td>현황 관찰</td><td><code>/greenlight dashboard</code>. 전 작업 폴더의 진행 단계와 대기 상태 표시</td></tr>
           <tr><td>수정 요청</td><td>Jira 코멘트 또는 PR 코멘트 <code>FIX &lt;수정 내용&gt;</code>. 차기 loop의 build가 수정·재검증 후 답글 기록</td></tr>
           <tr><td>실패 처리</td><td>해당 건만 격리. 조치 사항 리포트의 격리 항목에서 조치. 사용량 한도·네트워크 오류는 격리 없이 1회 재시도</td></tr>
           <tr><th rowspan="4">완료</th><td>병합 순서</td><td>독립 PR은 순서 무관. 적층 PR은 선행 PR 우선 병합</td></tr>
-          <tr><td>상태 반영</td><td><code>/jira-task loop sync</code>. 병합된 PR의 Jira 완료 전환, 적층 브랜치의 기본 브랜치 재정렬</td></tr>
+          <tr><td>상태 반영</td><td><code>/greenlight loop sync</code>. 병합된 PR의 Jira 완료 전환, 적층 브랜치의 기본 브랜치 재정렬</td></tr>
           <tr><td>충돌 처리</td><td>선행 병합 PR과 충돌 시 격리. 충돌 해결 지시 후 재정렬 및 재검증</td></tr>
-          <tr><td>정리</td><td>저장소 루트에서 <code>/jira-task clean --all</code>. 삭제 대상 확인 후 작업 폴더와 브랜치 삭제</td></tr>
+          <tr><td>정리</td><td>저장소 루트에서 <code>/greenlight clean --all</code>. 삭제 대상 확인 후 작업 폴더와 브랜치 삭제</td></tr>
         </tbody>
       </table>
     </div>
@@ -613,17 +613,17 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function jira-auto-loop { python3 (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\jira-integration\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>플러그인 v0.102.0 이상 필요. 반영: <code>. $PROFILE</code></td></tr>
-          <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>jira-auto-loop() {
-  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/jira-integration/*/scripts/auto-loop.py(Nn))
-  (( ${#scripts} )) || { echo "jira-integration 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
+          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function greenlight-auto-loop { python3 (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\greenlight\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>플러그인 v0.102.0 이상 필요. 반영: <code>. $PROFILE</code></td></tr>
+          <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>greenlight-auto-loop() {
+  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/greenlight/*/scripts/auto-loop.py(Nn))
+  (( ${#scripts} )) || { echo "greenlight 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
   python3 "${scripts[-1]}" "$@"
-}</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>jira-auto-loop</code> 단독 입력 시 “부모 이슈 키를 인자로 넘긴다” 출력이면 설정 완료</td></tr>
+}</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>greenlight-auto-loop</code> 단독 입력 시 “부모 이슈 키를 인자로 넘긴다” 출력이면 설정 완료</td></tr>
           <tr><th class="hu">준비</th><td>하위작업 간 선후 관계를 Jira <code>Blocks</code> 링크로 등록. 하위작업별 등급 확정</td><td>하위작업마다 라벨 <code>sdlc-L*</code>과 <code>## SDLC Level</code> 코멘트 필요. 누락 시 실행 없이 대상 목록 출력</td></tr>
-          <tr><th class="ag">실행</th><td>저장소 루트에서 상위 이슈 키 지정<div class="cmd"><pre>jira-auto-loop PROJ-100 --total-budget 50</pre></div></td><td>통합 브랜치 <code>feature/PROJ-100</code> 생성. <code>--total-budget</code>은 전체 비용 상한(USD). 진행 중인 실행은 중단하지 않으므로 일부 초과 가능</td></tr>
+          <tr><th class="ag">실행</th><td>저장소 루트에서 상위 이슈 키 지정<div class="cmd"><pre>greenlight-auto-loop PROJ-100 --total-budget 50</pre></div></td><td>통합 브랜치 <code>feature/PROJ-100</code> 생성. <code>--total-budget</code>은 전체 비용 상한(USD). 진행 중인 실행은 중단하지 않으므로 일부 초과 가능</td></tr>
           <tr><th class="hu">응답</th><td>하위작업의 Jira 코멘트로 질의 응답, 하위작업 PR에서 승인</td><td>대기·충돌·실패 건과 그 후속 하위작업만 보류. 독립 하위작업은 계속 진행</td></tr>
           <tr><th class="hu">병합</th><td>최종 PR 검토 후 draft 해제. 코드 오너의 코드 리뷰 후 병합</td><td>수정 사항은 동일 상위 이슈에 하위작업으로 추가 후 재실행. 통합 완료된 하위작업의 <code>FIX</code> 코멘트는 미반영</td></tr>
-          <tr><th class="ag">완료</th><td>병합 후 동일 명령 재실행<div class="cmd"><pre>jira-auto-loop PROJ-100</pre></div></td><td>하위작업의 Jira 완료 전환. 상위 이슈 상태는 사용자가 변경</td></tr>
+          <tr><th class="ag">완료</th><td>병합 후 동일 명령 재실행<div class="cmd"><pre>greenlight-auto-loop PROJ-100</pre></div></td><td>하위작업의 Jira 완료 전환. 상위 이슈 상태는 사용자가 변경</td></tr>
         </tbody>
       </table>
     </div>
@@ -636,9 +636,9 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
         <thead><tr><th>증상</th><th>원인</th><th>조치</th></tr></thead>
         <tbody>
           <tr><td>auto “cwd 불일치” 중단</td><td>저장소 루트에서 실행</td><td>작업 폴더에서 재실행</td></tr>
-          <tr><td>auto <code>scriptPath must be…</code> 오류</td><td><code>/jira setup</code> 이후 세션 미재시작</td><td>Claude Code 재시작</td></tr>
+          <tr><td>auto <code>scriptPath must be…</code> 오류</td><td><code>/greenlight setup</code> 이후 세션 미재시작</td><td>Claude Code 재시작</td></tr>
           <tr><td>“원격 저장소와 gh 로그인을 준비” 정지</td><td>GitHub 원격 미연결 또는 미인증</td><td><code>git remote -v</code>, <code>gh auth status</code> 확인</td></tr>
-          <tr><td>테스트 파일 수정 거부</td><td>구현 세션의 정상 동작</td><td>auto는 테스트 작성 세션이 명세 기준으로 판정(수정 또는 유지). 판정 후 재발 시 질의로 전환(“테스트 수정” 선택 시 테스트 작성 단계부터 재실행). 단계별 실행은 사유 제시 후 <code>/jira-task test-write</code></td></tr>
+          <tr><td>테스트 파일 수정 거부</td><td>구현 세션의 정상 동작</td><td>auto는 테스트 작성 세션이 명세 기준으로 판정(수정 또는 유지). 판정 후 재발 시 질의로 전환(“테스트 수정” 선택 시 테스트 작성 단계부터 재실행). 단계별 실행은 사유 제시 후 <code>/greenlight test-write</code></td></tr>
           <tr><td>승인 후 “승인 대기” 지속</td><td>미등재 계정, SHA 오기, 승인 후 산출물 변경, 조건부 승인 코멘트</td><td>원인 해소 후 재승인</td></tr>
           <tr><td>검증 시간 초과</td><td>검사 명령 9분 초과</td><td>AGENTS.md 검사 명령 범위 축소</td></tr>
           <tr><td>검증 후 수정 커밋 차단</td><td>검증 대상과 내용 불일치</td><td>Jira 코멘트 또는 PR 코멘트에 <code>FIX &lt;수정 내용&gt;</code> 기록 후 auto 또는 loop 재실행</td></tr>
@@ -647,13 +647,13 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
           <tr><td>검증 미통과 질의 수신</td><td>자동 수정 2회 후 미통과, 수정 후 검사 실패, 이슈 “미해결” 판정</td><td>“한 번 더 고친다” 응답 시 잔여 항목과 응답 메모를 반영하여 재수정. “직접 본다” 응답 시 자동 실행 종료, 직접 수정·커밋 후 auto 재실행 시 처음부터 검증</td></tr>
           <tr><td>잔여 경고 질의 수신</td><td>검증 통과 후 경고(Warning) 1건 이상 잔존</td><td>“고친다” 응답 시 수정 후 재검증, 일부만 수정 시 메모에 번호 기재(<code>ANSWER Q-05 1 메모: W2만</code>). “그대로 둔다” 응답 시 리뷰 요청 준비로 종료</td></tr>
           <tr><td>Jira 응답 미반영</td><td>응답자가 작업 담당자 또는 승인자 표의 Jira 계정 병기자가 아님, 형식 불일치</td><td>승인자 표에 <code>@계정 (jira: accountId)</code> 병기 후 기본 브랜치 반영, 형식에 맞춰 재응답</td></tr>
-          <tr><td>“중단 · 다시 실행 가능” 종료</td><td>사용량 한도, 네트워크 오류, sub-agent 비정상 종료</td><td>일정 시간 경과 후 동일 명령 재실행. <code>jira-auto</code>는 자동 재실행. 3회 연속 시 원인 조사</td></tr>
+          <tr><td>“중단 · 다시 실행 가능” 종료</td><td>사용량 한도, 네트워크 오류, sub-agent 비정상 종료</td><td>일정 시간 경과 후 동일 명령 재실행. <code>greenlight-auto</code>는 자동 재실행. 3회 연속 시 원인 조사</td></tr>
           <tr><td>“실행 중” 즉시 종료</td><td>동일 이슈를 다른 세션이 실행 중</td><td>선행 실행 종료 대기</td></tr>
-          <tr><td>파일 쓰기·커밋 일괄 거부</td><td><code>.jira-context.json</code> 손상</td><td>사용자가 파일 복구 또는 삭제 후 재실행</td></tr>
+          <tr><td>파일 쓰기·커밋 일괄 거부</td><td><code>.greenlight-context.json</code> 손상</td><td>사용자가 파일 복구 또는 삭제 후 재실행</td></tr>
           <tr><td>PR·Jira 코멘트 작성 거부</td><td>본문 파일 판독 불가(미생성 파일, 변수 경로), agent의 승인·응답·수정 요청 줄 기재</td><td>정상 동작. 본문 파일을 실제 경로로 지정하면 agent가 재시도</td></tr>
-          <tr><td><code>jira-auto-loop</code> “시작할 수 없다” 종료</td><td>등급 미확정 하위작업, 순환 의존, 상위 이슈 외부의 미완료 선행 이슈</td><td>출력된 이슈별 사유 해소 후 재실행</td></tr>
+          <tr><td><code>greenlight-auto-loop</code> “시작할 수 없다” 종료</td><td>등급 미확정 하위작업, 순환 의존, 상위 이슈 외부의 미완료 선행 이슈</td><td>출력된 이슈별 사유 해소 후 재실행</td></tr>
           <tr><td>하위작업의 <code>Merge Conflict</code> 코멘트 수신</td><td>먼저 합쳐진 하위작업과 동일 부분 변경</td><td>코멘트의 작업 폴더에서 충돌 해결 후 push. 실행기가 재검증 후 통합</td></tr>
-          <tr><td>플러그인 갱신 미반영</td><td>캐시 미갱신</td><td><code>claude plugin marketplace update jira-claude-code-integration</code>, <code>claude plugin update jira-integration@jira-claude-code-integration</code>, 세션 재시작</td></tr>
+          <tr><td>플러그인 갱신 미반영</td><td>캐시 미갱신</td><td><code>claude plugin marketplace update jira-claude-code-integration</code>, <code>claude plugin update greenlight@jira-claude-code-integration</code>, 세션 재시작</td></tr>
         </tbody>
       </table>
     </div>
@@ -665,7 +665,7 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
       <li><a href="https://claude.ai/artifact/3cRk4YtKQP2oRw6so5WXb2">AI Native 개발 조직의 일하는 방식</a>: 조직 단위 절차(Outer-Process)</li>
       <li><a href="../guides/auto-run-guide.html">AI Agent 자동 실행으로 일하는 방식</a>: 자동 실행의 사용 기준, 질의 응답 기준, 정지 결과별 조치</li>
       <li><a href="https://github.com/mzd-hseokkim/jira-claude-code-integration">플러그인 README</a>: 전체 명령, 등급 기준, Codex 사용법</li>
-      <li><code>/jira-task discover &lt;주제&gt;</code>: 요구사항 문서 및 이슈 분해안 생성</li>
+      <li><code>/greenlight discover &lt;주제&gt;</code>: 요구사항 문서 및 이슈 분해안 생성</li>
     </ul>
   </section>
 
@@ -680,7 +680,7 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
       <table style="min-width:680px">
         <thead><tr><th>절</th><th>용도</th><th>플러그인 판독</th></tr></thead>
         <tbody>
-          <tr><th>승인자</th><td>산출물 승인 권한 계정 지정</td><td>승인 판정 스크립트가 기본 브랜치의 표에서 <code>@계정</code> 판독. 역할명 “제품 책임자”, “기술 책임자” 고정. Jira로 응답할 타인은 <code>@계정 (jira: accountId)</code> 형식으로 병기(accountId는 당사자가 <code>jira-cli.py whoami</code>로 확인). 표가 없으면 PR 작성자와 코드 오너를 승인자로 간주</td></tr>
+          <tr><th>승인자</th><td>산출물 승인 권한 계정 지정</td><td>승인 판정 스크립트가 기본 브랜치의 표에서 <code>@계정</code> 판독. 역할명 “제품 책임자”, “기술 책임자” 고정. Jira로 응답할 타인은 <code>@계정 (jira: accountId)</code> 형식으로 병기(accountId는 당사자가 <code>pms-cli.py whoami</code>로 확인). 표가 없으면 PR 작성자와 코드 오너를 승인자로 간주</td></tr>
           <tr><th>검사</th><td>빌드·테스트·린트 일괄 명령</td><td>검증 단계가 첫 코드 블록의 명령 실행</td></tr>
           <tr><th>프로젝트 정보</th><td>검증 단계용 축소 검사 명령</td><td>“검사 명령” 행 기재 시 “검사” 절보다 우선 적용. 제한 시간 9분</td></tr>
           <tr><th>프로젝트 정보</th><td>빠른 검사 명령</td><td>“빠른 검사 명령” 행 기재 시 구현 기록 전과 검증 시작 시 실행(포맷·lint 등 수십 초 이내 명령). 미기재 시 선언된 포맷 도구를 변경 파일에만 실행. 제한 시간 2분</td></tr>
@@ -781,8 +781,8 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
 <pre class="tree">&lt;프로젝트&gt;/
 ├── AGENTS.md                              <span class="tg cm">커밋</span> <i>agent 작업 규칙, 승인자 표, 검사 명령</i>
 ├── .github/pull_request_template.md       <span class="tg cm">커밋</span> <i>PR 본문 양식(선택)</i>
-├── .jira-context.json                     <span class="tg ig">제외</span> <i>Jira 접속 정보, 대기열 상태</i>
-├── .jira-epic.json                        <span class="tg ig">제외</span> <i>Epic 범위 설정</i>
+├── .greenlight-context.json                     <span class="tg ig">제외</span> <i>Jira 접속 정보, 대기열 상태</i>
+├── .greenlight-epic.json                        <span class="tg ig">제외</span> <i>Epic 범위 설정</i>
 │
 ├── work/                                  <span class="tg cm">커밋</span> <i>작업 산출물. 병합 후 수정 금지</i>
 │   └── &lt;이슈키&gt;/
@@ -802,7 +802,7 @@ jira-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></td><td
 
 ../&lt;프로젝트&gt;_worktree/                    <span class="tg ex">외부</span> <i>이슈별 격리 작업 폴더. 완료 후 clean으로 삭제</i>
 └── &lt;이슈키&gt;/
-    ├── .jira-context.json                 <span class="tg ig">제외</span> <i>해당 이슈의 진행 단계, 등급, 역할</i>
+    ├── .greenlight-context.json                 <span class="tg ig">제외</span> <i>해당 이슈의 진행 단계, 등급, 역할</i>
     ├── TASK-README.md                     <span class="tg ig">제외</span> <i>이슈 요약</i>
     └── (저장소 전체의 브랜치 feature/&lt;이슈키&gt; 체크아웃)</pre>
     </div>

@@ -1,6 +1,6 @@
-"""pms/jira.py — Jira Cloud REST 구현. jira-cli.py가 불러 쓴다(직접 실행하지 않는다).
+"""pms/jira.py — Jira Cloud REST 구현. pms-cli.py가 불러 쓴다(직접 실행하지 않는다).
 
-함수의 `c`는 jira-cli.py의 Client(HTTP·재시도·인증 헤더)다. 다른 PMS는 같은 이름의 함수를 가진 파일을 더해 붙인다.
+함수의 `c`는 pms-cli.py의 Client(HTTP·재시도·인증 헤더)다. 다른 PMS는 같은 이름의 함수를 가진 파일을 더해 붙인다.
 코멘트는 {id, url, body, created, author: {ids, name}}, 하위작업은 children의 형식으로 돌려준다 — 밖에서는 Jira 원본 JSON을 읽지 않는다.
 설계: tasks/pms-adapter-design.md
 """
@@ -274,7 +274,7 @@ def add_comment(c, key: str, body: str) -> dict:
 
 
 def render(c, text: str) -> str:
-    """코멘트로 보낼 본문. 승인·답 줄 검사는 변환한 글도 봐야 해서 jira-cli.py가 먼저 부른다."""
+    """코멘트로 보낼 본문. 승인·답 줄 검사는 변환한 글도 봐야 해서 pms-cli.py가 먼저 부른다."""
     return md_to_wiki(text)
 
 

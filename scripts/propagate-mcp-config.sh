@@ -78,7 +78,7 @@ if not mcp_servers and claude_data:
 
 if not mcp_servers:
     print("No MCP servers found in .mcp.json or ~/.claude.json — skipping propagation")
-    print("WARNING: this plugin requires the 'atlassian' MCP server. Run /jira setup if needed.", file=sys.stderr)
+    print("WARNING: this plugin requires the 'atlassian' MCP server. Run /greenlight setup if needed.", file=sys.stderr)
     sys.exit(0)
 
 if "atlassian" not in mcp_servers:

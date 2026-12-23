@@ -1,6 +1,6 @@
-# Epic Scope 파일 규약 (`.jira-epic.json`)
+# Epic Scope 파일 규약 (`.greenlight-epic.json`)
 
-프로젝트 단위로 "이번에 붙일 Epic"을 고정해 두는 로컬 파일. `jira-task-epic`이 쓰고 `jira-task-create`가 읽는다.
+프로젝트 단위로 "이번에 붙일 Epic"을 고정해 두는 로컬 파일. `greenlight-epic`이 쓰고 `greenlight-create`가 읽는다.
 
 ## 파일 위치
 
@@ -12,7 +12,9 @@ case "$COMMON" in
   /*|[A-Za-z]:*) ;;
   *) COMMON="$(git rev-parse --show-toplevel)/$COMMON" ;;
 esac
-EPIC_FILE="$(dirname "$COMMON")/.jira-epic.json"
+EPIC_FILE="$(dirname "$COMMON")/.greenlight-epic.json"
+OLD_EPIC_FILE="$(dirname "$COMMON")/.jira-epic.json"
+[ ! -f "$EPIC_FILE" ] && [ -f "$OLD_EPIC_FILE" ] && EPIC_FILE="$OLD_EPIC_FILE"   # 옛 이름의 파일이 있으면 그것을 쓴다
 ```
 
 `cd`+`pwd`로 정규화하지 말 것 — git bash에서 `C:/...`가 `/c/...`로 바뀌어 `Write` 도구가 못 쓰는 경로가 된다.
@@ -47,8 +49,9 @@ if [ -f "$EPIC_FILE" ]; then cat "$EPIC_FILE"; else echo "NO_EPIC_SCOPE"; fi
 
 ```bash
 REPO_GITIGNORE="$(dirname "$EPIC_FILE")/.gitignore"
-if ! grep -qF ".jira-epic.json" "$REPO_GITIGNORE" 2>/dev/null; then
-  printf '\n# Jira integration (local epic scope)\n.jira-epic.json\n' >> "$REPO_GITIGNORE"
+EPIC_NAME="$(basename "$EPIC_FILE")"
+if ! grep -qF "$EPIC_NAME" "$REPO_GITIGNORE" 2>/dev/null; then
+  printf '\n# greenlight (local epic scope)\n%s\n' "$EPIC_NAME" >> "$REPO_GITIGNORE"
 fi
 ```
 

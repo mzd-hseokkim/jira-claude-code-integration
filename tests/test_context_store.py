@@ -21,7 +21,7 @@ def load(name):
     return mod
 
 
-upd, cli, gate = load("jira-context-update"), load("jira-cli"), load("sdlc-gate")
+upd, cli, gate = load("context-update"), load("pms-cli"), load("sdlc-gate")
 
 
 class StoreTest(unittest.TestCase):
@@ -30,10 +30,10 @@ class StoreTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        self.ctx = self.root / ".jira-context.json"
+        self.ctx = self.root / ".greenlight-context.json"
 
     def run_cli(self, *a):
-        return subprocess.run([sys.executable, str(SCRIPTS / "jira-context-update.py"), *a], capture_output=True, text=True, encoding="utf-8")
+        return subprocess.run([sys.executable, str(SCRIPTS / "context-update.py"), *a], capture_output=True, text=True, encoding="utf-8")
 
     def test_concurrent_writes_lose_nothing(self):
         n = 24
@@ -75,14 +75,14 @@ class StoreTest(unittest.TestCase):
     def test_work_tree_stays_clean(self):
         self.ctx.write_text("{}", encoding="utf-8")
         self.assertEqual(self.run_cli("K-1", "start", "-", str(self.ctx)).returncode, 0)
-        self.assertEqual([p.name for p in self.root.iterdir() if p.name != ".git"], [".jira-context.json"])
+        self.assertEqual([p.name for p in self.root.iterdir() if p.name != ".git"], [".greenlight-context.json"])
 
     def test_worktree_lock_is_in_its_own_git_dir(self):
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], cwd=self.root, check=True)
         wt = self.root / "wt"
         subprocess.run([*git, "worktree", "add", "-q", str(wt)], cwd=self.root, check=True, capture_output=True)
-        self.assertIn("worktrees", Path(upd.lock_file(str(wt / ".jira-context.json"))).parts)
+        self.assertIn("worktrees", Path(upd.lock_file(str(wt / ".greenlight-context.json"))).parts)
 
     def test_jira_block_keeps_queue(self):
         self.ctx.write_text('{"tasks": [{"taskId": "K-1"}]}', encoding="utf-8")

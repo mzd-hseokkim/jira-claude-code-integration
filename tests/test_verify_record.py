@@ -1,4 +1,4 @@
-"""tests/test_verify_record.py — verify 단계 기록 조건 (jira-context-update.py + verify-checks.py, 실제 git 저장소와 원격)
+"""tests/test_verify_record.py — verify 단계 기록 조건 (context-update.py + verify-checks.py, 실제 git 저장소와 원격)
 
 실행: python -m pytest tests/test_verify_record.py
 """
@@ -24,7 +24,7 @@ class VerifyRecordTest(unittest.TestCase):
         self.git("config", "user.email", "t@example.com")
         self.git("config", "user.name", "t")
         self.git("remote", "add", "origin", str(self.remote))
-        self.write(".gitignore", ".jira-context.json\n")
+        self.write(".gitignore", ".greenlight-context.json\n")
         self.write("AGENTS.md", "## 검사\n\n```bash\ntest -f src.txt\n```\n")
         self.write("src.txt", "a\n")
         self.commit_push()
@@ -48,7 +48,7 @@ class VerifyRecordTest(unittest.TestCase):
             self.git("push", "-q", "-u", "origin", "feature/K-1")
 
     def ctx(self, steps):
-        self.write(".jira-context.json", json.dumps({"taskId": "K-1", "completedSteps": steps}))
+        self.write(".greenlight-context.json", json.dumps({"taskId": "K-1", "completedSteps": steps}))
 
     def checks(self, *args):
         p = subprocess.run([sys.executable, str(SCRIPTS / "verify-checks.py"), str(self.wt), *args],
@@ -56,10 +56,10 @@ class VerifyRecordTest(unittest.TestCase):
         return p.returncode, json.loads(p.stdout)
 
     def record(self, **over):
-        p = subprocess.run([sys.executable, str(SCRIPTS / "jira-context-update.py"), "K-1", "verify", "-",
-                            str(self.wt / ".jira-context.json"), "--patch", json.dumps({"verifyResult": {**PASS, **over}})],
+        p = subprocess.run([sys.executable, str(SCRIPTS / "context-update.py"), "K-1", "verify", "-",
+                            str(self.wt / ".greenlight-context.json"), "--patch", json.dumps({"verifyResult": {**PASS, **over}})],
                            capture_output=True, text=True, encoding="utf-8")
-        steps = json.loads((self.wt / ".jira-context.json").read_text(encoding="utf-8"))["completedSteps"]
+        steps = json.loads((self.wt / ".greenlight-context.json").read_text(encoding="utf-8"))["completedSteps"]
         self.assertEqual("verify" in steps, p.returncode == 0)
         return p.returncode, p.stderr
 

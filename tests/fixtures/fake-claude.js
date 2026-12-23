@@ -7,7 +7,7 @@ const logFile = process.env.FAKE_CLAUDE_LOG
 const calls = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean) : []
 fs.appendFileSync(logFile, JSON.stringify({
   argv: process.argv.slice(2), cwd: process.cwd(),
-  headless: process.env.JIRA_TASK_HEADLESS, ceiling: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS,
+  headless: process.env.GREENLIGHT_HEADLESS, ceiling: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS,
 }) + '\n')
 
 const statuses = (process.env.FAKE_CLAUDE_STATUSES || 'completed').split(',')

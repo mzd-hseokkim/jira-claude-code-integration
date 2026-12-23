@@ -111,7 +111,7 @@ class LoopTest(unittest.TestCase):
         return self.git(self.remote, "ls-tree", "-r", "--name-only", ref).split()
 
     def ctx(self, key):
-        return json.loads((self.wts / key / ".jira-context.json").read_text(encoding="utf-8"))
+        return json.loads((self.wts / key / ".greenlight-context.json").read_text(encoding="utf-8"))
 
     def fake_run(self, loop, key):
         """auto-claude.js 대신 커밋·PR·context를 만든다. script[key]는 실행마다 할 일(함수나 결과)의 목록이다."""
@@ -131,7 +131,7 @@ class LoopTest(unittest.TestCase):
         ctx["completedSteps"] = ["start", "test-write", "impl", "verify"]
         ctx["testWrite"] = {"commit": self.git(wt, "rev-parse", "--short", "HEAD")}
         ctx["verifyResult"] = {"acTotal": 2, "acMet": 2, "acUnverified": 0}
-        (wt / ".jira-context.json").write_text(json.dumps(ctx), encoding="utf-8")
+        (wt / ".greenlight-context.json").write_text(json.dumps(ctx), encoding="utf-8")
         self.prs.setdefault(f"feature/{key}", {"number": len(self.prs) + 1, "url": f"https://gh/{key}", "state": "OPEN", "baseRefName": "feature/K-100"})
         return {"outcome": "done", "status": "completed", "totalCostUsd": 1}
 
@@ -151,7 +151,7 @@ class LoopTest(unittest.TestCase):
         self.cli = getattr(self, "cli", None) or FakeCli(issues)
         self.cli.issues, self.ghs, out = issues, [], io.StringIO()
         runner = (lambda loop, key: self.fake_run(loop, key))
-        # main이 켜는 JIRA_TASK_HEADLESS가 다른 테스트로 새지 않게 한다
+        # main이 켜는 GREENLIGHT_HEADLESS가 다른 테스트로 새지 않게 한다
         with mock.patch.dict(os.environ), mock.patch.object(m, "cli", self.cli), mock.patch.object(m.gate, "fetch_pr", lambda b, s=None: self.prs.get(b)), \
                 mock.patch.object(m.gate, "pr_state", self.pr_state), mock.patch.object(m.gate, "prior_prs", lambda k: {"reopened": False}), \
                 mock.patch.object(m.gate, "_run", self.gh), mock.patch.object(m.Loop, "run_task", runner), \
@@ -185,7 +185,7 @@ class LoopTest(unittest.TestCase):
             ctx = self.ctx("K-1")
             ctx.update(completedSteps=["start", "test-write"], testWrite={"commit": self.git(wt, "rev-parse", "--short", "HEAD")},
                        questions=[{"id": "Q-01", "text": "?", "commentUrl": "u"}])
-            (wt / ".jira-context.json").write_text(json.dumps(ctx), encoding="utf-8")
+            (wt / ".greenlight-context.json").write_text(json.dumps(ctx), encoding="utf-8")
 
         def first(loop, key, real=self.fake_run):
             if key == "K-1" and "K-1" not in self.runs:
@@ -281,7 +281,7 @@ class LoopTest(unittest.TestCase):
 
     def test_refuses_parent_started_as_single_task(self):
         (self.wts / "K-100").mkdir(parents=True)
-        (self.wts / "K-100" / ".jira-context.json").write_text('{"taskId":"K-100","completedSteps":["start"]}', encoding="utf-8")
+        (self.wts / "K-100" / ".greenlight-context.json").write_text('{"taskId":"K-100","completedSteps":["start"]}', encoding="utf-8")
         self.assertEqual(self.loop([raw("K-1")])[0], 2)
         self.assertEqual(self.runs, [])
 

@@ -1,4 +1,4 @@
-"""tests/test_test_dispute_record.py — 테스트 이견으로 다시 온 test-write의 기록 조건 (jira-context-update.py, 실제 git 저장소)
+"""tests/test_test_dispute_record.py — 테스트 이견으로 다시 온 test-write의 기록 조건 (context-update.py, 실제 git 저장소)
 
 실행: python -m pytest tests/test_test_dispute_record.py
 """
@@ -40,14 +40,14 @@ class TestDisputeRecordTest(unittest.TestCase):
         self.git("commit", "-q", "-m", rel)
 
     def ctx(self, **extra):
-        f = self.wt / ".jira-context.json"
+        f = self.wt / ".greenlight-context.json"
         if extra:
             f.write_text(json.dumps({"taskId": "K-1", "completedSteps": ["start", "approach"], **extra}), encoding="utf-8")
         return json.loads(f.read_text(encoding="utf-8"))
 
     def record(self):
-        return subprocess.run([sys.executable, str(SCRIPTS / "jira-context-update.py"), "K-1", "test-write", "-",
-                               str(self.wt / ".jira-context.json")], capture_output=True, text=True, encoding="utf-8")
+        return subprocess.run([sys.executable, str(SCRIPTS / "context-update.py"), "K-1", "test-write", "-",
+                               str(self.wt / ".greenlight-context.json")], capture_output=True, text=True, encoding="utf-8")
 
     def test_no_commit_since_ruling_is_refused(self):
         self.ctx(pendingTestDispute={"items": ["a.test.ts가 옛 모델을 전제로 한다"], "head": self.git("rev-parse", "HEAD")})
@@ -74,7 +74,7 @@ class TestDisputeRecordTest(unittest.TestCase):
             "id": "Q-01", "artifact": "test-dispute", "stage": "impl", "text": "a.test.ts가 옛 모델을 전제로 한다", "options": opts,
             "askedAt": "2021-01-01T00:00:00Z", "answer": {"choice": "테스트를 고친다"}}])
         self.commit("a.test.ts", "fixed by hand\n")
-        f = str(self.wt / ".jira-context.json")
+        f = str(self.wt / ".greenlight-context.json")
         auto_run.apply_rulings("K-1", [f], self.ctx())
         self.assertEqual(self.ctx()["pendingTestDispute"]["head"], asked_head)
         self.assertNotIn("test-write", self.ctx()["completedSteps"])

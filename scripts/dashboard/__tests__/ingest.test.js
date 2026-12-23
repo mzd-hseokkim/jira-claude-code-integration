@@ -661,7 +661,7 @@ test('createAgentTracker: release frees binding', () => {
 });
 
 // grace-TTL: 매칭될 agent_id가 안 온 stale pending은 폐기되어 다음 무관
-// sub-agent를 오염시키지 않는다 (jira-reviewer Warning 대응).
+// sub-agent를 오염시키지 않는다 (greenlight-reviewer Warning 대응).
 test('createAgentTracker: stale pending (grace 경과) does not bind later agent', () => {
   const t = createAgentTracker();
   t.enqueueSpawn('MAE-445', '/wt/MAE-445', 1000);

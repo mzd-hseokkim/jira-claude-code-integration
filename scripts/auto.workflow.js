@@ -1,5 +1,5 @@
 export const meta = {
-  name: 'jira-task-auto',
+  name: 'greenlight-auto',
   description: 'Jira task를 다음 사람 게이트까지 자동 진행 (start→approach | test-write→impl→verify + fix loop)',
   phases: [
     { title: 'Start' },
@@ -12,7 +12,7 @@ export const meta = {
 }
 
 // 설계: tasks/sdlc-alignment-design.md §8 (구 설계: tasks/auto-workflow-design.md)
-// launcher(skills/jira-task-auto/SKILL.md)가 등급을 확정하고 args를 조립해 호출한다. 반환 객체로 한국어 요약을 렌더링한다.
+// launcher(skills/greenlight-auto/SKILL.md)가 등급을 확정하고 args를 조립해 호출한다. 반환 객체로 한국어 요약을 렌더링한다.
 // 이 스크립트는 제어 흐름(순서·게이트·triage·fix loop)만 담당 — 판단 작업은 전부 agent()에 위임.
 // 잠금·답 반영·질문 게시·run-log는 scripts/auto-run.py가 실행 앞뒤에서 한다. awaiting_decision·test_dispute와 검증 미통과로 끝난 결과(scope_shortfall·fix_exhausted·fix_unconverged), 통과했지만 남은 경고(context verifyResult.warnings)도 거기서 질문이 된다.
 // 멈추는 곳: L2·L3 승인 대기(approach 뒤, 또는 승인 확인 실패) / 답변 대기(단계가 사람 확인이 필요한 질문을 남김) / 리뷰 요청 준비됨(verify 통과). draft 해제와 머지는 사람.
@@ -33,7 +33,7 @@ const {
 } = args
 
 const codex = harness === 'codex'
-const worktreeCtx = ctxFiles[0] || `${worktreePath}/.jira-context.json`
+const worktreeCtx = ctxFiles[0] || `${worktreePath}/.greenlight-context.json`
 const done = new Set(completedSteps)
 if (fixItems.length) done.delete('verify')   // 고치면 직전 검증은 무효 — fix 단계가 context에서도 지운다
 let level = initialLevel
@@ -117,7 +117,7 @@ const VERIFY_SCHEMA = {
         criticalCount: { type: 'integer' },
         warningCount: { type: 'integer' },
         infoCount: { type: 'integer' },
-        // 수용 조건과 별개로 이슈 재현 절차가 해결됐는지 (agents/jira-reviewer.md 2.6)
+        // 수용 조건과 별개로 이슈 재현 절차가 해결됐는지 (agents/greenlight-reviewer.md 2.6)
         issueResolved: { type: 'string', enum: ['resolved', 'unresolved', 'unverified', 'n/a'] },
       },
     },
@@ -155,12 +155,12 @@ const guardHeader = [
     ? `- 즉석 스크립트 작성 금지. 스킬의 명령을 그대로 실행한다.`
     : `- 셸 명령은 Bash 도구만 쓴다. PowerShell 도구·즉석 스크립트 작성 금지.`,
   scriptsDir
-    ? `- 플러그인 스크립트는 전부 "${scriptsDir}/" 아래에 있다 (jira-cli.py, jira-context-update.py, sdlc-gate.py, verify-checks.py, test-failure-check.py, append-review-log-wrapper.sh, detect-lint.sh). Skill 본문의 script-lookup.md Read·lookup 블록·ls 확인을 전부 생략하고 이 절대 경로를 바로 쓴다.`
+    ? `- 플러그인 스크립트는 전부 "${scriptsDir}/" 아래에 있다 (pms-cli.py, context-update.py, sdlc-gate.py, verify-checks.py, test-failure-check.py, append-review-log-wrapper.sh, detect-lint.sh). Skill 본문의 script-lookup.md Read·lookup 블록·ls 확인을 전부 생략하고 이 절대 경로를 바로 쓴다.`
     : `- 플러그인 스크립트는 Skill 본문의 script-lookup 규약으로 1회만 해석한다.`,
-  `- 이 worktree의 .jira-context.json은 "${worktreeCtx}"다 — 경로를 찾기 위한 ls/find 금지.`,
-  `- Jira 호출은 전부 \`python3 "${scriptPath('jira-cli.py')}" ...\`로 한다 (규약: skills/_shared/jira-cli.md). mcp__atlassian__* 도구와 그것을 위한 ToolSearch는 사용하지 마라.`,
+  `- 이 worktree의 .greenlight-context.json은 "${worktreeCtx}"다 — 경로를 찾기 위한 ls/find 금지.`,
+  `- Jira 호출은 전부 \`python3 "${scriptPath('pms-cli.py')}" ...\`로 한다 (규약: skills/_shared/pms-cli.md). mcp__atlassian__* 도구와 그것을 위한 ToolSearch는 사용하지 마라.`,
   `- 사용자에게 직접 물을 수 없다. Skill이 사용자 확인을 요구하는 지점(멈추고 묻는다)에 오면 추정으로 진행하지 말고 질문을 기록한 뒤 result=awaiting_answers로 반환하라 — launcher가 묻고, 재실행하면 이 단계부터 다시 돈다. 하던 작업은 되돌리지 않는다.`,
-  `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --questions '[{"artifact":"<이 단계 이름>","class":"<blocking|defaultable>","classReason":"<한 줄>","text":"<질문>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'`,
+  `  python3 "${scriptPath('context-update.py')}" ${taskId} - - "${worktreeCtx}" --questions '[{"artifact":"<이 단계 이름>","class":"<blocking|defaultable>","classReason":"<한 줄>","text":"<질문>","options":[{"label":"<선택지>","effect":"<고르면 달라지는 것>"}]}]'`,
   `  선택지 2~4개, 권하는 것을 맨 앞에. 분류 기준은 skills/_shared/question-class.md. 실행 환경 문제(도구 실패·권한·네트워크)는 질문이 아니라 result=failed다.`,
   `  고르면 plan에 적힌 선택이 바뀌는 선택지는 effect 맨 앞에 "plan 변경:"을 붙인다. 답한 사람이 그 사실을 알고 고르게 하기 위해서다.`,
   `- approach Step 2.5의 질문은 Skill이 정한 경로를 따른다 — 질문을 줄이거나 건너뛰지 말고 기록한 뒤 "답변 대기"로 끝낸다.`,
@@ -172,14 +172,14 @@ const returnFooter = [
   codex
     ? `완료 후 최종 응답으로 출력 스키마에 맞는 JSON 객체 하나만 쓴다:`
     : `완료 후 StructuredOutput으로만 결과를 반환하라:`,
-  `- completedStepsAfter에는 jira-context-update.py 실행 출력의 \`completedSteps=[...]\` 값을 그대로 옮겨 적는다 (파일 재-Read 금지, 기억에 의존 금지). 이번에 context를 갱신하지 않았으면 Skill 시작 시 읽은 값.`,
+  `- completedStepsAfter에는 context-update.py 실행 출력의 \`completedSteps=[...]\` 값을 그대로 옮겨 적는다 (파일 재-Read 금지, 기억에 의존 금지). 이번에 context를 갱신하지 않았으면 Skill 시작 시 읽은 값.`,
   `- 산출물 본문(spec·plan 내용, 코드 diff, 테스트 로그)을 반환하지 마라 — 부모 컨텍스트 오염 방지.`,
 ].join('\n')
 
 const skillCall = (step) =>
   codex
-    ? `\`$jira-task-${step}\` 스킬(jira-integration:jira-task-${step})의 SKILL.md를 읽고 인자 "${taskId}"로 수행한다`
-    : `\`jira-integration:jira-task-${step}\` Skill을 호출한다 (인자: "${taskId}")`
+    ? `\`$greenlight-${step}\` 스킬(greenlight:greenlight-${step})의 SKILL.md를 읽고 인자 "${taskId}"로 수행한다`
+    : `\`greenlight:greenlight-${step}\` Skill을 호출한다 (인자: "${taskId}")`
 
 function skillStagePrompt(step, extra = '') {
   return [
@@ -248,7 +248,7 @@ if (!done.has('start')) {
     'start',
     'haiku',
     skillStagePrompt('start', [
-      `   ⛔ context 갱신은 반드시 jira-context-update.py 호출로 한다 — .jira-context.json을 Edit으로 직접 패치하지 마라.`,
+      `   ⛔ context 갱신은 반드시 context-update.py 호출로 한다 — .greenlight-context.json을 Edit으로 직접 패치하지 마라.`,
       `   ⛔ 등급은 launcher가 이미 확정했다(이슈 라벨 sdlc-L*). 라벨이 없으면 판정·질문하지 말고 result=failed, failureReason="등급 미확정"으로 반환하라.`,
       `3. 확정 등급을 level 필드에 "L1"|"L2"|"L3"로 반환하라.`,
     ].join('\n')),
@@ -334,7 +334,7 @@ if (!done.has('test-write')) {
 const MAX_RULINGS = 3
 // 구현·수정 세션은 테스트 파일을 못 쓴다 — 테스트 이견과 빠진 테스트는 테스트 작성 세션에 넘긴다
 async function testSession(lines) {
-  const role = `   테스트 파일을 쓰기 전에 역할을 표시한다(Skill Step 0의 3): \`python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"test-writer"}'\`. 끝낼 때 activeRole을 null로 지운다.`
+  const role = `   테스트 파일을 쓰기 전에 역할을 표시한다(Skill Step 0의 3): \`python3 "${scriptPath('context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"test-writer"}'\`. 끝낼 때 activeRole을 null로 지운다.`
   const t = await runStage('test-write', testModel(), skillStagePrompt('test-write', [...lines, role].join('\n')), 'Test-write', DISPUTE_SCHEMA)
   if (t.decision) return { stop: awaitDecision('test-write', t.decision) }
   if (t.awaitingAnswers) return { stop: awaitAnswers('test-write') }
@@ -390,7 +390,7 @@ while (!done.has('impl')) {
 
 // ---------- 5. verify + triage + fix loop ----------
 
-// 통과 여부는 검증 sub-agent의 "기록했다"가 아니라 수치로 정한다 (기준: agents/jira-reviewer.md 결과 어휘).
+// 통과 여부는 검증 sub-agent의 "기록했다"가 아니라 수치로 정한다 (기준: agents/greenlight-reviewer.md 결과 어휘).
 // checksPassed null은 검사 명령이 없는 프로젝트. 집계에서 빠진 수용 조건(합이 acTotal보다 작음)은 통과로 보지 않는다.
 function metricsPass(m) {
   return m.acUnmet === 0 && m.acMet + m.acUnverified >= m.acTotal && m.checksPassed !== false
@@ -407,7 +407,7 @@ function verifyPrompt(delta, recheck = false, testRuling = null) {
       ? `이번 검증은 fix loop 재검증이다. Skill Step 1.5대로 빠른 검사를 돌리고 전체 검사를 띄운 뒤, [verify-delta-mode] 규칙(verifier-mode.md)에 따라 직전 미충족·미확인 AC, Critical, fixSelfCheck.files의 diff를 먼저 재검증한다. 남은 것이 있으면 전체 검사를 그만두고(--cancel) 끝내고, 없을 때만 전체 검사 결과를 받는다(--wait).`
       : ``,
     recheck
-      ? `직전 검증은 판정 수치와 context의 verify 기록이 어긋났다. 먼저 \`python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify\`로 기록을 지우고 처음부터 검증한다. verify 기록이 거부되면 그 이유를 unmet에 한 줄씩 넣고 통과로 보고하지 않는다.`
+      ? `직전 검증은 판정 수치와 context의 verify 기록이 어긋났다. 먼저 \`python3 "${scriptPath('context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify\`로 기록을 지우고 처음부터 검증한다. verify 기록이 거부되면 그 이유를 unmet에 한 줄씩 넣고 통과로 보고하지 않는다.`
       : ``,
     `Jira task ${taskId}의 verify 단계를 수행하라. ${skillCall('verify')}.`,
     `본 wrapper는 구현과 분리된 새 컨텍스트이고 추가 Agent 권한이 없다 — [verify-self-mode]에 따라 Skill Step 2를 직접 수행한다. 코드를 고치지 않는다.`,
@@ -434,8 +434,8 @@ function fixPrompt(unmet, checksFailed, attempt, testRuling) {
     `Jira task ${taskId}의 검증 미통과 항목을 고쳐라. 이 세션의 역할은 implementer다 — 테스트 파일은 고칠 수 없다(hook이 막는다).`,
     ``,
     `## A. 시작`,
-    `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"implementer","fixAttempts":${attempt}}'`,
-    `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify   # 직전 검증 기록이 있으면 지운다 (남아 있으면 커밋 hook이 막는다)`,
+    `  python3 "${scriptPath('context-update.py')}" ${taskId} - - "${worktreeCtx}" --patch '{"activeRole":"implementer","fixAttempts":${attempt}}'`,
+    `  python3 "${scriptPath('context-update.py')}" ${taskId} - - ${ctxFiles.map((f) => `"${f}"`).join(' ') || `"${worktreeCtx}"`} --remove-step verify   # 직전 검증 기록이 있으면 지운다 (남아 있으면 커밋 hook이 막는다)`,
     `수정 대상 (검증 세션이 보고했거나 작업 담당자가 고치라고 한 것 — 이것만 고친다):`,
     ...unmet.map((u) => `- ${u}`),
     `"${worktreeCtx}"의 questions에 artifact가 "verify-fix"·"test-dispute"·"decision"이고 answer가 있는 항목은 사람이 정한 답이다 — 그대로 따른다.`,
@@ -459,7 +459,7 @@ function fixPrompt(unmet, checksFailed, attempt, testRuling) {
     ``,
     `## C. 커밋과 기록 (수렴했을 때)`,
     `바꾼 파일만 add → \`git commit -m "fix(${taskId}): 검증 지적 수정"\` → \`git push\`. 계획과 달라졌으면 plan.md 결정 기록도 같은 커밋에. 바꾼 파일이 없으면 커밋하지 않는다.`,
-    `  python3 "${scriptPath('jira-context-update.py')}" ${taskId} "-" "-" "${worktreeCtx}" --patch '{"activeRole":null,"pendingFix":null,"fixSelfCheck":{"iterations":<N>,"files":[<수정 파일>],"lint":{"tool":..,"files":..,"errors":..,"warnings":..},"typecheck":"pass|fail|skipped","relatedTests":"pass|fail|skipped"}}'`,
+    `  python3 "${scriptPath('context-update.py')}" ${taskId} "-" "-" "${worktreeCtx}" --patch '{"activeRole":null,"pendingFix":null,"fixSelfCheck":{"iterations":<N>,"files":[<수정 파일>],"lint":{"tool":..,"files":..,"errors":..,"warnings":..},"typecheck":"pass|fail|skipped","relatedTests":"pass|fail|skipped"}}'`,
     `미수렴·testDispute로 끝나도 activeRole은 null로 지운다.`,
     ``,
     returnFooter,

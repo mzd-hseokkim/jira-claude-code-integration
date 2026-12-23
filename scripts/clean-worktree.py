@@ -12,7 +12,7 @@ The script:
   2. Removes the git worktree for each TASK-ID
   3. Deletes the feature/<TASK-ID> branch
   4. Removes the MCP config entry from ~/.claude.json
-  5. Cleans up .jira-context.json entries
+  5. Cleans up .greenlight-context.json entries
 
 Why step 1 exists (verified 2026-08-26, git 2.53 / Windows):
   `git worktree remove` FOLLOWS directory junctions (and dir symlinks) while
@@ -32,6 +32,9 @@ import os
 import stat
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import greenlight_names as gln  # noqa: E402
 
 FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
@@ -189,8 +192,8 @@ def extract_task_id(branch):
 
 
 def load_context(repo_root):
-    """Load .jira-context.json from repo root."""
-    ctx_path = os.path.join(repo_root, ".jira-context.json")
+    """Load .greenlight-context.json from repo root."""
+    ctx_path = str(gln.ctx(repo_root))
     if os.path.exists(ctx_path):
         with open(ctx_path, "r", encoding="utf-8") as f:
             return json.load(f)
@@ -198,8 +201,8 @@ def load_context(repo_root):
 
 
 def context_store():
-    """jira-context-update.py — context 파일의 잠금과 교체 쓰기를 같이 쓴다."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira-context-update.py")
+    """context-update.py — context 파일의 잠금과 교체 쓰기를 같이 쓴다."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "context-update.py")
     spec = importlib.util.spec_from_file_location("jira_context_update", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -260,18 +263,18 @@ def clean_context(store, ctx_path, task_id, dry_run):
         if not dry_run and (removed or stale_keys):
             store.write_ctx(ctx_path, ctx)
         if removed:
-            print(f"  Removed {task_id} entry from aggregate .jira-context.json ({before} → {len(ctx['tasks'])})")
+            print(f"  Removed {task_id} entry from aggregate .greenlight-context.json ({before} → {len(ctx['tasks'])})")
         else:
-            print(f"  No {task_id} entry in aggregate .jira-context.json")
+            print(f"  No {task_id} entry in aggregate .greenlight-context.json")
         if stale_keys:
             print(f"  Cleaned stale top-level keys: {stale_keys}")
     elif ctx.get("taskId") == task_id:
-        print(f"  Clearing worktree-style .jira-context.json (taskId: {task_id})")
+        print(f"  Clearing worktree-style .greenlight-context.json (taskId: {task_id})")
         if not dry_run:
             os.remove(ctx_path)
             print(f"  Context file removed.")
     else:
-        print(f"  .jira-context.json belongs to {ctx.get('taskId', '?')}, skipping")
+        print(f"  .greenlight-context.json belongs to {ctx.get('taskId', '?')}, skipping")
 
 
 def clean_task(repo_root, task_id, dry_run=False):
@@ -341,7 +344,7 @@ def clean_task(repo_root, task_id, dry_run=False):
     else:
         print(f"  Would remove MCP config for {worktree_path}")
 
-    # 4. Clean .jira-context.json (repo root)
+    # 4. Clean .greenlight-context.json (repo root)
     #
     # 두 가지 형태가 있다:
     #  - 워크트리 컨텍스트: {"taskId": ..., "branch": ..., ...}  단일 태스크용
@@ -349,14 +352,14 @@ def clean_task(repo_root, task_id, dry_run=False):
     # 메인 레포에서 실행되는 clean이 메인 컨텍스트를 통째로 삭제하면 누적 이력이 전부 날아간다.
     # 따라서 메인 컨텍스트(`tasks` 배열 보유)는 절대 삭제하지 않고, 해당 태스크 항목만 제거한다.
     # 워크트리 컨텍스트가 우연히 repo root에 있는 경우(taskId 일치)에만 파일 자체를 삭제.
-    ctx_path = os.path.join(repo_root, ".jira-context.json")
+    ctx_path = str(gln.ctx(repo_root))
     if os.path.exists(ctx_path):
         store = context_store()
         with store.file_lock(store.lock_file(ctx_path)):
             clean_context(store, ctx_path, task_id, dry_run)
 
     # Also clean worktree-local context
-    wt_ctx_path = os.path.join(worktree_path, ".jira-context.json")
+    wt_ctx_path = str(gln.ctx(worktree_path))
     if os.path.exists(wt_ctx_path) and not dry_run:
         os.remove(wt_ctx_path)
 
@@ -376,7 +379,7 @@ def find_cleanable_tasks(repo_root):
             continue
 
         # Check context in the worktree
-        ctx_path = os.path.join(wt["path"], ".jira-context.json")
+        ctx_path = str(gln.ctx(wt["path"]))
         status = None
         completed_steps = []
         if os.path.exists(ctx_path):

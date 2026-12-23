@@ -1,4 +1,4 @@
-"""tests/test_impl_quick_check.py — impl 기록 전의 빠른 검사 (jira-context-update.py, 실제 git 저장소)
+"""tests/test_impl_quick_check.py — impl 기록 전의 빠른 검사 (context-update.py, 실제 git 저장소)
 
 실행: python -m pytest tests/test_impl_quick_check.py
 """
@@ -18,8 +18,8 @@ class ImplQuickCheckTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.wt = Path(self.tmp.name)
         subprocess.run(["git", "init", "-q"], cwd=self.wt, check=True)
-        (self.wt / ".gitignore").write_text(".jira-context.json\n", encoding="utf-8")
-        (self.wt / ".jira-context.json").write_text(
+        (self.wt / ".gitignore").write_text(".greenlight-context.json\n", encoding="utf-8")
+        (self.wt / ".greenlight-context.json").write_text(
             json.dumps({"taskId": "K-1", "completedSteps": ["start", "test-write"]}), encoding="utf-8")
 
     def tearDown(self):
@@ -28,9 +28,9 @@ class ImplQuickCheckTest(unittest.TestCase):
     def record(self, quick=None):
         if quick:
             (self.wt / "AGENTS.md").write_text(f"# A\n\n## 프로젝트 정보\n\n- 빠른 검사 명령: `{quick}`\n", encoding="utf-8")
-        p = subprocess.run([sys.executable, str(SCRIPTS / "jira-context-update.py"), "K-1", "impl", "-",
-                            str(self.wt / ".jira-context.json")], capture_output=True, text=True, encoding="utf-8")
-        steps = json.loads((self.wt / ".jira-context.json").read_text(encoding="utf-8"))["completedSteps"]
+        p = subprocess.run([sys.executable, str(SCRIPTS / "context-update.py"), "K-1", "impl", "-",
+                            str(self.wt / ".greenlight-context.json")], capture_output=True, text=True, encoding="utf-8")
+        steps = json.loads((self.wt / ".greenlight-context.json").read_text(encoding="utf-8"))["completedSteps"]
         return p, "impl" in steps
 
     def test_failing_quick_check_refuses_the_record(self):

@@ -401,7 +401,7 @@ function Dashboard() {
                     {filter
                       ? <>"<span className="dashboard-empty__query">{filter}</span>" 에 매치되는 항목이 없습니다.</>
                       : connState === 'connected'
-                        ? <><code>/jira-task init</code> 으로 작업 환경을 세팅하면 여기 카드가 표시됩니다.</>
+                        ? <><code>/greenlight init</code> 으로 작업 환경을 세팅하면 여기 카드가 표시됩니다.</>
                         : 'Dashboard 서버에 연결을 시도하고 있습니다…'}
                   </p>
                 </div>
@@ -440,7 +440,7 @@ function Dashboard() {
       )}
       <footer className="dashboard-footer">
         <span className="dashboard-footer__brand">
-          jira-integration-plugin{pluginVersion && `@${pluginVersion}`}
+          greenlight-plugin{pluginVersion && `@${pluginVersion}`}
         </span>
         <span className="dashboard-footer__sep">·</span>
         <span className="dashboard-footer__bind">127.0.0.1:8765</span>

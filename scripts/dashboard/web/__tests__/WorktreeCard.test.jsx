@@ -95,14 +95,14 @@ describe('WorktreeCard — path last-segment', () => {
   it('긴 절대경로에서 TASK-ID segment 반환', () => {
     const worktree = {
       ...fullWorktree,
-      path: '/Users/foo/WORK/workspace/jira-claude-code-integration_worktree/MAE-238',
+      path: '/Users/foo/WORK/workspace/greenlight_worktree/MAE-238',
     };
     render(<WorktreeCard worktree={worktree} />);
     expect(screen.getByText('MAE-238')).toBeInTheDocument();
   });
 
   it('긴 절대경로에서 title이 full path', () => {
-    const fullPath = '/Users/foo/WORK/workspace/jira-claude-code-integration_worktree/MAE-238';
+    const fullPath = '/Users/foo/WORK/workspace/greenlight_worktree/MAE-238';
     const worktree = { ...fullWorktree, path: fullPath };
     render(<WorktreeCard worktree={worktree} />);
     expect(screen.getByTitle(fullPath)).toBeInTheDocument();

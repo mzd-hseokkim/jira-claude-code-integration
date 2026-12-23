@@ -17,6 +17,6 @@
 DELEGATE defaultable
 ```
 
-- `jira-cli.py answers pull <KEY>`가 위임 줄을 찾아 답을 기록한다(`answer.source: "delegated"`, `url`은 위임 코멘트). 위임 줄을 쓴 사람이 그 질문의 승인자여야 한다 — 답과 같은 규칙이다. 위임보다 나중에 물은 질문과 위험 신호가 있는 이슈에는 적용하지 않는다.
-- 에이전트는 `DELEGATE`·`ANSWER` 줄을 쓰지 않는다. `jira-cli.py comment`가 거부한다.
+- `pms-cli.py answers pull <KEY>`가 위임 줄을 찾아 답을 기록한다(`answer.source: "delegated"`, `url`은 위임 코멘트). 위임 줄을 쓴 사람이 그 질문의 승인자여야 한다 — 답과 같은 규칙이다. 위임보다 나중에 물은 질문과 위험 신호가 있는 이슈에는 적용하지 않는다.
+- 에이전트는 `DELEGATE`·`ANSWER` 줄을 쓰지 않는다. `pms-cli.py comment`가 거부한다.
 - 위임으로 정한 답은 spec "결정 사항"에 위임 코멘트를 출처로 적고(`결정: @<login>(<위임 코멘트 URL>, YYYY-MM-DD) — 위임`), 승인 요청과 PR 본문의 "에이전트가 정한 것"에 한 줄씩 드러낸다.

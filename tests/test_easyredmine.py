@@ -26,7 +26,7 @@ def _load(name, file):
     return mod
 
 
-m = _load("jira_cli_rm", "jira-cli.py")
+m = _load("jira_cli_rm", "pms-cli.py")
 gate = _load("sdlc_gate_rm", "sdlc-gate.py")
 rm = m.easyredmine
 BASE = "https://pm.example.com"
@@ -439,7 +439,7 @@ class ConfigTest(unittest.TestCase):
     def _repo(self, ctx=None, env=None):
         with tempfile.TemporaryDirectory() as tmp:
             if ctx is not None:
-                (Path(tmp) / ".jira-context.json").write_text(json.dumps(ctx), encoding="utf-8")
+                (Path(tmp) / ".greenlight-context.json").write_text(json.dumps(ctx), encoding="utf-8")
             clean = {k: v for k, v in os.environ.items() if not k.startswith("JIRA_")} | (env or {})
             with mock.patch.dict(os.environ, clean, clear=True), mock.patch.object(os, "getcwd", return_value=tmp), \
                     mock.patch.object(m, "_git_toplevel", return_value=tmp), mock.patch.object(m, "_git_main_root", return_value=tmp), \
@@ -450,9 +450,9 @@ class ConfigTest(unittest.TestCase):
         with self._repo({"tasks": [1], "jira": {"url": "u", "username": "n", "apiToken": "t"}}) as root:
             (root / "key").write_text("abcdef0123456789\n", encoding="utf-8")
             m.cmd_config(None, ["set", BASE + "/", f"@{root / 'key'}", "web"], {"pms": "easyredmine"})
-            ctx = json.loads((root / ".jira-context.json").read_text(encoding="utf-8"))
+            ctx = json.loads((root / ".greenlight-context.json").read_text(encoding="utf-8"))
             self.assertEqual((ctx["pms"], ctx["tasks"], ctx["easyredmine"]["apiKey"]), ("easyredmine", [1], "abcdef0123456789"))
-            self.assertIn(".jira-context.json", (root / ".gitignore").read_text(encoding="utf-8"))
+            self.assertIn(".greenlight-context.json", (root / ".gitignore").read_text(encoding="utf-8"))
             self.assertNotIn("abcdef", json.dumps(m.cmd_config(None, ["show"], {})))
             c = m.Client(m.load_credentials())   # jira 블록이 남아 있어도 Easy Redmine이다
             self.assertIs(c.pms, rm)
@@ -469,7 +469,7 @@ class ConfigTest(unittest.TestCase):
         with self._repo({"pms": "easyredmine", "easyredmine": {"url": BASE, "apiKey": "k", "trackers": {"Task": "일감"}}}) as root, \
                 mock.patch.object(rm, "options", lambda c: options):
             m.cmd_config(None, ["map", '{"trackers": {"Epic": "일감"}, "statuses": {"review": "검토중"}}'], {})
-            block = json.loads((root / ".jira-context.json").read_text(encoding="utf-8"))["easyredmine"]
+            block = json.loads((root / ".greenlight-context.json").read_text(encoding="utf-8"))["easyredmine"]
             self.assertEqual((block["trackers"], block["statuses"], block["apiKey"]), ({"Task": "일감", "Epic": "일감"}, {"review": "검토중"}, "k"))
             for bad in ('{"trackers": {"Epic": "없음"}}', '{"apiKey": {"a": "b"}}', '{"statuses": {"closed": "검토중"}}'):
                 with self.assertRaises(SystemExit, msg=bad):

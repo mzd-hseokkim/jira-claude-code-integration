@@ -17,7 +17,7 @@ const path = require('node:path');
 
 const SCRIPT_DIR = __dirname;
 const PHASE_GATE = path.join(SCRIPT_DIR, 'phase-gate.js');
-process.env.JIRA_GUARD_LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-log-')), 'guard-log.jsonl');
+process.env.GREENLIGHT_GUARD_LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-log-')), 'guard-log.jsonl');
 
 function runGate(payload, { cwd, env } = {}) {
   const r = spawnSync('node', [PHASE_GATE], {
@@ -35,7 +35,7 @@ function makeFixture({ taskId, completedSteps, artifacts = [], extraContext = {}
     const ctx = { ...extraContext };
     if (taskId !== undefined) ctx.taskId = taskId;
     if (completedSteps !== undefined) ctx.completedSteps = completedSteps;
-    fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify(ctx));
+    fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify(ctx));
   }
   for (const rel of artifacts) {
     const abs = path.join(dir, rel);
@@ -57,9 +57,9 @@ function isolatedTmpDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phase-gate-isolated-'));
   let cur = dir;
   for (let i = 0; i <= 32; i++) {
-    if (fs.existsSync(path.join(cur, '.jira-context.json'))) {
+    if (fs.existsSync(path.join(cur, '.greenlight-context.json'))) {
       cleanupFixture(dir);
-      const err = new Error(`unexpected .jira-context.json in parent chain at ${cur}`);
+      const err = new Error(`unexpected .greenlight-context.json in parent chain at ${cur}`);
       err.isolation = true;
       throw err;
     }
@@ -73,7 +73,7 @@ function isolatedTmpDir() {
 function isBypassImplemented() {
   try {
     const src = fs.readFileSync(PHASE_GATE, 'utf8');
-    return /JIRA_PHASE_GATE_BYPASS|bypassGate/.test(src);
+    return /GREENLIGHT_GATE_BYPASS|bypassGate/.test(src);
   } catch {
     return false;
   }
@@ -111,12 +111,12 @@ function runScenario(name, fn, { skipIf } = {}) {
 
 const IMPL_PAYLOAD = (taskId) => ({
   tool_name: 'Skill',
-  tool_input: { skill: 'jira-integration:jira-task-impl', args: taskId },
+  tool_input: { skill: 'greenlight:greenlight-impl', args: taskId },
 });
 
 const INIT_PAYLOAD = () => ({
   tool_name: 'Skill',
-  tool_input: { skill: 'jira-integration:jira-task-init', args: '' },
+  tool_input: { skill: 'greenlight:greenlight-init', args: '' },
 });
 
 // Scenario 1 — test-write 없이 impl 호출 → 차단
@@ -163,14 +163,14 @@ const bypassSkip = () => (isBypassImplemented() ? null : 'bypass not implemented
 
 // Scenario 3a — env bypass
 runScenario(
-  '3a. bypass via JIRA_PHASE_GATE_BYPASS=1',
+  '3a. bypass via GREENLIGHT_GATE_BYPASS=1',
   () => {
     const fx = makeFixture({
       taskId: 'TEST-3',
       completedSteps: ['init', 'start'],
     });
     try {
-      const r = runGate(IMPL_PAYLOAD('TEST-3'), { cwd: fx.dir, env: { JIRA_PHASE_GATE_BYPASS: '1' } });
+      const r = runGate(IMPL_PAYLOAD('TEST-3'), { cwd: fx.dir, env: { GREENLIGHT_GATE_BYPASS: '1' } });
       assert(r.status === 0, `expected exit 0 (bypass), got ${r.status}; stderr=${preview(r.stderr)}`);
     } finally {
       cleanupFixture(fx.dir);
@@ -226,7 +226,7 @@ runScenario(
 
 const SKILL_PAYLOAD = (phase, args) => ({
   tool_name: 'Skill',
-  tool_input: { skill: `jira-integration:jira-task-${phase}`, args },
+  tool_input: { skill: `greenlight:greenlight-${phase}`, args },
 });
 
 // 메인 레포(aggregate) + 그 안의 태스크 worktree 하나

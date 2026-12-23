@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dashboard-control.sh — Dashboard lifecycle helper for /jira dashboard skill.
+# dashboard-control.sh — Dashboard lifecycle helper for /greenlight dashboard skill.
 # Functions: require_plugin_root, pid_file_path, read_pid_file, write_pid_file,
 #            is_running, dashboard_setup, dashboard_start,
 #            dashboard_stop, dashboard_status, dashboard_register_and_attach,
@@ -38,10 +38,11 @@ require_plugin_root() {
 
 # ---------------------------------------------------------------------------
 # pid_file_path  -> stdout: absolute path to PID file
-#   Creates parent directory (~/.claude/jira-integration/) with 700 if absent.
+#   Creates parent directory (~/.claude/greenlight/) with 700 if absent.
 # ---------------------------------------------------------------------------
 pid_file_path() {
-  local dir="${HOME}/.claude/jira-integration"
+  local dir="${HOME}/.claude/greenlight"
+  [[ ! -d "${dir}" && -d "${HOME}/.claude/jira-integration" ]] && dir="${HOME}/.claude/jira-integration"   # 옛 폴더가 있으면 계속 쓴다
   mkdir -p "${dir}"
   chmod 700 "${dir}"
   echo "${dir}/dashboard.pid"
@@ -472,7 +473,7 @@ main() {
     setup)  dashboard_setup ;;
     "")     cmd_default ;;
     *)
-      echo "사용법: /jira dashboard [start|stop|status|setup]" >&2
+      echo "사용법: /greenlight dashboard [start|stop|status|setup]" >&2
       echo "  (인자 없음): Dashboard 상태 확인 후 자동 시작" >&2
       echo "  start  : Dashboard 시작" >&2
       echo "  stop   : Dashboard 중지" >&2

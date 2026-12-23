@@ -11,7 +11,7 @@ const FAKE = path.join(__dirname, 'fixtures', 'fake-claude.js')
 
 function worktree(ctx = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-'))
-  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'DEMO-1', worktreePath: d, repoRoot: d, ...ctx }))
+  fs.writeFileSync(path.join(d, '.greenlight-context.json'), JSON.stringify({ taskId: 'DEMO-1', worktreePath: d, repoRoot: d, ...ctx }))
   return d
 }
 
@@ -79,7 +79,7 @@ test('완료: 무인 실행 설정으로 한 번 실행하고 exit 0', () => {
   const c = r.calls[0]
   assert.equal(c.headless, '1')
   assert.equal(c.ceiling, '0')
-  assert.deepEqual(c.argv.slice(0, 2), ['-p', '/jira-task auto DEMO-1'])
+  assert.deepEqual(c.argv.slice(0, 2), ['-p', '/greenlight auto DEMO-1'])
   assert.ok(c.argv.includes('acceptEdits') && c.argv.includes('--max-budget-usd'))
   assert.equal(JSON.parse(c.argv[c.argv.indexOf('--settings') + 1]).enableWorkflows, true)
   assert.match(r.out, /리뷰 요청 준비됨/)
@@ -165,7 +165,7 @@ test('resetAt: 한도 문구에서 풀리는 시각을 읽는다(1분 여유)', 
 test('메인 레포에서 실행하면 aggregate의 worktree에서 claude를 돌린다', () => {
   const main = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-claude-main-'))
   const wt = worktree({ repoRoot: main })
-  fs.writeFileSync(path.join(main, '.jira-context.json'), JSON.stringify({ tasks: [{ key: 'DEMO-1', worktreePath: wt }] }))
+  fs.writeFileSync(path.join(main, '.greenlight-context.json'), JSON.stringify({ tasks: [{ key: 'DEMO-1', worktreePath: wt }] }))
   const r = run(main, 'completed', [], main)
   assert.equal(r.code, 0, r.out)
   assert.equal(fs.realpathSync(r.calls[0].cwd), fs.realpathSync(wt))
@@ -191,7 +191,7 @@ test('시작 카드: 플러그인 이름·버전, 작업, 다음 단계를 보�
   const { card, nextStage } = require('../scripts/auto-claude.js')
   const version = require('../.claude-plugin/plugin.json').version
   const r = run(worktree({ level: 'L2', branch: 'feature/DEMO-1', completedSteps: ['start', 'approach', 'test-write'] }), 'completed')
-  assert.match(r.out, new RegExp(`jira-integration v${version.replace(/\\./g, '\\.')}`))
+  assert.match(r.out, new RegExp(`greenlight v${version.replace(/\\./g, '\\.')}`))
   assert.match(r.out, /작업\s+DEMO-1 \(L2\)/)
   assert.match(r.out, /다음 단계\s+impl/)
   assert.equal(nextStage({ level: 'L1', completedSteps: ['start'] }), 'test-write')

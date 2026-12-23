@@ -18,7 +18,7 @@ const events = new EventEmitter();
 const SCHEMA_VERSION = 1;
 
 /**
- * Default registry directory: ~/.claude/jira-integration/
+ * Default registry directory: ~/.claude/greenlight/
  * Override for tests via _setRegistryDirForTest().
  * @type {string | null}
  */
@@ -26,7 +26,7 @@ let _testRegistryDir = null;
 
 function _getRegistryDir() {
   if (_testRegistryDir !== null) return _testRegistryDir;
-  return path.join(os.homedir(), '.claude', 'jira-integration');
+  return require('../names').homeDir();
 }
 
 function _getRegistryFile() {

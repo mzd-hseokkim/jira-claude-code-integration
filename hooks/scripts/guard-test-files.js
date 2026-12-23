@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
 /**
- * PreToolUse Hook: enforce role-based write limits for jira-task stages.
+ * PreToolUse Hook: enforce role-based write limits for greenlight stages.
  *
  * Why: the implementation session must not change tests (TA-COM-AGT-005), and the
  * verification session must not change code (SD-COM-VER-003). Each stage writes its
- * role to the worktree-local .jira-context.json `activeRole` and clears it at the end.
+ * role to the worktree-local .greenlight-context.json `activeRole` and clears it at the end.
  * AGENT_ROLE env (used by the 03 test-automation reference hook) wins when set.
  *
  *   implementer  — writes to test files are denied
@@ -31,6 +31,7 @@ const fs = require('fs');
 const path = require('path');
 const { findContext, nativePath } = require('./read-context');
 const { record } = require('./deny-log');
+const { contextPath, CONTEXT, OLD_CONTEXT } = require('../../scripts/names');
 
 const TEST_FILE = [
   /(^|\/)(test|tests|__tests__)\//,
@@ -123,6 +124,17 @@ function main() {
     return;
   }
   const cwd = input.cwd || process.cwd();
+  // 옛 이름의 context가 있는 폴더에 새 이름으로 또 만들면 큐와 자격증명이 두 파일로 갈라진다
+  const made = input.tool_name === 'Write' && String((input.tool_input || {}).file_path || '');
+  if (made && path.basename(made) === CONTEXT) {
+    const file = path.resolve(cwd, nativePath(made));
+    if (contextPath(path.dirname(file)) !== file) {
+      record(input, { guard: 'test-files', rule: 'context-second-name' });
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny',
+        permissionDecisionReason: `이 폴더의 context 파일은 ${OLD_CONTEXT}이다(옛 이름, 계속 쓴다). 새로 만들지 말고 그 파일을 읽고 고친다.` } }));
+      return;
+    }
+  }
   const { role, root } = readRole(cwd);
   if (role !== 'implementer' && role !== 'verifier' && role !== 'unknown') return;
 
@@ -134,11 +146,11 @@ function main() {
 
   const reason = role === 'implementer'
     ? `구현 세션은 테스트 파일을 고치지 않는다 (TA-COM-AGT-005): ${blocked.join(', ')}. ` +
-      '테스트가 틀렸다고 판단되면 멈추고 사유를 보고한다 — 테스트는 test-write 단계(`/jira-task test-write`)만 고친다.'
+      '테스트가 틀렸다고 판단되면 멈추고 사유를 보고한다 — 테스트는 test-write 단계(`/greenlight test-write`)만 고친다.'
     : role === 'verifier'
       ? `검증 세션은 코드를 고치지 않는다 (SD-COM-VER-003): ${blocked.join(', ')}. ` +
         'work/<KEY>/evidence/ 아래 증거 파일만 쓴다.'
-      : `${path.join(root, '.jira-context.json')}을 읽지 못해 이 세션의 역할을 확인할 수 없다. 파일을 쓰지 않고 멈춘 뒤 ` +
+      : `${contextPath(root)}을 읽지 못해 이 세션의 역할을 확인할 수 없다. 파일을 쓰지 않고 멈춘 뒤 ` +
         'context 파일이 깨졌다고 보고한다 — 사람이 파일을 고치거나 지워야 한다.';
   const rule = role === 'implementer' ? 'implementer-writes-test' : role === 'verifier' ? 'verifier-writes-code' : 'context-broken';
   record(input, { guard: 'test-files', rule, files: blocked });

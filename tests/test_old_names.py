@@ -1,0 +1,154 @@
+"""tests/test_old_names.py — 플러그인 이름이 jira-integration이던 때의 이름이 계속 동작하는지 본다 (v1.0.0).
+
+실행: python -m unittest tests.test_old_names
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import greenlight_names as gln  # noqa: E402
+
+OLD, NEW = gln.OLD_CONTEXT, gln.CONTEXT
+
+
+def run(args, cwd, env=None, stdin=""):
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("JIRA_", "GREENLIGHT_"))}
+    return subprocess.run([str(a) for a in args], cwd=cwd, env={**clean, **(env or {})}, input=stdin, capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve() / "home"
+        self.repo = Path(tmp.name).resolve() / "repo"
+        self.home.mkdir()
+        self.repo.mkdir()
+        run(["git", "init", "-q", "-b", "main"], self.repo)
+        self.env = {"HOME": str(self.home), "USERPROFILE": str(self.home)}
+
+    def write(self, name, data):
+        (self.repo / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def read(self, name):
+        return json.loads((self.repo / name).read_text(encoding="utf-8"))
+
+    def py(self, script, *args, **kw):
+        return run([sys.executable, SCRIPTS / script, *args], self.repo, {**self.env, **kw})
+
+    def hook(self, name, payload, **env):
+        r = run(["node", ROOT / "hooks" / "scripts" / name], self.repo, {**self.env, "JIRA_GUARD_LOG": "off", **env}, json.dumps({"cwd": str(self.repo), **payload}))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+
+class ContextFileTest(Base):
+    def test_old_file_is_updated_in_place_for_either_name(self):
+        self.write(OLD, {"taskId": "K-1", "completedSteps": []})
+        for script, name, step in (("context-update.py", NEW, "init"), ("jira-context-update.py", OLD, "start")):
+            r = self.py(script, "K-1", step, "-", name)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read(OLD)["completedSteps"], ["init", "start"])
+        self.assertFalse((self.repo / NEW).exists())
+
+    def test_credentials_in_old_file_are_found_even_if_a_new_file_exists(self):
+        self.write(OLD, {"jira": {"url": "https://x.atlassian.net", "username": "u", "apiToken": "t"}})
+        self.write(NEW, {"tasks": []})
+        for script in ("pms-cli.py", "jira-cli.py"):
+            r = self.py(script, "url", "K-1")
+            self.assertEqual(json.loads(r.stdout or "{}").get("url"), "https://x.atlassian.net/browse/K-1", r.stderr)
+
+    def test_config_keeps_writing_the_old_file_and_ignores_it(self):
+        self.write(OLD, {"tasks": [1]})
+        r = self.py("pms-cli.py", "config", "set", "https://x.atlassian.net", "u", "secret-token")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read(OLD)["tasks"], [1])
+        self.assertFalse((self.repo / NEW).exists())
+        self.assertEqual(run(["git", "check-ignore", OLD], self.repo).returncode, 0)
+
+    def test_new_file_is_never_left_untracked(self):
+        (self.repo / ".gitignore").write_text(OLD + "\n", encoding="utf-8")   # 옛 이름만 아는 저장소
+        self.write(NEW, {"taskId": "K-1", "completedSteps": []})
+        self.assertIn(NEW, run(["git", "status", "--porcelain"], self.repo).stdout)
+        self.assertEqual(self.py("context-update.py", "K-1", "init", "-", NEW).returncode, 0)
+        self.assertNotIn(NEW, run(["git", "status", "--porcelain"], self.repo).stdout)
+        self.assertEqual((self.repo / ".gitignore").read_text(encoding="utf-8"), OLD + "\n")
+
+    def test_show_leaves_out_credentials(self):
+        self.write(OLD, {"tasks": [{"taskId": "K-1"}], "jira": {"apiToken": "secret-a"}, "easyredmine": {"apiKey": "secret-b"}})
+        r = self.py("context-update.py", "--show", NEW)
+        self.assertEqual(json.loads(r.stdout), {"tasks": [{"taskId": "K-1"}]}, r.stderr)
+
+    def test_second_context_file_is_refused(self):
+        write = {"tool_name": "Write", "tool_input": {"file_path": str(self.repo / NEW), "content": "{}"}}
+        self.assertEqual(self.hook("guard-test-files.js", write), "")
+        self.write(OLD, {"taskId": "K-1"})
+        self.assertIn(OLD, self.hook("guard-test-files.js", write))
+
+    def test_session_start_names_the_old_file(self):
+        self.write(OLD, {"taskId": "K-1", "completedSteps": ["init"]})
+        out = self.hook("session-start.js", {})
+        self.assertIn("Active task: K-1", out)
+        self.assertIn(OLD, out)
+
+
+class GateTest(Base):
+    def test_phase_gate_judges_old_and_new_skill_names(self):
+        for name in (OLD, NEW):
+            for f in (OLD, NEW):
+                (self.repo / f).unlink(missing_ok=True)
+            self.write(name, {"taskId": "K-1", "level": "L2", "completedSteps": ["init", "start"]})
+            for skill in ("greenlight:greenlight-impl", "greenlight-impl", "jira-integration:jira-task-impl", "jira-task-impl", "greenlight:jira-task-impl"):
+                call = {"tool_name": "Skill", "tool_input": {"skill": skill, "args": "K-1"}}
+                r = run(["node", ROOT / "hooks/scripts/phase-gate.js"], self.repo, {**self.env, "JIRA_GUARD_LOG": "off"}, json.dumps({"cwd": str(self.repo), **call}))
+                self.assertTrue(r.returncode == 2 or "deny" in r.stdout, (name, skill, r))
+                for var in ("JIRA_PHASE_GATE_BYPASS", "GREENLIGHT_GATE_BYPASS"):
+                    r = run(["node", ROOT / "hooks/scripts/phase-gate.js"], self.repo, {**self.env, "JIRA_GUARD_LOG": "off", var: "1"}, json.dumps({"cwd": str(self.repo), **call}))
+                    self.assertFalse(r.returncode == 2 or '"deny"' in r.stdout, (var, r))
+
+    def test_approval_guard_covers_both_cli_names(self):
+        for cli in ("jira-cli.py", "pms-cli.py"):
+            out = self.hook("guard-approval.js", {"tool_name": "Bash", "tool_input": {"command": f'python3 scripts/{cli} comment K-1 "APPROVE plan 3f1b7d5"'}})
+            self.assertIn("deny", out, cli)
+
+
+class EnvAndHomeTest(Base):
+    def test_headless_reads_both_names(self):
+        for var in ("GREENLIGHT_HEADLESS", "JIRA_TASK_HEADLESS"):
+            r = run([sys.executable, "-c", "import greenlight_names as g; print(g.headless())"], SCRIPTS, {var: "1"})
+            self.assertEqual(r.stdout.strip(), "True", var)
+
+    def test_old_home_folder_is_kept(self):
+        node = ["node", "-e", f"console.log(require({json.dumps(str(SCRIPTS / 'names.js'))}).homeDir())"]
+        self.assertTrue(run(node, self.repo, self.env).stdout.strip().endswith("greenlight"))
+        (self.home / ".claude" / "jira-integration").mkdir(parents=True)
+        self.assertTrue(run(node, self.repo, self.env).stdout.strip().endswith("jira-integration"))
+
+
+class AliasTest(unittest.TestCase):
+    def test_every_skill_and_command_has_its_old_name(self):
+        skills = {p.name for p in (ROOT / "skills").iterdir()}
+        for name in [s[len("greenlight-"):] for s in skills if s.startswith("greenlight-")]:
+            old = f"jira-{name}" if name in ("setup", "dashboard") else f"jira-task-{name}"
+            text = (ROOT / "skills" / old / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn(f"skills/greenlight-{name}/SKILL.md", text)
+            self.assertIn("disable-model-invocation: true", text)
+        for old in ("jira", "jira-task"):
+            self.assertIn("commands/greenlight.md", (ROOT / "commands" / f"{old}.md").read_text(encoding="utf-8"))
+
+    def test_installed_plugin_is_renamed_not_dropped(self):
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual(market["renames"]["jira-integration"], market["plugins"][0]["name"])
+        self.assertEqual(market["name"], "jira-claude-code-integration")   # 바꾸면 등록된 마켓플레이스가 어떻게 되는지 문서에 없다
+
+
+if __name__ == "__main__":
+    unittest.main()

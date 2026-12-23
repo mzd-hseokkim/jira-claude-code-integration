@@ -2,10 +2,10 @@
 
 사용자 지시, 외부 기준, 바꾸기를 단계 세션 너머로 넘기고, 지켰는지를 근거로 판정하기 위한 목록이다. AC는 담지 않는다(spec·`verification.md`가 정본). `AGENTS.md` 규칙도 담지 않는다(검사 명령과 리뷰가 확인한다). 설계: `tasks/commitment-ledger-design.md`.
 
-정본은 worktree `.jira-context.json`의 `ledger`다. JSON을 직접 편집하지 않고 항상 스크립트로 기록한다.
+정본은 worktree `.greenlight-context.json`의 `ledger`다. JSON을 직접 편집하지 않고 항상 스크립트로 기록한다.
 
 ```bash
-python3 "$JIRA_CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.jira-context.json" --ledger '<객체 또는 배열>'
+python3 "$CTX_UPDATE_PY" <TASK-ID> - - "<worktree>/.greenlight-context.json" --ledger '<객체 또는 배열>'
 ```
 
 `id`를 빼면 새 항목(`D-NN`)이 되고, `id`를 넣으면 그 항목에 필드를 병합한다. 출력의 `ledger=[D-01:open, …]`가 갱신 결과다. 파일을 다시 Read하지 않는다.

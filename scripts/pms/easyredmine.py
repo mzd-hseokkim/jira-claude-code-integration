@@ -1,4 +1,4 @@
-"""pms/easyredmine.py — Easy Redmine(Easy8) REST 구현. jira-cli.py가 불러 쓴다(직접 실행하지 않는다).
+"""pms/easyredmine.py — Easy Redmine(Easy8) REST 구현. pms-cli.py가 불러 쓴다(직접 실행하지 않는다).
 
 JQL과 보드처럼 Jira에만 있는 기능은 "지원하지 않는다"는 오류로 끝낸다.
 키는 플러그인 안에서 `<접두어>-<번호>`(기본 RM-1234)이고, 여기서만 숫자 ID로 바꾼다.
@@ -60,7 +60,7 @@ def _id(c, key: str) -> str:
     """RM-1234, #1234, 이슈 URL → "1234"."""
     m = re.fullmatch(rf"(?:{re.escape(_prefix(c))}-|#|{re.escape(c.base)}/issues/)(\d+)(?:[?#].*)?", _same_scheme(c, str(key).strip()))
     if not m:
-        raise SystemExit(f"jira-cli: Easy Redmine 이슈 키가 아니다: {key} ({_prefix(c)}-1234, #1234, {c.base}/issues/1234 형식)")
+        raise SystemExit(f"pms-cli: Easy Redmine 이슈 키가 아니다: {key} ({_prefix(c)}-1234, #1234, {c.base}/issues/1234 형식)")
     return m.group(1)
 
 
@@ -190,7 +190,7 @@ def _list(c, path: str, name: str, query: dict):
         page = data.get(name) or []
         fresh = [x for x in page if x.get("id") not in seen]
         if page and not fresh:
-            raise SystemExit(f"jira-cli: {path}가 다음 쪽을 주지 않아 목록을 끝까지 읽지 못했다")
+            raise SystemExit(f"pms-cli: {path}가 다음 쪽을 주지 않아 목록을 끝까지 읽지 못했다")
         for x in fresh:
             seen.add(x.get("id"))
             yield x
@@ -198,7 +198,7 @@ def _list(c, path: str, name: str, query: dict):
         total = data.get("total_count")
         if not page or (offset >= total if total is not None else len(page) < 100):
             return
-    raise SystemExit(f"jira-cli: {path}에서 {offset}건을 읽고도 끝나지 않았다 — 검색 조건이 서버에서 적용되지 않는 것 같다")
+    raise SystemExit(f"pms-cli: {path}에서 {offset}건을 읽고도 끝나지 않았다 — 검색 조건이 서버에서 적용되지 않는 것 같다")
 
 
 def _issue(c, issue_id, include: str = "") -> dict:
@@ -216,7 +216,7 @@ def _closed(c, issue: dict) -> bool:
     known = _cached(c, "statuses", lambda: {
         s["id"]: bool(s.get("is_closed")) for s in c.request("GET", "/issue_statuses.json").get("issue_statuses") or []})
     if status.get("id") not in known:
-        raise SystemExit(f"jira-cli: 상태 '{_name(status)}'가 완료 상태인지 확인하지 못했다")
+        raise SystemExit(f"pms-cli: 상태 '{_name(status)}'가 완료 상태인지 확인하지 못했다")
     return known[status["id"]]
 
 
@@ -304,7 +304,7 @@ def _mapped(c, table: str, name: str) -> str:
 def _pick(rows: list[dict], name: str, what: str) -> dict:
     found = next((x for x in rows if (x.get("name") or "").lower() == name.lower()), None)
     if not found:
-        raise SystemExit(f"jira-cli: {what} '{name}'이 없다 — 있는 것: {', '.join(x.get('name') or '?' for x in rows)}")
+        raise SystemExit(f"pms-cli: {what} '{name}'이 없다 — 있는 것: {', '.join(x.get('name') or '?' for x in rows)}")
     return found
 
 
@@ -386,7 +386,7 @@ def children(c, key: str) -> list[dict]:
     ids = [x["id"] for x in _issue(c, _id(c, key), "children").get("children") or []]
     hidden = [_key(c, i) for i in ids if visible(i) is None]
     if hidden:
-        raise SystemExit(f"jira-cli: {key}의 하위작업 중 볼 권한이 없는 것이 있다: {', '.join(hidden)} — 전체 순서를 정할 수 없어 멈춘다. 권한을 받은 뒤 다시 실행한다")
+        raise SystemExit(f"pms-cli: {key}의 하위작업 중 볼 권한이 없는 것이 있다: {', '.join(hidden)} — 전체 순서를 정할 수 없어 멈춘다. 권한을 받은 뒤 다시 실행한다")
     kids = [issue(i) for i in ids]
     if kids:
         order = [p["id"] for p in c.request("GET", "/enumerations/issue_priorities.json").get("issue_priorities") or []]
@@ -487,7 +487,7 @@ def _warn_agile(c) -> None:
         return
     today = date.today().isoformat()   # 기간이 지났는데 닫지 않은 스프린트는 쓰지 않는 것으로 본다
     if any(s.get("status") == "running" and (s.get("end_date") or today) >= today for s in rows):
-        print("jira-cli: 진행 중인 신형 스프린트(Agile)가 있지만 아직 지원하지 않는다 — 스프린트 없이 담당 이슈로 진행한다", file=sys.stderr)
+        print("pms-cli: 진행 중인 신형 스프린트(Agile)가 있지만 아직 지원하지 않는다 — 스프린트 없이 담당 이슈로 진행한다", file=sys.stderr)
 
 
 # ---------------------------------------------------------------- 첨부
@@ -496,7 +496,7 @@ def download(c, attachment_id: str, out_dir: str) -> dict:
     meta = c.request("GET", f"/attachments/{attachment_id}.json").get("attachment") or {}
     url = _same_scheme(c, meta.get("content_url") or "")
     if not url.startswith(c.base + "/"):
-        raise SystemExit(f"jira-cli: 첨부 {attachment_id}의 주소가 설정된 Easy Redmine({c.base})이 아니라 받지 않았다")
+        raise SystemExit(f"pms-cli: 첨부 {attachment_id}의 주소가 설정된 Easy Redmine({c.base})이 아니라 받지 않았다")
     path = os.path.join(out_dir, os.path.basename(meta.get("filename") or "") or str(attachment_id))
     with open(path, "wb") as f:
         f.write(c.request("GET", url, binary=True))
@@ -515,7 +515,7 @@ def upload(c, key: str, name: str, content: bytes):
     _put(c, issue_id, {"uploads": [{"token": up["token"], "filename": name, "content_type": mimetypes.guess_type(name)[0] or "application/octet-stream"}]})
     ids = [x["id"] for x in _issue(c, issue_id, "attachments").get("attachments") or [] if x.get("filename") == name]
     if not ids:
-        raise SystemExit(f"jira-cli: {key}에 {name}을 올렸지만 이슈의 첨부 목록에 없다 — 첨부 권한을 확인한다")
+        raise SystemExit(f"pms-cli: {key}에 {name}을 올렸지만 이슈의 첨부 목록에 없다 — 첨부 권한을 확인한다")
     return max(ids)
 
 
@@ -613,7 +613,7 @@ def md_to_html(md: str) -> str:
 def render(c, text: str) -> str:
     fmt = c.conf.get("BODY_FORMAT") or "html"
     if fmt != "html":
-        raise SystemExit(f"jira-cli: 본문 형식 {fmt}은 읽기만 지원한다 — 쓰기는 html만 된다")
+        raise SystemExit(f"pms-cli: 본문 형식 {fmt}은 읽기만 지원한다 — 쓰기는 html만 된다")
     return md_to_html(text)
 
 
@@ -638,7 +638,7 @@ def add_comment(c, key: str, body: str) -> dict:
     found = [j for j in _issue(c, issue_id, "journals").get("journals") or []
              if str((j.get("user") or {}).get("id")) == me and squash(j.get("notes")) == want]
     if not found:
-        raise SystemExit(f"jira-cli: {key}에 코멘트를 보냈지만 이슈에서 찾지 못했다 — 다시 보내기 전에 이슈를 확인한다")
+        raise SystemExit(f"pms-cli: {key}에 코멘트를 보냈지만 이슈에서 찾지 못했다 — 다시 보내기 전에 이슈를 확인한다")
     last = max(found, key=lambda j: j["id"])
     return {"id": str(last["id"]), "created": last.get("created_on")}
 
@@ -674,14 +674,14 @@ def _fields(c, fields: dict) -> dict:
         elif name == "assignee":
             out["assigned_to_id"] = _account(c, inner)
         else:
-            raise SystemExit(f"jira-cli: Easy Redmine에서 바꿀 수 없는 필드다: {name}")
+            raise SystemExit(f"pms-cli: Easy Redmine에서 바꿀 수 없는 필드다: {name}")
     return out
 
 
 def _account(c, who) -> int:
     who = whoami(c)["accountId"] if who == "me" else str(who)
     if not who.isdigit():
-        raise SystemExit(f"jira-cli: 담당자는 사용자 번호나 me로 적는다: {who}")
+        raise SystemExit(f"pms-cli: 담당자는 사용자 번호나 me로 적는다: {who}")
     return int(who)
 
 
@@ -701,10 +701,10 @@ def update(c, key: str, fields: dict) -> None:
     now = _issue(c, issue_id)
     if "tag_list" in new and set(now.get("tag_list") or []) != set(new["tag_list"]):
         others = [k for k in fields if k != "labels"]
-        raise SystemExit(f"jira-cli: {NO_LABELS}" + (f". 다른 필드는 바꿨다: {', '.join(others)}" if others else ""))
+        raise SystemExit(f"pms-cli: {NO_LABELS}" + (f". 다른 필드는 바꿨다: {', '.join(others)}" if others else ""))
     for field, ref in (("parent_issue_id", "parent"), ("priority_id", "priority"), ("tracker_id", "tracker"), ("assigned_to_id", "assigned_to")):
         if field in new and (now.get(ref) or {}).get("id") != new[field]:
-            raise SystemExit(f"jira-cli: {key}의 {ref}가 바뀌지 않았다 — 권한이나 워크플로를 확인한다")
+            raise SystemExit(f"pms-cli: {key}의 {ref}가 바뀌지 않았다 — 권한이나 워크플로를 확인한다")
 
 
 def assign(c, key: str, account: str) -> None:
@@ -719,11 +719,11 @@ def transition(c, key: str, tid: str) -> str | None:
         return _name(before["status"])
     allowed = {str(s["id"]): s.get("name") for s in before.get("allowed_statuses") or []}
     if tid not in allowed:
-        raise SystemExit(f"jira-cli: {key}은 상태 {tid}로 바꿀 수 없다 — 가능한 상태: {', '.join(f'{i} {n}' for i, n in allowed.items()) or '없음'}")
+        raise SystemExit(f"pms-cli: {key}은 상태 {tid}로 바꿀 수 없다 — 가능한 상태: {', '.join(f'{i} {n}' for i, n in allowed.items()) or '없음'}")
     _put(c, issue_id, {"status_id": int(tid)})
     now = _issue(c, issue_id).get("status") or {}
     if str(now.get("id")) != tid:
-        raise SystemExit(f"jira-cli: {key}의 상태가 {allowed[tid]}로 바뀌지 않았다 (지금: {_name(now)}) — 권한이나 필수 항목을 확인한다")
+        raise SystemExit(f"pms-cli: {key}의 상태가 {allowed[tid]}로 바뀌지 않았다 (지금: {_name(now)}) — 권한이나 필수 항목을 확인한다")
     return _name(now)
 
 
@@ -738,7 +738,7 @@ def link_types(c) -> list[dict]:
 def link(c, ltype: str, outward: str, inward: str) -> None:
     kind = next((k for k, (name, _) in _LINKS.items() if ltype.lower() in (k, name.lower())), None)
     if not kind:
-        raise SystemExit(f"jira-cli: 관계 '{ltype}'이 없다 — 있는 것: {', '.join(n for n, _ in _LINKS.values())}")
+        raise SystemExit(f"pms-cli: 관계 '{ltype}'이 없다 — 있는 것: {', '.join(n for n, _ in _LINKS.values())}")
     c.request("POST", f"/issues/{_id(c, outward)}/relations.json",
               body={"relation": {"issue_to_id": int(_id(c, inward)), "relation_type": kind}})
 
@@ -747,7 +747,7 @@ def link(c, ltype: str, outward: str, inward: str) -> None:
 
 def _unsupported(what: str):
     def stop(*_a, **_k):
-        raise SystemExit(f"jira-cli: Easy Redmine에서는 {what}")
+        raise SystemExit(f"pms-cli: Easy Redmine에서는 {what}")
     return stop
 
 

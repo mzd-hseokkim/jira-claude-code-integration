@@ -4,11 +4,12 @@
     "name": "김형석",
     "email": "hseokkim@mz.co.kr"
   },
+  "renames": { "jira-integration": "greenlight" },
   "plugins": [
     {
-      "name": "jira-integration",
+      "name": "greenlight",
       "source": "./",
-      "description": "Jira + Claude Code integration plugin for automating the full software development lifecycle. Supports task management, planning, design, implementation, code review, and reporting through Jira."
+      "description": "Greenlight drives an issue from spec to a verified PR and stops where a person has to decide. Works with Jira and Easy Redmine; runs in Claude Code and Codex."
     }
   ]
 }

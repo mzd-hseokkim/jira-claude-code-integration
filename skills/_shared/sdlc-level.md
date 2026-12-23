@@ -26,7 +26,7 @@ Epic은 등급을 붙이지 않는다. 등급은 PR이 나오는 작업 단위(S
 
 1. **라벨**: 기존 labels에서 `sdlc-L*`를 빼고 확정 등급 라벨을 더해 통째로 쓴다(`update`는 labels 전체 교체).
    ```bash
-   python3 "<scripts>/jira-cli.py" update <KEY> '{"labels":[<기존 라벨...>,"sdlc-L2"]}'
+   python3 "<scripts>/pms-cli.py" update <KEY> '{"labels":[<기존 라벨...>,"sdlc-L2"]}'
    ```
    태그를 저장하지 않는다는 오류면(Easy Redmine) 그대로 다음으로 간다. 2번 코멘트가 라벨을 대신하고, 이후 `get`의 `labels`에 등급이 나온다.
 2. **코멘트**:
@@ -37,7 +37,7 @@ Epic은 등급을 붙이지 않는다. 등급은 PR이 나오는 작업 단위(S
    - 근거: <한두 줄>
    - 확정: <whoami displayName> (에이전트 제안: L2)
    ```
-3. **context**: `jira-context-update.py`의 `--patch '{"level":"L2","riskSignals":[1]}'` — worktree-local과 aggregate 둘 다에 반영된다. 위험 신호가 없으면 `[]`. 라벨이 바뀌었으므로 같은 호출에 `--cache-issue <get 출력 파일>`을 붙여 `cachedIssue`도 새로 받는다(start는 Step 6에서 한 번에 한다).
+3. **context**: `context-update.py`의 `--patch '{"level":"L2","riskSignals":[1]}'` — worktree-local과 aggregate 둘 다에 반영된다. 위험 신호가 없으면 `[]`. 라벨이 바뀌었으므로 같은 호출에 `--cache-issue <get 출력 파일>`을 붙여 `cachedIssue`도 새로 받는다(start는 Step 6에서 한 번에 한다).
 
 ## 등급을 바꿀 때
 

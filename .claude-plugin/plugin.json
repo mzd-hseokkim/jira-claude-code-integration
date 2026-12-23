@@ -1,7 +1,7 @@
 {
-  "name": "jira-integration",
-  "version": "0.106.0",
-  "description": "Jira + Claude Code integration plugin for automating the full software development lifecycle. Supports task management, approach design, code review, and reporting through Jira.",
+  "name": "greenlight",
+  "version": "1.0.0",
+  "description": "Greenlight drives an issue from spec to a verified PR and stops where a person has to decide. Works with Jira and Easy Redmine; runs in Claude Code and Codex.",
   "author": {
     "name": "김형석",
     "email": "hseokkim@mz.co.kr"
@@ -9,6 +9,8 @@
   "license": "MIT",
   "keywords": [
     "jira",
+    "redmine",
+    "human-in-the-loop",
     "project-management",
     "development-workflow",
     "agile",

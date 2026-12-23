@@ -74,7 +74,7 @@ test('T1: discoverSpaces deduplicate (site, projectKey) pairs', () => {
 test('T1: discoverSpaces marks credsOk=false when resolver returns null', () => {
   const dir = tmpDir();
   fs.writeFileSync(
-    path.join(dir, '.jira-context.json'),
+    path.join(dir, '.greenlight-context.json'),
     JSON.stringify({ taskId: 'ATL-491' }),
     'utf8'
   );
@@ -92,7 +92,7 @@ test('T1: discoverSpaces marks credsOk=false when resolver returns null', () => 
 });
 
 test('T1: discoverSpaces skips workspaces with no inferrable projectKey', () => {
-  const dir = tmpDir(); // no .jira-context.json
+  const dir = tmpDir(); // no .greenlight-context.json
   const mod = makeWorkspacesModule([{ path: dir }]);
   const orig = process.env.JIRA_DEFAULT_PROJECT;
   delete process.env.JIRA_DEFAULT_PROJECT;
@@ -107,9 +107,9 @@ test('T1: discoverSpaces skips workspaces with no inferrable projectKey', () => 
 test('T1: discoverSpaces resolves distinct projects per workspace (MAE + ATL)', () => {
   const maeDir = tmpDir();
   const atlDir = tmpDir();
-  fs.writeFileSync(path.join(maeDir, '.jira-context.json'),
+  fs.writeFileSync(path.join(maeDir, '.greenlight-context.json'),
     JSON.stringify({ tasks: [{ taskId: 'MAE-1' }] }), 'utf8');
-  fs.writeFileSync(path.join(atlDir, '.jira-context.json'),
+  fs.writeFileSync(path.join(atlDir, '.greenlight-context.json'),
     JSON.stringify({ tasks: [{ taskId: 'ATL-491' }] }), 'utf8');
   const mod = makeWorkspacesModule([{ path: maeDir }, { path: atlDir }]);
 
@@ -138,7 +138,7 @@ test('T1: inferProjectKey falls back to JIRA_DEFAULT_PROJECT env when no context
 
 test('T1: inferProjectKey context wins over JIRA_DEFAULT_PROJECT env', () => {
   const dir = tmpDir();
-  fs.writeFileSync(path.join(dir, '.jira-context.json'),
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'),
     JSON.stringify({ taskId: 'ATL-491' }), 'utf8');
   const orig = process.env.JIRA_DEFAULT_PROJECT;
   try {
@@ -152,7 +152,7 @@ test('T1: inferProjectKey context wins over JIRA_DEFAULT_PROJECT env', () => {
 
 test('T1: inferProjectKey reads aggregate tasks[] format', () => {
   const dir = tmpDir();
-  fs.writeFileSync(path.join(dir, '.jira-context.json'),
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'),
     JSON.stringify({ tasks: [{ taskId: 'ATL-491' }, { taskId: 'ATL-492' }] }), 'utf8');
   const orig = process.env.JIRA_DEFAULT_PROJECT;
   delete process.env.JIRA_DEFAULT_PROJECT;
@@ -163,10 +163,10 @@ test('T1: inferProjectKey reads aggregate tasks[] format', () => {
   }
 });
 
-test('T1: inferProjectKey reads .jira-context.json taskId prefix when env not set', () => {
+test('T1: inferProjectKey reads .greenlight-context.json taskId prefix when env not set', () => {
   const dir = tmpDir();
   fs.writeFileSync(
-    path.join(dir, '.jira-context.json'),
+    path.join(dir, '.greenlight-context.json'),
     JSON.stringify({ taskId: 'MYPRJ-123' }),
     'utf8'
   );
