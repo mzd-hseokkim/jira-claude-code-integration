@@ -6,6 +6,7 @@
 
 ### Changed
 - README와 매뉴얼의 준비물에 `python3` 명령이 필요하다고 적고, Windows용 `jira-auto-loop` 함수도 `python3`를 부르게 맞췄다. 전에는 `python --version`만 확인해 `python3`가 없는 PC를 걸러내지 못했다.
+- README와 매뉴얼에 `jira-auto`·`jira-auto-loop`의 기본 출력이 텍스트라는 것과, `--json`에서 JSON만 보거나 파일로 저장하는 명령을 적었다.
 
 ## [0.102.0] - 2026-12-22
 
