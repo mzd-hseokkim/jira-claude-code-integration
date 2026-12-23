@@ -4,12 +4,16 @@
     "name": "김형석",
     "email": "hseokkim@mz.co.kr"
   },
-  "renames": { "jira-integration": "greenlight" },
   "plugins": [
     {
       "name": "greenlight",
       "source": "./",
       "description": "Greenlight drives an issue from spec to a verified PR and stops where a person has to decide. Works with Jira and Easy Redmine; runs in Claude Code and Codex."
+    },
+    {
+      "name": "jira-integration",
+      "source": "./",
+      "description": "Old name of greenlight, kept so existing installs keep updating. Same plugin; install only one of the two."
     }
   ]
 }

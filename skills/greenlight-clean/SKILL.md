@@ -38,7 +38,7 @@ if [ -f "${CLAUDE_PLUGIN_ROOT}/scripts/clean-worktree.py" ]; then
 elif [ -f "scripts/clean-worktree.py" ]; then
   SCRIPT="scripts/clean-worktree.py"
 else
-  SCRIPT=$(find ~/.claude/plugins "${CODEX_HOME:-$HOME/.codex}/plugins/cache" -path "*/greenlight/*/scripts/clean-worktree.py" 2>/dev/null | sort -V | tail -1)
+  SCRIPT=$(find ~/.claude/plugins "${CODEX_HOME:-$HOME/.codex}/plugins/cache" \( -path "*/greenlight/*/scripts/clean-worktree.py" -o -path "*/jira-integration/*/scripts/clean-worktree.py" \) 2>/dev/null | awk -F'/scripts/' '{n=split($1,a,"/"); print a[n] " " $0}' | sort -V | tail -1 | cut -d' ' -f2-)
 fi
 [ -z "$SCRIPT" ] && { echo "clean-worktree.py를 찾을 수 없습니다." >&2; exit 1; }
 ```

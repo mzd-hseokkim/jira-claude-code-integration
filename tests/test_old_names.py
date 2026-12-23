@@ -5,6 +5,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -144,10 +145,33 @@ class AliasTest(unittest.TestCase):
         for old in ("jira", "jira-task"):
             self.assertIn("commands/greenlight.md", (ROOT / "commands" / f"{old}.md").read_text(encoding="utf-8"))
 
-    def test_installed_plugin_is_renamed_not_dropped(self):
+    def test_plugin_is_listed_under_both_names(self):
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
-        self.assertEqual(market["renames"]["jira-integration"], market["plugins"][0]["name"])
+        self.assertEqual({p["name"]: p["source"] for p in market["plugins"]}, {"greenlight": "./", "jira-integration": "./"})
+        self.assertNotIn("renames", market)   # 있으면 옛 이름으로 업데이트할 수 없다
         self.assertEqual(market["name"], "jira-claude-code-integration")   # 바꾸면 등록된 마켓플레이스가 어떻게 되는지 문서에 없다
+
+    def test_script_lookup_picks_the_newest_version_under_either_name(self):
+        text = (ROOT / "skills" / "_shared" / "script-lookup.md").read_text(encoding="utf-8")
+        single, batch = [b.split("```")[0] for b in text.split("```bash\n")[1:3]]
+        clean = (ROOT / "skills" / "greenlight-clean" / "SKILL.md").read_text(encoding="utf-8")
+        clean = next(b.split("```")[0] for b in clean.split("```bash\n")[1:] if "SCRIPT=$(find" in b)
+        for newest, older in (("greenlight/1.0.10", "jira-integration/1.0.9"), ("jira-integration/1.0.10", "greenlight/1.0.9")):
+            with tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp).resolve() / "my home"
+                for d in (newest, older):
+                    f = home / ".claude/plugins/cache/m" / d / "scripts/clean-worktree.py"
+                    f.parent.mkdir(parents=True)
+                    f.touch()
+                want = str(home / ".claude/plugins/cache/m" / newest / "scripts/clean-worktree.py")
+                blocks = (
+                    re.sub(r'"<[^>]*>"', '""', single).replace('SCRIPT_NAME=""', 'SCRIPT_NAME=clean-worktree.py').replace('OUT_VAR=""', 'OUT_VAR=OUT') + '\necho "$OUT"',
+                    re.sub(r'(SCRIPT_NAMES|PLUGIN_ROOT)="<[^\n]*>[^"\n]*"', lambda m: 'SCRIPT_NAMES=clean-worktree.py' if m[1] == "SCRIPT_NAMES" else 'PLUGIN_ROOT=""', batch),
+                    clean + '\necho "$SCRIPT"',
+                )
+                for block in blocks:
+                    r = run(["bash", "-c", block], home, {"HOME": str(home), "CODEX_HOME": str(home / "none"), "CLAUDE_PLUGIN_ROOT": ""})
+                    self.assertEqual(r.stdout.strip().split("RESOLVED clean-worktree.py=")[-1], want, r.stderr)
 
 
 if __name__ == "__main__":

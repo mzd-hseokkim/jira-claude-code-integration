@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-24
+
+### Changed
+- 플러그인을 옛 이름 `jira-integration`으로도 계속 업데이트하고 설치할 수 있다. 마켓플레이스에 `greenlight`와 `jira-integration`을 함께 올렸고 내용은 같다. 1.0.0의 `renames` 방식은 옛 이름으로 업데이트하면 "not found"로 실패해 뺐다. 둘 중 하나만 설치한다.
+- 셸 함수 `jira-auto`·`jira-auto-loop`는 옛 이름으로 설치했으면 바꾸지 않아도 된다.
+
+### Fixed
+- 설치 폴더에서 스크립트를 찾을 때 `greenlight`와 `jira-integration`을 모두 보고, 폴더 이름이 아니라 버전으로 최신을 고른다.
+
 ## [1.0.0] - 2026-12-24
 
 ### Changed

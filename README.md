@@ -11,7 +11,7 @@
 
 > **English TL;DR** — Greenlight is a Claude Code plugin that drives an issue (Jira or Easy Redmine) through the company AI-native SDLC: level (L1/L2/L3) → spec/plan in `work/<KEY>/` → human approval on the PR (`APPROVE plan <sha>`, checked by script; when the approver is the person running the task, answering the agent's questions replaces it) → failing tests first → implementation in a separate session that cannot edit tests → per-acceptance-criterion verification in a fresh session → draft PR ready for the owner to request review. No local merges; merging is the code owner's. Queue issues with `/greenlight init`, run `/greenlight loop` in passes around human gates. The same plugin also installs into Codex CLI (step commands, plus auto via `scripts/auto-codex.js`; loop and the dashboard are Claude Code only). The rest of this document is in Korean.
 
-> **`jira-integration`을 쓰던 분**: v1.0.0에서 이름이 바뀌었습니다. `/jira`, `/jira-task`, `.jira-context.json`, `jira-cli.py` 등 옛 이름은 모두 계속 동작하고 진행 중인 작업도 이어집니다. 셸 함수 `jira-auto`만 [새 함수로 바꿔 주세요](#옛-이름).
+> **`jira-integration`을 쓰던 분**: v1.0.0에서 이름이 바뀌었습니다. `/jira`, `/jira-task`, `.jira-context.json`, `jira-cli.py` 등 옛 이름은 모두 계속 동작하고 진행 중인 작업도 이어집니다. 플러그인도 [옛 이름 그대로 업데이트](#옛-이름)하면 됩니다.
 
 > **기존 사용자(v0.69 이하)**: 단계 이름과 흐름이 바뀌었습니다. [v0.69 이하에서 올라올 때](#v069-이하에서-올라올-때)를 먼저 보세요.
 
@@ -595,7 +595,15 @@ v1.0.0 전의 이름은 모두 계속 쓸 수 있습니다.
 | `pms-cli.py`, `context-update.py`, `pms-attach.sh` | `jira-cli.py`, `jira-context-update.py`, `jira-attach.sh` |
 | `GREENLIGHT_HEADLESS`, `GREENLIGHT_GATE_BYPASS`, `GREENLIGHT_GUARD_LOG` | `JIRA_TASK_HEADLESS`, `JIRA_PHASE_GATE_BYPASS`, `JIRA_GUARD_LOG` |
 
-`jira-auto`·`jira-auto-loop` 셸 함수는 옛 설치 경로를 찾습니다. 위의 `greenlight-auto`·`greenlight-auto-loop`로 바꾸고, 옛 명령도 쓰려면 zsh에는 `jira-auto() { greenlight-auto "$@"; }`, PowerShell에는 `function jira-auto { greenlight-auto @args }`를 더합니다.
+**플러그인 업데이트.** `jira-integration`으로 설치했으면 하던 대로 업데이트합니다. 다시 설치하지 않아도 되고, 목록에는 계속 `jira-integration`으로 보이지만 내용은 `greenlight`와 같습니다.
+
+```bash
+claude plugin marketplace update jira-claude-code-integration
+claude plugin update jira-integration@jira-claude-code-integration
+```
+
+- **둘 중 하나만 설치합니다.** 둘 다 설치하면 hook이 두 번 실행될 수 있습니다. 새 이름으로 옮기려면 `claude plugin uninstall jira-integration@jira-claude-code-integration`을 먼저 실행하고 `greenlight`를 설치한 뒤 `/greenlight setup`을 다시 실행합니다(무인 실행용 폴더 등록이 설치 이름마다 다릅니다).
+- 셸 함수 `jira-auto`·`jira-auto-loop`는 `jira-integration` 설치 폴더를 찾으므로, 옛 이름으로 설치했으면 그대로 씁니다. 그 상태에서 위의 `greenlight-auto`·`greenlight-auto-loop`를 쓰려면 함수 안 경로의 `greenlight/`(PowerShell은 `greenlight\`)를 `jira-integration/`으로 바꿉니다. `greenlight`로 설치했으면 새 함수를 쓰고, 옛 명령도 쓰려면 zsh에는 `jira-auto() { greenlight-auto "$@"; }`, PowerShell에는 `function jira-auto { greenlight-auto @args }`를 더합니다.
 
 ### 보호 hook (기본 활성)
 
@@ -685,7 +693,7 @@ node "<플러그인>/hooks/scripts/deny-log.js" --since 2026-12-01   # 규칙별
 | worktree에서 자격증명을 못 찾음 | 메인 레포 `.greenlight-context.json`에 `jira` 블록이 있는지 `config show`로 확인 |
 | 이슈 생성 시 "유효한 이슈 유형" 오류 | 프로젝트가 로컬라이즈된 타입명을 씀 (예: 한국어 프로젝트는 `작업`). `create`는 프로젝트 메타를 조회해 맞추지만 직접 호출 시 주의 |
 | `approach`가 요구사항 문서를 못 찾음 | 문서가 base 브랜치에 커밋되지 않았거나 description에 `Requirements:` 줄이 없음. [여러 명이 나눠 쓸 때](#여러-명이-나눠-쓸-때--설계자a--구현자b) 참고 |
-| 플러그인 업데이트가 반영 안 됨 | `claude plugin marketplace update jira-claude-code-integration` → `claude plugin update greenlight@jira-claude-code-integration` → 세션 재시작 |
+| 플러그인 업데이트가 반영 안 됨 | `claude plugin marketplace update jira-claude-code-integration` → `claude plugin update greenlight@jira-claude-code-integration`(옛 이름으로 설치했으면 `jira-integration@…`) → 세션 재시작 |
 | `loop`가 시작부터 전체 중단 | 시스템 실패 판정(인증/gh/base). 리포트의 판정 근거를 보고 원인 해결 후 재실행 |
 
 ---
