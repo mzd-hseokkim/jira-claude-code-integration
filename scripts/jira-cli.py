@@ -45,7 +45,7 @@ Exit:   0 성공 / 1 HTTP 4xx·5xx (stderr: "jira-cli: <code> <reason> — <hint
 
     config set <url> <username> <token> [project]   워크스페이스 자격증명을 메인 레포 .jira-context.json의 jira 블록에 기록
     config show                        jira 블록 조회 (토큰은 마스킹)
-    config set --pms easyredmine <url> <apiKey|-|@파일> [project]   Easy Redmine 연결(조회만 지원). 키는 `-`(stdin)로 주면 셸 기록에 남지 않는다
+    config set --pms easyredmine <url> <apiKey|-|@파일> [project]   Easy Redmine 연결. 키는 `-`(stdin)로 주면 셸 기록에 남지 않는다
 
 PMS: .jira-context.json의 `pms`가 easyredmine이면 `easyredmine` 블록만 쓰고 아래 Jira 자격증명은 찾지 않는다. 없으면 Jira다.
 
@@ -144,7 +144,7 @@ def _easyredmine_creds(ctx: dict, path: str) -> dict:
         raise SystemExit(f"jira-cli: {path}의 pms가 easyredmine인데 url이나 apiKey가 없다 — "
                          "`jira-cli.py config set --pms easyredmine <url> <apiKey|-|@파일> [project]` 실행")
     return {"PMS": "easyredmine", "JIRA_URL": e["url"], "API_KEY": e["apiKey"], "JIRA_DEFAULT_PROJECT": e.get("project"),
-            "KEY_PREFIX": e.get("keyPrefix"), "BODY_FORMAT": e.get("bodyFormat"), "EPIC_TRACKER": e.get("epicTracker")}
+            "KEY_PREFIX": e.get("keyPrefix"), "BODY_FORMAT": e.get("bodyFormat"), "TRACKERS": e.get("trackers"), "PRIORITIES": e.get("priorities")}
 
 
 def _creds_from_context() -> dict | None:
@@ -425,14 +425,15 @@ def parse_fixes(body: str) -> list[str]:
 def cmd_comment(c: Client, a: list[str], opt: dict):
     key = _arg(a, 0, "KEY")
     text = _read_text_arg(_arg(a, 1, "markdown"))
-    if _APPROVAL_RE.search(text):
+    body = c.pms.render(c, text)
+    seen = c.pms.visible(body)
+    if any(_APPROVAL_RE.search(t) for t in (text, seen)):
         raise SystemExit("jira-cli: 승인 토큰(APPROVE <intent|spec|plan> <SHA>) 줄이 든 코멘트는 쓸 수 없다 — 승인은 승인자가 직접 남긴다")
-    body = c.pms.render(text)
     # 변환한 본문도 본다 — "- ANSWER …"는 변환 뒤 목록이 되어 답으로 읽힌다
-    if any(r.search(t) for r in (_ANSWER_LIKE_RE, _DELEGATE_LIKE_RE) for t in (text, body)):
+    if any(r.search(t) for r in (_ANSWER_LIKE_RE, _DELEGATE_LIKE_RE) for t in (text, seen)):
         raise SystemExit("jira-cli: 답(ANSWER Q-NN <번호>)·위임(DELEGATE defaultable) 줄이 든 코멘트는 쓸 수 없다 — 답과 위임은 사람이 직접 남긴다. "
                          "안내 문장 안에 형식을 적을 때는 줄 맨 앞에 두지 않는다")
-    if any(_FIX_LIKE_RE.search(t) for t in (text, body)):
+    if any(_FIX_LIKE_RE.search(t) for t in (text, seen)):
         raise SystemExit("jira-cli: `FIX`로 시작하는 줄이 든 코멘트는 쓸 수 없다 — 수정 요청은 사람이 직접 남긴다. 알릴 내용이면 다른 말로 시작한다")
     return c.pms.add_comment(c, key, body)
 

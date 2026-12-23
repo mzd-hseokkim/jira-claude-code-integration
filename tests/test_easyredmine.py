@@ -45,7 +45,7 @@ def client(routes, **conf):
     calls = []
 
     def fake(method, path, body=None, query=None, raw_body=None, extra_headers=None, binary=False):
-        assert method == "GET", f"조회 단계인데 {method}를 보냈다"
+        assert method == "GET", f"조회 테스트인데 {method}를 보냈다"
         calls.append((path, query or {}))
         if path not in routes:
             raise m.JiraError(404, "Not Found", "")
@@ -140,7 +140,7 @@ class ReadTest(unittest.TestCase):
     def test_find_type_text_parent_sprint(self):
         rows = [issue(1, tracker={"id": 4, "name": "에픽"}, subject="결제 새 화면", parent={"id": 9}, easy_sprint={"id": 6}),
                 issue(2, tracker={"id": 4}, subject="결제", parent={"id": 9}, easy_sprint={"id": 6}), issue(3)]
-        c, calls = client({"/trackers.json": {"trackers": [{"id": 4, "name": "에픽"}]}, "/issues.json": listing(rows)}, EPIC_TRACKER="에픽")
+        c, calls = client({"/trackers.json": {"trackers": [{"id": 4, "name": "에픽"}]}, "/issues.json": listing(rows)}, TRACKERS={"Epic": "에픽"})
         out = m.cmd_find(c, [], {"type": "epic", "text": "화면 결제", "parent": "RM-9", "sprint": "6"})
         self.assertEqual([x["key"] for x in out], ["RM-1"])
         self.assertEqual(calls[-1][1]["status_id"], "*")
@@ -198,12 +198,9 @@ class ReadTest(unittest.TestCase):
         c, _ = client({"/issues/1.json": {"issue": issue(1, allowed_statuses=[OPEN, CLOSED])}})
         self.assertEqual(m.cmd_transitions(c, ["RM-1"], {}), [{"id": "5", "name": "완료", "to": "완료"}])
 
-    def test_writes_and_jira_only_commands_stop(self):
-        c, calls = client({"/users/current.json": ME})
-        for fn, a in ((m.cmd_comment, ["RM-1", "x"]), (m.cmd_transition, ["RM-1", "5"]), (m.cmd_assign, ["RM-1"]), (m.cmd_update, ["RM-1", "{}"]),
-                      (m.cmd_link, ["Blocks", "RM-1", "RM-2"]), (m.cmd_attach, ["RM-1", __file__]), (m.cmd_attach, ["RM-1", __file__]),
-                      (m.cmd_create, ['{"project": "p"}']), (m.cmd_epic_link, ["RM-1", "RM-2"]), (m.cmd_link_types, []),
-                      (m.cmd_search, ["assignee = currentUser()"]), (m.cmd_boards, []), (m.cmd_sprints, ["1"])):
+    def test_jira_only_commands_stop(self):
+        c, _ = client({"/users/current.json": ME})
+        for fn, a in ((m.cmd_search, ["assignee = currentUser()"]), (m.cmd_boards, []), (m.cmd_sprints, ["1"])):
             with self.assertRaisesRegex(SystemExit, "Easy Redmine", msg=fn.__name__):
                 fn(c, a, {})
 
@@ -220,6 +217,140 @@ class ReadTest(unittest.TestCase):
             c, _ = client({"/attachments/9.json": {"attachment": {**meta, "content_url": BASE + ".evil.com/x"}}})
             with self.assertRaises(SystemExit):
                 m.cmd_download(c, [tmp, "9"], {})
+
+
+class HtmlTest(unittest.TestCase):
+    MD = ("## 제목\n글 **굵게** `a<b>`\n둘째 [링크](https://e.com/x)\n\n- 가\n  - 나\n- 다\n1. 라\n\n| h | i |\n|---|---|\n| 1 | 2 |\n---\n"
+          "```py\nx < 1\n  y\n```")
+
+    def test_markdown_to_html(self):
+        self.assertEqual(rm.md_to_html(self.MD), (
+            "<h2>제목</h2><p>글 <strong>굵게</strong> <code>a&lt;b&gt;</code><br>둘째 <a href=\"https://e.com/x\">링크</a></p>"
+            "<ul><li>가<ul><li>나</li></ul></li><li>다</li></ul><ol><li>라</li></ol>"
+            "<table><tbody><tr><th>h</th><th>i</th></tr><tr><td>1</td><td>2</td></tr></tbody></table><hr><pre><code>x &lt; 1\n  y</code></pre>"))
+
+    def test_html_in_source_stays_text(self):
+        self.assertEqual(rm.md_to_html("<script>x</script> **a**"), "<p>&lt;script&gt;x&lt;/script&gt; <strong>a</strong></p>")
+
+    def test_only_html_can_be_written(self):
+        c, _ = client({}, BODY_FORMAT="textile")
+        with self.assertRaisesRegex(SystemExit, "textile"):
+            m.cmd_comment(c, ["RM-1", "x"], {})
+
+
+class Server:
+    """쓴 것을 기억하는 가짜 서버. 실측한 동작: PUT 응답은 비어 있고, 태그는 오류 없이 버린다."""
+
+    def __init__(self, keep_tags=False, stuck=False, **conf):
+        self.issues = {1: issue(1, journals=[], attachments=[], allowed_statuses=[OPEN, CLOSED]), 2: issue(2)}
+        self.sent, self.keep_tags, self.stuck = [], keep_tags, stuck
+        self.c = m.Client({**CREDS, "JIRA_DEFAULT_PROJECT": "7", **conf})
+        self.c.request = self.request
+
+    def save(self, i, f):
+        for name, ref in (("parent_issue_id", "parent"), ("assigned_to_id", "assigned_to"), ("priority_id", "priority"), ("tracker_id", "tracker")):
+            if name in f and not self.stuck:
+                i[ref] = {"id": f[name]}
+        if "status_id" in f and not self.stuck:
+            i["status"] = next(s for s in (OPEN, CLOSED) if s["id"] == f["status_id"])
+        if "notes" in f and not self.stuck:
+            i["journals"].append({"id": 100 + len(i["journals"]), "user": {"id": 42}, "notes": f["notes"].replace("</p>", "</p>\r\n"), "created_on": "c"})
+        if self.keep_tags and "tag_list" in f:
+            i["tag_list"] = f["tag_list"]
+        for u in f.get("uploads") or []:
+            i["attachments"].append({"id": u["token"], "filename": u["filename"]})
+        i.update({k: f[k] for k in ("subject", "description") if k in f})
+
+    def request(self, method, path, body=None, query=None, raw_body=None, extra_headers=None, binary=False):
+        if method != "GET":
+            self.sent.append((method, path, body))
+        fixed = {"/users/current.json": ME, "/projects/7.json": {"project": {"id": 7}}, "/trackers.json": {"trackers": [{"id": 1, "name": "일감"}]},
+                 "/enumerations/issue_priorities.json": {"issue_priorities": [{"id": 12, "name": "일반"}, {"id": 13, "name": "상"}]}}
+        if path in fixed:
+            return fixed[path]
+        if path.startswith("/uploads.json"):
+            return {"upload": {"id": 1, "token": f"t{len(self.sent)}"}}
+        if path == "/issues.json":
+            self.issues[3] = issue(3)
+            self.save(self.issues[3], body["issue"])
+            return {"issue": self.issues[3]}
+        if path.endswith("/relations.json"):
+            return {}
+        i = self.issues[int(path.split("/")[2].split(".")[0])]
+        if method == "PUT":
+            self.save(i, body["issue"])
+            return {}
+        return {"issue": i}
+
+
+class WriteTest(unittest.TestCase):
+    def test_comment_returns_id_and_is_verified(self):
+        s = Server()
+        self.assertEqual(m.cmd_comment(s.c, ["RM-1", "## Start\n\n글"], {}), {"id": "100", "created": "c"})
+        self.assertEqual(s.sent, [("PUT", "/issues/1.json", {"issue": {"notes": "<h2>Start</h2><p>글</p>"}})])
+        with self.assertRaisesRegex(SystemExit, "찾지 못했다"):
+            m.cmd_comment(Server(stuck=True).c, ["RM-1", "글"], {})
+
+    def test_records_only_people_write_are_refused(self):
+        s = Server()
+        for text in ("APPROVE plan 3f1b7d5", "- **ANSWER Q-01 1**", "1. ANSWER Q-01 1", "DELEGATE defaultable", "글\nFIX 문구", "| ANSWER Q-01 1 | x |"):
+            with self.assertRaises(SystemExit, msg=text):
+                m.cmd_comment(s.c, ["RM-1", text], {})
+        self.assertEqual(s.sent, [])
+
+    def test_fix_reply_points_to_request(self):
+        s = Server()
+        m.fix_reply(s.c, "RM-1", f"{BASE}/issues/1#change-31", "고쳤다")
+        self.assertEqual(rm.comment_refs(rm.comments(s.c, "RM-1")[0]["body"]), {"31"})
+
+    def test_transition(self):
+        s = Server()
+        self.assertEqual(m.cmd_transition(s.c, ["RM-1", "완료"], {}), {"key": "RM-1", "status": "완료"})
+        self.assertEqual(m.cmd_transition(s.c, ["RM-1", "5"], {})["status"], "완료")   # 이미 그 상태면 보내지 않는다
+        self.assertEqual(len(s.sent), 1)
+        with self.assertRaisesRegex(SystemExit, "바꿀 수 없다"):
+            m.cmd_transition(s.c, ["RM-1", "99"], {})
+        with self.assertRaisesRegex(SystemExit, "바뀌지 않았다"):
+            m.cmd_transition(Server(stuck=True).c, ["RM-1", "5"], {})
+
+    def test_create_maps_fields_and_reports_dropped_labels(self):
+        spec = {"summary": "s", "issuetype": "Task", "description": "**d**", "parent": "RM-1", "priority": "High", "assignee": "me", "labels": ["a"]}
+        s = Server(TRACKERS={"task": "일감"}, PRIORITIES={"high": "상"})
+        out = m.cmd_create(s.c, [json.dumps(spec)], {})
+        self.assertEqual((out["key"], len(out["warnings"])), ("RM-3", 1))
+        self.assertEqual(s.sent[0][2]["issue"], {"project_id": 7, "subject": "s", "tracker_id": 1, "description": "<p><strong>d</strong></p>",
+                                                "parent_issue_id": 1, "priority_id": 13, "assigned_to_id": 42, "tag_list": ["a"]})
+        s = Server(keep_tags=True, TRACKERS={"task": "일감"}, PRIORITIES={"high": "상"})
+        self.assertNotIn("warnings", m.cmd_create(s.c, [json.dumps(spec)], {}))
+
+    def test_unknown_names_and_fields_stop_before_sending(self):
+        s = Server()
+        for spec in ({"summary": "s", "issuetype": "Story"}, {"summary": "s", "priority": "High"}, {"summary": "s", "components": ["x"]}, {"summary": "s", "assignee": "abc"}):
+            with self.assertRaises(SystemExit, msg=spec):
+                m.cmd_create(s.c, [json.dumps(spec)], {})
+        self.assertEqual(s.sent, [])
+
+    def test_update_reports_what_was_not_saved(self):
+        with self.assertRaisesRegex(SystemExit, "태그.*summary"):
+            m.cmd_update(Server().c, ["RM-1", '{"labels": ["a"], "summary": "n"}'], {})
+        self.assertEqual(m.cmd_update(Server(keep_tags=True).c, ["RM-1", '{"labels": ["a"]}'], {}), {"key": "RM-1", "updated": ["labels"]})
+        self.assertEqual(m.cmd_epic_link(Server().c, ["RM-1", "RM-2"], {})["epic"], "RM-2")
+        with self.assertRaisesRegex(SystemExit, "바뀌지 않았다"):
+            m.cmd_assign(Server(stuck=True).c, ["RM-1"], {})
+
+    def test_assign_link_attach(self):
+        s = Server()
+        m.cmd_assign(s.c, ["RM-1"], {})
+        m.cmd_link(s.c, ["Blocks", "RM-1", "RM-2"], {})
+        self.assertEqual(s.sent[-1], ("POST", "/issues/1/relations.json", {"relation": {"issue_to_id": 2, "relation_type": "blocks"}}))
+        with self.assertRaises(SystemExit):
+            m.cmd_link(s.c, ["Unknown", "RM-1", "RM-2"], {})
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a b.md").write_text("x", encoding="utf-8")
+            out = m.cmd_attach(s.c, ["RM-1", str(Path(tmp) / "a b.md")], {"artifact": True})
+        self.assertEqual(out[0]["file"], "RM-1.a b.md")
+        self.assertEqual(s.sent[-2][1], "/uploads.json?filename=RM-1.a%20b.md")
+        self.assertFalse([x for x in s.sent if x[0] == "DELETE"])
 
 
 class SprintTest(unittest.TestCase):

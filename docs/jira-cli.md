@@ -23,13 +23,13 @@ $ python3 scripts/jira-cli.py config show
 {"url":"https://example.atlassian.net","username":"myid@example.com","apiToken":"ATAT…5AA9","project":null}
 ```
 
-### Easy Redmine (조회만, experimental)
+### Easy Redmine (experimental)
 
 ```
 $ python3 scripts/jira-cli.py config set --pms easyredmine https://pm.example.com - myproject   # 키는 stdin으로 준다
 ```
 
-`.jira-context.json`의 `pms`를 `easyredmine`으로 바꾸고 `easyredmine` 블록 `{url, apiKey, project, keyPrefix, bodyFormat}`에 적는다. 유형 이름이 Epic이 아니면 `epicTracker`를 더한다. 이때 `jira` 블록과 `JIRA_*` 환경변수는 쓰지 않는다. 키는 `RM-1234`이고 `#1234`와 이슈 URL도 받는다. `search`·`boards`·`sprints`와 쓰기 명령은 오류로 끝난다. 비공개 메모는 읽지 않는다. 설계는 `tasks/pms-adapter-design.md`.
+`.jira-context.json`의 `pms`를 `easyredmine`으로 바꾸고 `easyredmine` 블록 `{url, apiKey, project, keyPrefix, bodyFormat}`에 적는다. 유형·우선순위 이름이 Jira와 다르면 대응표를 더한다: `"trackers": {"Epic": "일감"}`, `"priorities": {"High": "상"}`. 이때 `jira` 블록과 `JIRA_*` 환경변수는 쓰지 않는다. 키는 `RM-1234`이고 `#1234`와 이슈 URL도 받는다. `search`·`boards`·`sprints`는 오류로 끝난다. 태그를 저장하지 않는 인스턴스에서 라벨을 쓰면 `update`는 오류로, `create`는 `warnings`로 알린다. 같은 이름의 첨부는 새 버전으로 쌓인다. 비공개 메모는 읽지 않는다. 설계는 `tasks/pms-adapter-design.md`.
 
 토큰은 어떤 서브커맨드 출력에도 나오지 않는다. 스킬은 `jira` 블록을 인용·출력하지 않는다.
 

@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-24
+
+### Added
+- (experimental) `jira-cli.py`로 Easy Redmine에 쓸 수 있다: `create`·`update`·`comment`·`transition`·`assign`·`link`·`epic-link`·`attach`. 서버가 저장하지 않은 필드도 성공으로 답하는 일이 있어, 쓴 뒤 다시 읽어 다르면 오류나 `warnings`로 알린다. 태그를 저장하지 않는 인스턴스에서는 라벨을 기록하지 못한다. 유형과 우선순위 이름은 `easyredmine` 블록의 `trackers`·`priorities`로 바꿔 쓸 수 있다. `/jira-task` 스킬은 아직 Jira 기준이다.
+
+### Changed
+- `epicTracker` 설정 대신 `trackers`(예: `{"Epic": "일감"}`)를 쓴다.
+
+### Fixed
+- `guard-approval.js`가 HTML 본문의 `<p>` 등 태그 바로 뒤에 쓴 답·위임·수정 요청 줄을 막지 못했다.
+
 ## [0.104.1] - 2026-12-23
 
 ### Fixed

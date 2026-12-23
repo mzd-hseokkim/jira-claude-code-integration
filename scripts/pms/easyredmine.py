@@ -1,19 +1,22 @@
 """pms/easyredmine.py — Easy Redmine(Easy8) REST 구현. jira-cli.py가 불러 쓴다(직접 실행하지 않는다).
 
-지금은 조회만 한다. 쓰기와 Jira 전용 기능은 "지원하지 않는다"는 오류로 끝낸다.
+JQL과 보드처럼 Jira에만 있는 기능은 "지원하지 않는다"는 오류로 끝낸다.
 키는 플러그인 안에서 `<접두어>-<번호>`(기본 RM-1234)이고, 여기서만 숫자 ID로 바꾼다.
 서버가 모르는 필터를 무시하고 전체를 줄 수 있어, 검색 결과는 조건에 맞는지 다시 본다.
+저장하지 않은 필드도 성공으로 답할 수 있어, 쓴 뒤에는 다시 읽어 확인한다.
 설계: tasks/pms-adapter-design.md §5
 """
 
 from __future__ import annotations
 
 import html
+import mimetypes
 import os
 import re
 import sys
 from datetime import date
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 COMMENT_URL_RE = re.compile(r"^(https?://[^\s?#]+)/issues/(\d+)(?:\?[^#\s]*)?#change-(\d+)$")
 SECRET_HEADERS = ("X-Redmine-API-Key",)   # 다른 주소로 넘겨질 때(redirect) 따라가면 안 되는 헤더
@@ -151,8 +154,9 @@ class _Text(HTMLParser):
 
 def to_text(body: str | None, fmt: str = "html") -> str:
     """본문 → 줄 단위 평문. HTML이 아닌 본문(Textile·Markdown)은 이미 줄 단위라 그대로 쓴다."""
+    body = (body or "").replace("\r\n", "\n")
     if not body or fmt != "html":
-        return body or ""
+        return body
     if not _TAG_RE.search(body):
         return html.unescape(body).replace("\xa0", " ")
     if not _LINE_RE.search(body):
@@ -275,13 +279,21 @@ def _project_id(c):
     return _cached(c, "project", lambda: c.request("GET", f"/projects/{c.default_project}.json")["project"]["id"])
 
 
-def _tracker(c, name: str) -> dict:
-    want = (c.conf.get("EPIC_TRACKER") or "Epic") if name.lower() == "epic" else name
-    trackers = _cached(c, "trackers", lambda: c.request("GET", "/trackers.json").get("trackers") or [])
-    found = next((t for t in trackers if (t.get("name") or "").lower() == want.lower()), None)
+def _mapped(c, table: str, name: str) -> str:
+    """설정의 대응표(Jira 이름 → 이 인스턴스의 이름). 없으면 그대로."""
+    return {k.lower(): v for k, v in (c.conf.get(table) or {}).items()}.get(name.lower(), name)
+
+
+def _pick(rows: list[dict], name: str, what: str) -> dict:
+    found = next((x for x in rows if (x.get("name") or "").lower() == name.lower()), None)
     if not found:
-        raise SystemExit(f"jira-cli: 유형(tracker) '{want}'이 없다 — 있는 것: {', '.join(t.get('name') or '?' for t in trackers)}")
+        raise SystemExit(f"jira-cli: {what} '{name}'이 없다 — 있는 것: {', '.join(x.get('name') or '?' for x in rows)}")
     return found
+
+
+def _tracker(c, name: str) -> dict:
+    trackers = _cached(c, "trackers", lambda: c.request("GET", "/trackers.json").get("trackers") or [])
+    return _pick(trackers, _mapped(c, "TRACKERS", name), "유형(tracker)")
 
 
 _SORTS = {"priority": "priority:desc,created_on", "created": "created_on:desc", "status": "status,priority:desc"}
@@ -471,6 +483,240 @@ def download(c, attachment_id: str, out_dir: str) -> dict:
     return {"id": attachment_id, "path": path, "mimeType": meta.get("content_type"), "size": meta.get("filesize")}
 
 
+def own_attachments(c, key: str) -> list[dict]:
+    """같은 이름으로 다시 올리면 서버가 새 버전으로 쌓는다(실측). 지울 것이 없다."""
+    return []
+
+
+def upload(c, key: str, name: str, content: bytes):
+    issue_id = _id(c, key)
+    up = c.request("POST", f"/uploads.json?filename={quote(name)}", raw_body=content,
+                   extra_headers={"Content-Type": "application/octet-stream"})["upload"]
+    _put(c, issue_id, {"uploads": [{"token": up["token"], "filename": name, "content_type": mimetypes.guess_type(name)[0] or "application/octet-stream"}]})
+    ids = [x["id"] for x in _issue(c, issue_id, "attachments").get("attachments") or [] if x.get("filename") == name]
+    if not ids:
+        raise SystemExit(f"jira-cli: {key}에 {name}을 올렸지만 이슈의 첨부 목록에 없다 — 첨부 권한을 확인한다")
+    return max(ids)
+
+
+# ---------------------------------------------------------------- markdown → HTML
+
+def _inline(s: str) -> str:
+    """코드와 링크를 먼저 떼어 낸 뒤 나머지만 바꾼다."""
+    out = []
+    for part in re.split(r"(`[^`]+`|\[[^\]]+\]\(https?://[^)\s]+\)|https?://[^\s<>()\"'`]+)", s):
+        link = re.fullmatch(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", part)
+        if len(part) > 2 and part[0] == part[-1] == "`":
+            out.append(f"<code>{html.escape(part[1:-1], quote=False)}</code>")
+        elif link:
+            out.append(f'<a href="{html.escape(link.group(2))}">{html.escape(link.group(1), quote=False)}</a>')
+        elif re.match(r"https?://", part):
+            url = html.escape(part)
+            out.append(f'<a href="{url}">{url}</a>')
+        else:
+            out.append(html.escape(part, quote=False))
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", "".join(out))
+
+
+def md_to_html(md: str) -> str:
+    """md_to_wiki가 다루는 문법만 바꾼다. 원문의 HTML 태그는 글자로 남긴다."""
+    out: list[str] = []
+    para: list[str] = []
+    rows: list[list[str]] = []
+    code: list[str] | None = None
+    lists: list[tuple[int, str]] = []   # (들여쓰기, ul|ol)
+
+    def close(to_lists: int = 0):
+        if para:
+            out.append("<p>" + "<br>".join(para) + "</p>")
+            para.clear()
+        if rows:
+            cells = [[f"<{'td' if n else 'th'}>{x}</{'td' if n else 'th'}>" for x in r] for n, r in enumerate(rows)]
+            out.append("<table><tbody>" + "".join("<tr>" + "".join(r) + "</tr>" for r in cells) + "</tbody></table>")
+            rows.clear()
+        while len(lists) > to_lists:
+            out.append(f"</li></{lists.pop()[1]}>")
+
+    for line in md.splitlines():
+        if line.strip().startswith("```"):
+            if code is None:
+                close()
+                code = []
+            else:
+                out.append("<pre><code>" + html.escape("\n".join(code), quote=False) + "</code></pre>")
+                code = None
+            continue
+        if code is not None:
+            code.append(line)
+            continue
+        item = re.match(r"^(\s*)([-*]|\d+\.)\s+(.*)$", line)
+        head = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if re.match(r"^\s*\|.*\|\s*$", line):
+            if not rows:
+                close()
+            cells = [x.strip() for x in line.strip().strip("|").split("|")]
+            if not all(re.fullmatch(r":?-{2,}:?", x) for x in cells):
+                rows.append([_inline(x) for x in cells])
+        elif re.fullmatch(r"\s*-{3,}\s*", line):
+            close()
+            out.append("<hr>")
+        elif item:
+            depth, kind = len(item.group(1)), "ol" if item.group(2)[0].isdigit() else "ul"
+            keep = len([1 for d, _ in lists if d <= depth])
+            close(keep)
+            if lists and lists[-1] == (depth, kind):
+                out.append("</li>")
+            else:
+                if lists and lists[-1][0] == depth:
+                    close(keep - 1)
+                lists.append((depth, kind))
+                out.append(f"<{kind}>")
+            out.append("<li>" + _inline(item.group(3)))
+        elif head:
+            close()
+            n = len(head.group(1))
+            out.append(f"<h{n}>{_inline(head.group(2))}</h{n}>")
+        elif not line.strip():
+            close()
+        elif lists and line[0] in " \t":
+            out.append("<br>" + _inline(line.strip()))   # 목록 항목에 딸린 줄
+        else:
+            if not para:
+                close()
+            para.append(_inline(line.strip()))
+    if code is not None:
+        out.append("<pre><code>" + html.escape("\n".join(code), quote=False) + "</code></pre>")
+    close()
+    return "".join(out)
+
+
+def render(c, text: str) -> str:
+    fmt = c.conf.get("BODY_FORMAT") or "html"
+    if fmt != "html":
+        raise SystemExit(f"jira-cli: 본문 형식 {fmt}은 읽기만 지원한다 — 쓰기는 html만 된다")
+    return md_to_html(text)
+
+
+visible = to_text   # 저장될 본문을 사람과 답 파서가 읽는 줄 단위 글로
+
+
+# ---------------------------------------------------------------- 쓰기
+
+NO_LABELS = "이 Easy Redmine은 태그를 저장하지 않는다 (오류 없이 버린다) — 라벨은 기록되지 않았다"
+
+
+def _put(c, issue_id, fields: dict) -> None:
+    c.request("PUT", f"/issues/{issue_id}.json", body={"issue": fields})
+
+
+def add_comment(c, key: str, body: str) -> dict:
+    """응답에 코멘트 id가 없어 이슈에서 다시 찾는다. 권한이 없으면 오류 없이 버려질 수 있어 확인도 겸한다."""
+    issue_id, me = _id(c, key), whoami(c)["accountId"]
+    _put(c, issue_id, {"notes": body})
+    squash = lambda b: "".join(to_text(b).split())   # 서버가 태그 사이에 줄바꿈을 넣는다
+    want = squash(body)
+    found = [j for j in _issue(c, issue_id, "journals").get("journals") or []
+             if str((j.get("user") or {}).get("id")) == me and squash(j.get("notes")) == want]
+    if not found:
+        raise SystemExit(f"jira-cli: {key}에 코멘트를 보냈지만 이슈에서 찾지 못했다 — 다시 보내기 전에 이슈를 확인한다")
+    last = max(found, key=lambda j: j["id"])
+    return {"id": str(last["id"]), "created": last.get("created_on")}
+
+
+def _priority(c, name: str):
+    known = _cached(c, "priorities", lambda: c.request("GET", "/enumerations/issue_priorities.json").get("issue_priorities") or [])
+    return _pick(known, _mapped(c, "PRIORITIES", name), "우선순위")["id"]
+
+
+def _fields(c, fields: dict) -> dict:
+    """Jira 형식의 필드 → Easy Redmine 필드. 모르는 필드는 버리지 않고 멈춘다."""
+    out = {}
+    for name, v in fields.items():
+        inner = v.get("key") or v.get("name") or v.get("accountId") if isinstance(v, dict) else v
+        if name == "summary":
+            out["subject"] = v
+        elif name == "description":
+            out["description"] = render(c, v or "")
+        elif name == "labels":
+            out["tag_list"] = v or []
+        elif name == "parent":
+            out["parent_issue_id"] = int(_id(c, inner)) if inner else None
+        elif name == "priority":
+            out["priority_id"] = _priority(c, inner)
+        elif name == "issuetype":
+            out["tracker_id"] = _tracker(c, inner)["id"]
+        elif name == "assignee":
+            out["assigned_to_id"] = _account(c, inner)
+        else:
+            raise SystemExit(f"jira-cli: Easy Redmine에서 바꿀 수 없는 필드다: {name}")
+    return out
+
+
+def _account(c, who) -> int:
+    who = whoami(c)["accountId"] if who == "me" else str(who)
+    if not who.isdigit():
+        raise SystemExit(f"jira-cli: 담당자는 사용자 번호나 me로 적는다: {who}")
+    return int(who)
+
+
+def create(c, project: str, spec: dict) -> dict:
+    spec = {k: v for k, v in spec.items() if v and k != "project"}
+    body = {"project_id": c.request("GET", f"/projects/{quote(str(project))}.json")["project"]["id"], **_fields(c, spec)}
+    made = c.request("POST", "/issues.json", body={"issue": body})["issue"]
+    out = {"key": _key(c, made["id"]), "id": made["id"]}
+    if spec.get("labels") and set(made.get("tag_list") or []) != set(spec["labels"]):
+        out["warnings"] = [NO_LABELS]   # 이미 만들었으므로 실패로 끝내지 않는다 — 다시 만들면 중복된다
+    return out
+
+
+def update(c, key: str, fields: dict) -> None:
+    issue_id, new = _id(c, key), _fields(c, fields)
+    _put(c, issue_id, new)
+    now = _issue(c, issue_id)
+    if "tag_list" in new and set(now.get("tag_list") or []) != set(new["tag_list"]):
+        others = [k for k in fields if k != "labels"]
+        raise SystemExit(f"jira-cli: {NO_LABELS}" + (f". 다른 필드는 바꿨다: {', '.join(others)}" if others else ""))
+    for field, ref in (("parent_issue_id", "parent"), ("priority_id", "priority"), ("tracker_id", "tracker"), ("assigned_to_id", "assigned_to")):
+        if field in new and (now.get(ref) or {}).get("id") != new[field]:
+            raise SystemExit(f"jira-cli: {key}의 {ref}가 바뀌지 않았다 — 권한이나 워크플로를 확인한다")
+
+
+def assign(c, key: str, account: str) -> None:
+    update(c, key, {"assignee": account})
+
+
+def transition(c, key: str, tid: str) -> str | None:
+    """옮긴 뒤의 실제 상태 이름. 허용되지 않은 상태는 서버가 오류 없이 무시할 수 있어 앞뒤로 확인한다."""
+    issue_id = _id(c, key)
+    before = _issue(c, issue_id, "allowed_statuses")
+    if str((before.get("status") or {}).get("id")) == tid:
+        return _name(before["status"])
+    allowed = {str(s["id"]): s.get("name") for s in before.get("allowed_statuses") or []}
+    if tid not in allowed:
+        raise SystemExit(f"jira-cli: {key}은 상태 {tid}로 바꿀 수 없다 — 가능한 상태: {', '.join(f'{i} {n}' for i, n in allowed.items()) or '없음'}")
+    _put(c, issue_id, {"status_id": int(tid)})
+    now = _issue(c, issue_id).get("status") or {}
+    if str(now.get("id")) != tid:
+        raise SystemExit(f"jira-cli: {key}의 상태가 {allowed[tid]}로 바뀌지 않았다 (지금: {_name(now)}) — 권한이나 필수 항목을 확인한다")
+    return _name(now)
+
+
+_LINKS = {"blocks": ("Blocks", "is blocked by"), "relates": ("Relates", "relates"), "duplicates": ("Duplicate", "is duplicated by"),
+          "precedes": ("Precedes", "follows")}
+
+
+def link_types(c) -> list[dict]:
+    return [{"name": name, "inward": inward, "outward": kind} for kind, (name, inward) in _LINKS.items()]
+
+
+def link(c, ltype: str, outward: str, inward: str) -> None:
+    kind = next((k for k, (name, _) in _LINKS.items() if ltype.lower() in (k, name.lower())), None)
+    if not kind:
+        raise SystemExit(f"jira-cli: 관계 '{ltype}'이 없다 — 있는 것: {', '.join(n for n, _ in _LINKS.values())}")
+    c.request("POST", f"/issues/{_id(c, outward)}/relations.json",
+              body={"relation": {"issue_to_id": int(_id(c, inward)), "relation_type": kind}})
+
+
 # ---------------------------------------------------------------- 지원하지 않는 것
 
 def _unsupported(what: str):
@@ -482,5 +728,3 @@ def _unsupported(what: str):
 search = _unsupported("JQL을 쓸 수 없다 — find를 쓴다")
 boards = _unsupported("보드를 지원하지 않는다 — active-sprints를 쓴다")
 sprints = _unsupported("보드별 스프린트를 지원하지 않는다 — active-sprints를 쓴다")
-render = add_comment = create = update = link = link_types = transition = assign = own_attachments = delete_attachment = upload = \
-    _unsupported("아직 조회만 지원한다 (이 명령은 쓰기 단계에서 더한다)")

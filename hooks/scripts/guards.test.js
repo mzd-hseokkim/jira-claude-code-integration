@@ -325,6 +325,16 @@ test('에이전트는 PR에 수정 요청(FIX)을 쓸 수 없다', () => {
   }
 });
 
+test('HTML 본문에서는 태그 바로 뒤의 답·위임·수정 요청 줄도 거부한다', () => {
+  const put = (notes) => `curl -X PUT https://pm.example.com/issues/1.json -d '{"issue":{"notes":"${notes}"}}'`;
+  for (const n of ['<p>ANSWER Q-01 1</p>', '<p>글<br>ANSWER Q-01 1</p>', '<p><strong>ANSWER Q-01 1</strong></p>', '<li>&nbsp;DELEGATE defaultable</li>', '<p>FIX 문구</p>', '<p>APPROVE plan 3f1b7d5</p>']) {
+    assert.equal(run('guard-approval.js', bash(put(n))), 'deny', n);
+  }
+  for (const n of ['<p>답은 ANSWER Q-01 1처럼 씁니다</p>', '<p>수정했습니다</p>']) {
+    assert.equal(run('guard-approval.js', bash(put(n))), 'allow', n);
+  }
+});
+
 // ─── 5단계: hook 보강 ────────────────────────────────────────────────────
 
 test('G1: 따옴표·heredoc 안의 `>`와 rm은 파일 쓰기로 보지 않는다', () => {

@@ -272,7 +272,14 @@ def add_comment(c, key: str, body: str) -> dict:
     return {"id": data.get("id"), "created": data.get("created")}
 
 
-render = md_to_wiki   # 코멘트로 보낼 본문. 승인·답 줄 검사는 변환한 글도 봐야 해서 jira-cli.py가 먼저 부른다
+def render(c, text: str) -> str:
+    """코멘트로 보낼 본문. 승인·답 줄 검사는 변환한 글도 봐야 해서 jira-cli.py가 먼저 부른다."""
+    return md_to_wiki(text)
+
+
+def visible(body: str) -> str:
+    """저장될 본문을 답 파서가 읽는 줄 단위 글로."""
+    return body
 
 
 # ---------------------------------------------------------------- 상태·사람
