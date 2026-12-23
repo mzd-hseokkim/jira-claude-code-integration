@@ -7,6 +7,9 @@ Usage:
 Subcommands (MCP 도구 1:1):
     get <KEY>                          이슈 조회 (압축: key/summary/status/issuetype/priority/assignee/parent/labels/description/attachments)
     search "<JQL>" [--limit N]         이슈 검색 (압축 목록). JIRA_DEFAULT_PROJECT가 있고 JQL에 project 조건이 없으면 자동 삽입
+    find [--mine] [--open] [--parent KEY] [--type T] [--text 글] [--sprint ID] [--sort priority|created|status] [--limit N]
+                                       조건으로 검색 (압축 목록, 조건은 모두 AND). JQL을 모르는 PMS에서도 쓸 수 있는 형식
+    children <KEY>                     하위작업 전부 [{key, summary, done, labels, blockers: [{key, done}], children: [{key, done}]}]
     comment <KEY> <markdown|-|@file>   코멘트 추가 (markdown → wiki markup 변환, v2 API)
     transitions <KEY>                  가능한 전이 목록 [{id,name}]
     transition <KEY> <id|name>         상태 전이 (name도 허용 — transitions에서 매칭)
@@ -54,7 +57,6 @@ Exit:   0 성공 / 1 HTTP 4xx·5xx (stderr: "jira-cli: <code> <reason> — <hint
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import re
@@ -64,7 +66,21 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
+
+
+def _load_script(name: str):
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_").removesuffix(".py"), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# PMS마다 다른 코드(REST 경로, 원본 JSON, 본문 형식). 이 파일에는 모든 PMS에 같은 것만 둔다
+jira = _load_script("pms/jira.py")
+PROVIDERS = {"jira": jira}
+
 
 # ---------------------------------------------------------------- credentials
 
@@ -228,9 +244,12 @@ RETRY_DELAYS = (1, 4)   # 초. 일시적인 오류면 이 간격으로 다시 �
 class Client:
     def __init__(self, creds: dict):
         self.base = creds["JIRA_URL"].rstrip("/")
-        token = base64.b64encode(f"{creds['JIRA_USERNAME']}:{creds['JIRA_API_TOKEN']}".encode()).decode()
-        self.headers = {"Authorization": f"Basic {token}", "Accept": "application/json"}
+        self.pms = jira
+        self.headers = {**self.pms.auth_headers(creds), "Accept": "application/json"}
         self.default_project = creds.get("JIRA_DEFAULT_PROJECT")
+
+    def issue_url(self, key: str) -> str:
+        return self.pms.issue_url(self.base, key)
 
     def request(self, method: str, path: str, body: dict | None = None, query: dict | None = None,
                 raw_body: bytes | None = None, extra_headers: dict | None = None, binary: bool = False):
@@ -271,133 +290,32 @@ class Client:
             raise err from None
 
 
-# ---------------------------------------------------------------- markdown → wiki
-
-def md_to_wiki(md: str) -> str:
-    out, in_code, table_rows = [], False, []
-
-    def flush_table():
-        nonlocal table_rows
-        if not table_rows:
-            return
-        header, *rest = table_rows
-        out.append("||" + "||".join(header) + "||")
-        for r in rest:
-            out.append("|" + "|".join(r) + "|")
-        table_rows = []
-
-    for line in md.splitlines():
-        if line.strip().startswith("```"):
-            flush_table()
-            if not in_code:
-                lang = line.strip()[3:].strip()
-                out.append("{code:" + lang + "}" if lang else "{code}")
-            else:
-                out.append("{code}")
-            in_code = not in_code
-            continue
-        if in_code:
-            out.append(line)
-            continue
-        if re.match(r"^\s*\|.*\|\s*$", line):
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
-                continue  # 구분선 행
-            table_rows.append([_inline(c) for c in cells])
-            continue
-        flush_table()
-        m = re.match(r"^(#{1,6})\s+(.*)$", line)
-        if m:
-            out.append(f"h{len(m.group(1))}. {_inline(m.group(2))}")
-            continue
-        m = re.match(r"^(\s*)[-*]\s+(.*)$", line)
-        if m:
-            depth = len(m.group(1)) // 2 + 1
-            out.append("*" * depth + " " + _inline(m.group(2)))
-            continue
-        m = re.match(r"^(\s*)\d+\.\s+(.*)$", line)
-        if m:
-            depth = len(m.group(1)) // 2 + 1
-            out.append("#" * depth + " " + _inline(m.group(2)))
-            continue
-        if re.fullmatch(r"\s*-{3,}\s*", line):
-            out.append("----")
-            continue
-        out.append(_inline(line))
-    flush_table()
-    return "\n".join(out)
-
-
-def _inline(s: str) -> str:
-    s = re.sub(r"`([^`]+)`", r"{{\1}}", s)
-    s = re.sub(r"\*\*(.+?)\*\*", r"*\1*", s)
-    s = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"[\1|\2]", s)
-    return s
-
-
-# ---------------------------------------------------------------- compaction
-
-def _name(obj, key="name"):
-    return obj.get(key) if isinstance(obj, dict) else None
-
-
-def compact_issue(issue: dict, extra_fields: list[str] | None = None) -> dict:
-    f = issue.get("fields") or {}
-    out = {
-        "key": issue.get("key"),
-        "summary": f.get("summary"),
-        "status": _name(f.get("status")),
-        "issuetype": _name(f.get("issuetype")),
-        "priority": _name(f.get("priority")),
-        "assignee": _name(f.get("assignee"), "displayName"),
-        "parent": (f.get("parent") or {}).get("key"),
-        "labels": f.get("labels") or [],
-    }
-    if "description" in f:
-        out["description"] = f.get("description") if isinstance(f.get("description"), str) else None
-    if "attachment" in f:
-        out["attachments"] = [{"id": x.get("id"), "filename": x.get("filename"), "mimeType": x.get("mimeType"),
-                               "size": x.get("size")} for x in f.get("attachment") or []]
-    for k in extra_fields or []:
-        out[k] = f.get(k)
-    return out
-
-
 # ---------------------------------------------------------------- commands
 
-_GET_FIELDS = "summary,status,issuetype,priority,assignee,parent,labels,description,attachment"
-_SEARCH_FIELDS = "summary,status,issuetype,priority,assignee,parent"
-
-
 def cmd_get(c: Client, a: list[str], opt: dict):
-    key = _arg(a, 0, "KEY")
-    fields = _GET_FIELDS + ("," + opt["fields"] if opt.get("fields") else "")
-    data = c.request("GET", f"/rest/api/2/issue/{key}", query={"fields": fields})
-    return data if opt.get("raw") else compact_issue(data, _split(opt.get("fields")))
+    return c.pms.get(c, _arg(a, 0, "KEY"), _split(opt.get("fields")), bool(opt.get("raw")))
 
 
 def cmd_search(c: Client, a: list[str], opt: dict):
-    jql = _arg(a, 0, "JQL")
-    if c.default_project and not re.search(r"\bproject\s*(=|in\b)", jql, re.I):
-        # ORDER BY는 괄호 밖에 있어야 한다 — 조건부만 감싼다
-        m = re.search(r"\s+ORDER\s+BY\s+", jql, re.I)
-        where, order = (jql[:m.start()], jql[m.start():]) if m else (jql, "")
-        jql = f"project = {c.default_project} AND ({where.strip()}){order}" if where.strip() else f"project = {c.default_project}{order}"
-    limit = int(opt.get("limit") or 20)
-    fields = _SEARCH_FIELDS + ("," + opt["fields"] if opt.get("fields") else "")
-    issues, token = [], None
-    while len(issues) < limit:
-        q = {"jql": jql, "fields": fields, "maxResults": min(50, limit - len(issues))}
-        if token:
-            q["nextPageToken"] = token
-        data = c.request("GET", "/rest/api/3/search/jql", query=q)
-        issues += data.get("issues") or []
-        token = data.get("nextPageToken")
-        if not token or data.get("isLast"):
-            break
-    if opt.get("raw"):
-        return issues
-    return [compact_issue(i, _split(opt.get("fields"))) for i in issues[:limit]]
+    return c.pms.search(c, _arg(a, 0, "JQL"), int(opt.get("limit") or 20), _split(opt.get("fields")), bool(opt.get("raw")))
+
+
+FIND_SORTS = ("priority", "created", "status")
+
+
+def cmd_find(c: Client, a: list[str], opt: dict):
+    if a:
+        raise SystemExit(f"jira-cli: find는 옵션만 받는다: {a[0]}")
+    if (opt.get("sort") or "priority") not in FIND_SORTS:
+        raise SystemExit(f"jira-cli: --sort는 {', '.join(FIND_SORTS)} 중 하나다")
+    cond = {k: opt.get(k) for k in ("mine", "open", "parent", "type", "text", "sprint")}
+    if not any(cond.values()):
+        raise SystemExit("jira-cli: find에 조건이 없다 (--mine, --open, --parent, --type, --text, --sprint)")
+    return c.pms.find(c, {**cond, "sort": opt.get("sort")}, int(opt.get("limit") or 20))
+
+
+def cmd_children(c: Client, a: list[str], opt: dict):
+    return c.pms.children(c, _arg(a, 0, "KEY"))
 
 
 def _read_text_arg(s: str) -> str:
@@ -470,24 +388,14 @@ def cmd_comment(c: Client, a: list[str], opt: dict):
     text = _read_text_arg(_arg(a, 1, "markdown"))
     if _APPROVAL_RE.search(text):
         raise SystemExit("jira-cli: 승인 토큰(APPROVE <intent|spec|plan> <SHA>) 줄이 든 코멘트는 쓸 수 없다 — 승인은 승인자가 직접 남긴다")
-    body = md_to_wiki(text)
+    body = c.pms.render(text)
     # 변환한 본문도 본다 — "- ANSWER …"는 변환 뒤 목록이 되어 답으로 읽힌다
     if any(r.search(t) for r in (_ANSWER_LIKE_RE, _DELEGATE_LIKE_RE) for t in (text, body)):
         raise SystemExit("jira-cli: 답(ANSWER Q-NN <번호>)·위임(DELEGATE defaultable) 줄이 든 코멘트는 쓸 수 없다 — 답과 위임은 사람이 직접 남긴다. "
                          "안내 문장 안에 형식을 적을 때는 줄 맨 앞에 두지 않는다")
     if any(_FIX_LIKE_RE.search(t) for t in (text, body)):
         raise SystemExit("jira-cli: `FIX`로 시작하는 줄이 든 코멘트는 쓸 수 없다 — 수정 요청은 사람이 직접 남긴다. 알릴 내용이면 다른 말로 시작한다")
-    data = c.request("POST", f"/rest/api/2/issue/{key}/comment", body={"body": body})
-    return {"id": data.get("id"), "created": data.get("created")}
-
-
-def _load_script(name: str):
-    import importlib.util
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_").removesuffix(".py"), path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return c.pms.add_comment(c, key, body)
 
 
 def _ts(value: str | None):
@@ -510,7 +418,7 @@ def worker_accounts(c: Client, login: str) -> list[dict]:
     return [{"role": "작업 담당자", "login": login, "jira": str(v).lower()} for v in (me["accountId"], me["email"]) if v]
 
 
-def collect_answers(questions: list[dict], comments: list[dict], approvers: list[dict], base_url: str, key: str,
+def collect_answers(questions: list[dict], comments: list[dict], approvers: list[dict],
                     allowed=None, risk: bool = False):
     """코멘트에서 답·위임을 골라 context --questions 항목으로 만든다 → (entries, delegated ids, ignored).
 
@@ -523,15 +431,13 @@ def collect_answers(questions: list[dict], comments: list[dict], approvers: list
     found: dict[str, dict] = {}
     delegations, ignored = [], []
     for cm in sorted(comments, key=lambda x: (_ts(x.get("created")) is None, _ts(x.get("created")) or 0)):
-        url = f"{base_url}/browse/{key}?focusedCommentId={cm.get('id')}"
-        answers, delegates, unread = parse_answers(cm.get("body") or "")
+        url = cm["url"]
+        answers, delegates, unread = parse_answers(cm["body"])
         if not (answers or delegates or unread):
             continue
-        author = cm.get("author") or {}
-        ids = {str(author.get(k) or "").lower() for k in ("accountId", "emailAddress")} - {""}
-        login = next((by_jira[i] for i in ids if i in by_jira), None)
+        login = next((by_jira[i] for i in cm["author"]["ids"] if i in by_jira), None)
         if login is None:
-            ignored.append({"url": url, "reason": f"작성자 {author.get('displayName') or '?'}는 작업 담당자도, AGENTS.md 승인자 표에 Jira 계정이 적힌 사람도 아니다"})
+            ignored.append({"url": url, "reason": f"작성자 {cm['author']['name'] or '?'}는 작업 담당자도, AGENTS.md 승인자 표에 Jira 계정이 적힌 사람도 아니다"})
             continue
         ignored += [{"url": url, "reason": f"형식을 읽지 못했다: {line[:80]}"} for line in unread]
         at = _ts(cm.get("created"))
@@ -579,15 +485,14 @@ def collect_answers(questions: list[dict], comments: list[dict], approvers: list
     return list(found.values()), delegated, ignored
 
 
-def _all_comments(c: Client, key: str) -> list[dict]:
-    out: list[dict] = []
-    while True:
-        data = c.request("GET", f"/rest/api/2/issue/{key}/comment",
-                         query={"startAt": len(out), "maxResults": 100, "orderBy": "created"})
-        page = data.get("comments") or []
-        out += page
-        if not page or len(out) >= (data.get("total") or 0):
-            return out
+def is_comment_url(url: str) -> bool:
+    return any(p.COMMENT_URL_RE.match(url) for p in PROVIDERS.values())
+
+
+def comment_by_url(c: Client, url: str) -> dict:
+    if not c.pms.COMMENT_URL_RE.match(url):
+        raise ValueError(f"설정된 PMS의 코멘트 URL이 아니다: {url}")
+    return c.pms.comment_by_url(c, url)
 
 
 def questions_comment(questions: list[dict], logins: list[str]) -> str:
@@ -620,7 +525,7 @@ def ask_questions(c: Client, key: str, ctx_file: str, ctx: dict, include_session
     mapped = [gate.current_login(), *(x["login"] for x in gate.parse_approver_jira(agents_md))]
     who = sorted({x for q in todo for x in can(q)} & set(mapped))
     made = cmd_comment(c, [key, questions_comment(todo, who)], {})
-    url = f"{c.base}/browse/{key}?focusedCommentId={made['id']}"
+    url = c.pms.comment_url(c.base, key, made["id"])
     upd = _load_script("jira-context-update.py")
     upd.update_context(ctx_file, key, "-", "-", upd._now_utc_iso(),
                        questions=[{"id": q["id"], "via": "jira", "commentUrl": url} for q in todo])
@@ -646,7 +551,7 @@ def cmd_answers(c: Client, a: list[str], opt: dict):
         agents_md, _ = gate.base_agents(os.path.dirname(ctx_file), ctx)
         approvers = worker_accounts(c, gate.current_login()) + gate.parse_approver_jira(agents_md)
         entries, delegated, ignored = collect_answers(
-            questions, _all_comments(c, key), approvers, c.base, key,
+            questions, c.pms.comments(c, key), approvers,
             gate.answerers(ctx, agents_md), bool(ctx.get("riskSignals")))
         if not approvers:
             ignored.append({"url": None, "reason": "gh 로그인을 확인하지 못했고 승인자 표에도 Jira 계정이 없어 답한 사람을 확인할 수 없다"})
@@ -659,22 +564,22 @@ def cmd_answers(c: Client, a: list[str], opt: dict):
             "applied": [e["id"] for e in entries if e["id"] not in delegated], "delegated": delegated, "ignored": ignored}
 
 
-def collect_fixes(comments: list[dict], approvers: list[dict], base_url: str, key: str) -> tuple[list[dict], list[dict]]:
-    """코멘트의 수정 요청 → (아직 답글이 없는 요청, 인정하지 않은 요청). 코멘트 하나가 한 항목이다."""
+def collect_fixes(comments: list[dict], approvers: list[dict], refs) -> tuple[list[dict], list[dict]]:
+    """코멘트의 수정 요청 → (아직 답글이 없는 요청, 인정하지 않은 요청). 코멘트 하나가 한 항목이다.
+
+    refs(본문) → 본문이 가리키는 코멘트 id들. 답글이 어느 요청의 것인지 URL로 찾는다.
+    """
     allowed = {x["jira"] for x in approvers}
-    done = {i for cm in comments if FIX_RESULT in (cm.get("body") or "")
-            for i in re.findall(r"focusedCommentId=(\d+)", cm["body"])}
+    done = {i for cm in comments if FIX_RESULT in cm["body"] for i in refs(cm["body"])}
     todo, ignored = [], []
     for cm in comments:
-        items = [] if str(cm.get("id")) in done or FIX_RESULT in (cm.get("body") or "") else parse_fixes(cm.get("body") or "")
+        items = [] if cm["id"] in done or FIX_RESULT in cm["body"] else parse_fixes(cm["body"])
         if not items:
             continue
-        url = f"{base_url}/browse/{key}?focusedCommentId={cm.get('id')}"
-        author = cm.get("author") or {}
-        if not {str(author.get(k) or "").lower() for k in ("accountId", "emailAddress")} & allowed:
-            ignored.append({"url": url, "reason": f"작성자 {author.get('displayName') or '?'}는 작업 담당자도, AGENTS.md 승인자 표에 Jira 계정이 적힌 사람도 아니다"})
+        if not set(cm["author"]["ids"]) & allowed:
+            ignored.append({"url": cm["url"], "reason": f"작성자 {cm['author']['name'] or '?'}는 작업 담당자도, AGENTS.md 승인자 표에 Jira 계정이 적힌 사람도 아니다"})
             continue
-        todo.append({"id": f"j{cm.get('id')}", "url": url, "thread": None, "items": items})
+        todo.append({"id": f"j{cm['id']}", "url": cm["url"], "thread": None, "items": items})
     return todo, ignored
 
 
@@ -693,25 +598,23 @@ def cmd_fixes(c: Client, a: list[str], opt: dict):
     except (OSError, ValueError) as e:
         raise SystemExit(f"jira-cli: context를 읽지 못함 — {ctx_file}: {e}")
     try:
-        comments = _all_comments(c, key)
+        comments = c.pms.comments(c, key)
     except JiraError as e:
         if e.code != 404:
             raise
         comments = []   # Jira에 없는 이슈(연습용 저장소) — 읽을 요청도 없다
-    if not any(_FIX_LIKE_RE.search(cm.get("body") or "") for cm in comments):
+    if not any(_FIX_LIKE_RE.search(cm["body"]) for cm in comments):
         return {"key": key, "fixes": [], "ignored": []}
     gate = _load_script("sdlc-gate.py")
     agents_md, _ = gate.base_agents(os.path.dirname(ctx_file), ctx)
     approvers = worker_accounts(c, gate.current_login()) + gate.parse_approver_jira(agents_md)
-    todo, ignored = collect_fixes(comments, approvers, c.base, key)
+    todo, ignored = collect_fixes(comments, approvers, c.pms.comment_refs)
     done = {f.get("id") for f in ctx.get("prFixes") or [] if f.get("doneAt")}   # 고쳤지만 답글을 아직 못 단 요청
     return {"key": key, "fixes": [f for f in todo if f["id"] not in done], "ignored": ignored}
 
 
 def cmd_transitions(c: Client, a: list[str], opt: dict):
-    key = _arg(a, 0, "KEY")
-    data = c.request("GET", f"/rest/api/2/issue/{key}/transitions")
-    return [{"id": t.get("id"), "name": t.get("name"), "to": _name(t.get("to"))} for t in data.get("transitions") or []]
+    return c.pms.transitions(c, _arg(a, 0, "KEY"))
 
 
 def cmd_transition(c: Client, a: list[str], opt: dict):
@@ -722,29 +625,24 @@ def cmd_transition(c: Client, a: list[str], opt: dict):
         if not match:
             raise SystemExit(f"jira-cli: 전이 '{target}' 없음 — transitions {key}로 확인")
         tid = match[0]["id"]
-    c.request("POST", f"/rest/api/2/issue/{key}/transitions", body={"transition": {"id": str(tid)}})
-    after = c.request("GET", f"/rest/api/2/issue/{key}", query={"fields": "status"})
-    return {"key": key, "status": _name((after.get("fields") or {}).get("status"))}
+    return {"key": key, "status": c.pms.transition(c, key, str(tid))}
 
 
 def cmd_whoami(c: Client, a: list[str], opt: dict):
-    d = c.request("GET", "/rest/api/2/myself")
-    return {"accountId": d.get("accountId"), "displayName": d.get("displayName"), "email": d.get("emailAddress")}
+    return c.pms.whoami(c)
 
 
 def cmd_assign(c: Client, a: list[str], opt: dict):
     key = _arg(a, 0, "KEY")
     who = a[1] if len(a) > 1 else "me"
     account = cmd_whoami(c, [], {})["accountId"] if who == "me" else who
-    c.request("PUT", f"/rest/api/2/issue/{key}/assignee", body={"accountId": account})
+    c.pms.assign(c, key, account)
     return {"key": key, "assignee": account}
 
 
 def cmd_update(c: Client, a: list[str], opt: dict):
     key, fields = _arg(a, 0, "KEY"), json.loads(_arg(a, 1, "fields json"))
-    if isinstance(fields.get("description"), str):
-        fields["description"] = md_to_wiki(fields["description"])
-    c.request("PUT", f"/rest/api/2/issue/{key}", body={"fields": fields})
+    c.pms.update(c, key, fields)
     return {"key": key, "updated": sorted(fields)}
 
 
@@ -753,57 +651,35 @@ def cmd_create(c: Client, a: list[str], opt: dict):
     project = spec.get("project") or c.default_project
     if not project:
         raise SystemExit("jira-cli: project 미지정 (JIRA_DEFAULT_PROJECT 또는 \"project\")")
-    fields = {"project": {"key": project}, "summary": spec["summary"], "issuetype": {"name": spec["issuetype"]}}
-    if spec.get("description"):
-        fields["description"] = md_to_wiki(spec["description"])
-    if spec.get("parent"):
-        fields["parent"] = {"key": spec["parent"]}
-    if spec.get("labels"):
-        fields["labels"] = spec["labels"]
-    if spec.get("priority"):
-        fields["priority"] = {"name": spec["priority"]}
-    if spec.get("assignee"):
-        who = spec["assignee"]
-        fields["assignee"] = {"accountId": cmd_whoami(c, [], {})["accountId"] if who == "me" else who}
-    d = c.request("POST", "/rest/api/2/issue", body={"fields": fields})
-    return {"key": d.get("key"), "id": d.get("id")}
+    return c.pms.create(c, project, spec)
 
 
 def cmd_link(c: Client, a: list[str], opt: dict):
     ltype, outward, inward = _arg(a, 0, "TYPE"), _arg(a, 1, "OUTWARD-KEY"), _arg(a, 2, "INWARD-KEY")
-    c.request("POST", "/rest/api/2/issueLink",
-              body={"type": {"name": ltype}, "outwardIssue": {"key": outward}, "inwardIssue": {"key": inward}})
+    c.pms.link(c, ltype, outward, inward)
     return {"type": ltype, "outward": outward, "inward": inward}
 
 
 def cmd_epic_link(c: Client, a: list[str], opt: dict):
     key, epic = _arg(a, 0, "KEY"), _arg(a, 1, "EPIC-KEY")
-    c.request("PUT", f"/rest/api/2/issue/{key}", body={"fields": {"parent": {"key": epic}}})
+    c.pms.update(c, key, {"parent": {"key": epic}})
     return {"key": key, "epic": epic}
 
 
 def cmd_boards(c: Client, a: list[str], opt: dict):
-    q = {"projectKeyOrId": a[0]} if a else ({"projectKeyOrId": c.default_project} if c.default_project else None)
-    d = c.request("GET", "/rest/agile/1.0/board", query=q)
-    return [{"id": b.get("id"), "name": b.get("name"), "type": b.get("type")} for b in d.get("values") or []]
+    return c.pms.boards(c, a[0] if a else c.default_project)
 
 
 def cmd_sprints(c: Client, a: list[str], opt: dict):
-    board = _arg(a, 0, "BOARD-ID")
-    state = a[1] if len(a) > 1 else "active"
-    d = c.request("GET", f"/rest/agile/1.0/board/{board}/sprint", query={"state": state})
-    return [{"id": s.get("id"), "name": s.get("name"), "state": s.get("state"),
-             "startDate": s.get("startDate"), "endDate": s.get("endDate")} for s in d.get("values") or []]
+    return c.pms.sprints(c, _arg(a, 0, "BOARD-ID"), a[1] if len(a) > 1 else "active")
 
 
 def cmd_projects(c: Client, a: list[str], opt: dict):
-    d = c.request("GET", "/rest/api/2/project/search", query={"maxResults": 50})
-    return [{"key": p.get("key"), "name": p.get("name"), "type": p.get("projectTypeKey")} for p in d.get("values") or []]
+    return c.pms.projects(c)
 
 
 def cmd_link_types(c: Client, a: list[str], opt: dict):
-    d = c.request("GET", "/rest/api/2/issueLinkType")
-    return [{"name": t.get("name"), "inward": t.get("inward"), "outward": t.get("outward")} for t in d.get("issueLinkTypes") or []]
+    return c.pms.link_types(c)
 
 
 def cmd_attach(c: Client, a: list[str], opt: dict):
@@ -811,29 +687,18 @@ def cmd_attach(c: Client, a: list[str], opt: dict):
     files = a[1:]
     if not files:
         raise SystemExit("jira-cli: 첨부할 파일 경로 필요")
-    existing = []
-    if opt.get("artifact"):
-        me = c.request("GET", "/rest/api/2/myself").get("accountId")
-        issue = c.request("GET", f"/rest/api/2/issue/{key}", query={"fields": "attachment"})
-        existing = [x for x in (issue.get("fields") or {}).get("attachment") or []
-                    if (x.get("author") or {}).get("accountId") == me]
+    existing = c.pms.own_attachments(c, key) if opt.get("artifact") else []
     results = []
     for path in files:
-        boundary = uuid.uuid4().hex
         with open(path, "rb") as f:
             content = f.read()
         name = os.path.basename(path)
         if opt.get("artifact"):
             if not name.startswith(f"{key}."):
                 name = f"{key}.{name}"
-            for old in [x for x in existing if x.get("filename") == name]:
-                c.request("DELETE", f"/rest/api/2/attachment/{old['id']}")
-        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
-                f"Content-Type: application/octet-stream\r\n\r\n").encode() + content + f"\r\n--{boundary}--\r\n".encode()
-        d = c.request("POST", f"/rest/api/2/issue/{key}/attachments", raw_body=body,
-                      extra_headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
-                                     "X-Atlassian-Token": "no-check"})
-        results.append({"file": name, "id": (d[0].get("id") if isinstance(d, list) and d else None)})
+            for old in [x for x in existing if x["filename"] == name]:
+                c.pms.delete_attachment(c, old["id"])
+        results.append({"file": name, "id": c.pms.upload(c, key, name, content)})
     return results
 
 
@@ -843,14 +708,7 @@ def cmd_download(c: Client, a: list[str], opt: dict):
     if not ids:
         raise SystemExit("jira-cli: 다운로드할 첨부 id 필요")
     os.makedirs(out_dir, exist_ok=True)
-    results = []
-    for aid in ids:
-        meta = c.request("GET", f"/rest/api/2/attachment/{aid}")
-        path = os.path.join(out_dir, os.path.basename(meta.get("filename") or aid))
-        with open(path, "wb") as f:
-            f.write(c.request("GET", meta["content"], binary=True))
-        results.append({"id": aid, "path": path, "mimeType": meta.get("mimeType"), "size": meta.get("size")})
-    return results
+    return [c.pms.download(c, aid, out_dir) for aid in ids]
 
 
 def cmd_config(c, a: list[str], opt: dict):
@@ -879,7 +737,7 @@ def cmd_config(c, a: list[str], opt: dict):
 
 
 COMMANDS = {
-    "get": cmd_get, "search": cmd_search, "comment": cmd_comment, "transitions": cmd_transitions,
+    "get": cmd_get, "search": cmd_search, "find": cmd_find, "children": cmd_children, "comment": cmd_comment, "transitions": cmd_transitions,
     "transition": cmd_transition, "whoami": cmd_whoami, "assign": cmd_assign, "update": cmd_update,
     "create": cmd_create, "link": cmd_link, "epic-link": cmd_epic_link, "boards": cmd_boards,
     "sprints": cmd_sprints, "projects": cmd_projects, "link-types": cmd_link_types, "attach": cmd_attach,
@@ -905,9 +763,9 @@ def parse_argv(argv: list[str]) -> tuple[str, list[str], dict]:
     cmd, positional, opt = argv[0], [], {}
     it = iter(argv[1:])
     for tok in it:
-        if tok in ("--raw", "--artifact", "--all"):
+        if tok in ("--raw", "--artifact", "--all", "--mine", "--open"):
             opt[tok[2:]] = True
-        elif tok in ("--fields", "--limit", "--ctx"):
+        elif tok in ("--fields", "--limit", "--ctx", "--parent", "--type", "--text", "--sprint", "--sort"):
             opt[tok[2:]] = next(it, None)
         elif tok.startswith("--"):
             raise SystemExit(f"jira-cli: 알 수 없는 옵션 {tok}")

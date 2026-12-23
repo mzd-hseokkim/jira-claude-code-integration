@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "auto-loop.py"
@@ -19,10 +20,8 @@ LEVEL = {"body": "h2. SDLC Level\n\n* 등급: L1\n* 위험 신호: 없음"}
 
 
 def raw(key, blockers=(), level="L1", done=()):
-    def status(k):
-        return {"statusCategory": {"key": "done" if k in done else "new"}}
-    return {"key": key, "fields": {"summary": f"{key} 요약", "status": status(key), "labels": [f"sdlc-{level}"] if level else [], "subtasks": [],
-                                   "issuelinks": [{"type": {"name": "Blocks"}, "inwardIssue": {"key": b, "fields": {"status": status(b)}}} for b in blockers]}}
+    return {"key": key, "summary": f"{key} 요약", "done": key in done, "labels": [f"sdlc-{level}"] if level else [],
+            "blockers": [{"key": b, "done": b in done} for b in blockers], "children": []}
 
 
 class PlanTest(unittest.TestCase):
@@ -58,13 +57,14 @@ class FakeCli:
 
     def __init__(self, issues):
         self.issues, self.comments, self.moved, self.answered = issues, [], [], set()
-        self.base = "https://jira"
+        self.pms = SimpleNamespace(comments=self.comments_of)
 
     def load_credentials(self): return {}
     def Client(self, creds): return self
-    def cmd_search(self, c, a, o): return self.issues
+    def cmd_children(self, c, a, o): return self.issues
     def cmd_get(self, c, a, o): return {"key": a[0], "summary": f"{a[0]} 요약"}
-    def _all_comments(self, c, key): return [LEVEL]
+    def issue_url(self, key): return f"https://jira/browse/{key}"
+    def comments_of(self, c, key): return [LEVEL]
     def cmd_assign(self, c, a, o): pass
     def cmd_transitions(self, c, a, o): return [{"id": "1", "name": "진행 중", "to": "진행 중"}, {"id": "2", "name": "완료", "to": "완료"}]
     def cmd_comment(self, c, a, o): self.comments.append(tuple(a))

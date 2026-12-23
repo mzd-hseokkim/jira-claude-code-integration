@@ -240,7 +240,7 @@ class CheckTest(unittest.TestCase):
         url = "https://x.atlassian.net/browse/K-1?focusedCommentId=10"
         self.set_questions([{"id": "Q-01", "text": "?", "options": [{"label": "A"}, {"label": "B"}],
                              "answer": {"choice": "B", "source": "jira", "url": url, "by": "dev-choi"}}])
-        comment = {"author": {"accountId": "acc-me"}, "body": "ANSWER Q-01 2"}
+        comment = {"author": {"ids": ["acc-me"]}, "body": "ANSWER Q-01 2"}
         me = [{"role": "작업 담당자", "login": "dev-choi", "jira": "acc-me"}]
         with mock.patch.object(m, "jira_comment", return_value=comment), mock.patch.object(m, "worker_accounts", return_value=me):
             self.assertEqual(self.run_check([], me="dev-choi")[0], 0)
@@ -279,12 +279,18 @@ class CheckTest(unittest.TestCase):
         def code(comment):
             with mock.patch.object(m, "jira_comment", return_value=comment):
                 return self.run_check([], me="dev-choi")[0]
-        po = {"accountId": "acc-po"}
+        po = {"ids": ["acc-po"]}
         self.assertEqual(code({"author": po, "body": "ANSWER Q-01 2"}), 0)
         self.assertEqual(code({"author": po, "body": "ANSWER Q-01 1"}), 1)
         with mock.patch.object(m, "worker_accounts", return_value=[]):
-            self.assertEqual(code({"author": {"accountId": "other"}, "body": "ANSWER Q-01 2"}), 1)
+            self.assertEqual(code({"author": {"ids": ["other"]}, "body": "ANSWER Q-01 2"}), 1)
         self.assertEqual(code(None), 1)
+
+    def test_comment_of_another_site_is_refused(self):
+        cli = m._jira_cli()
+        cli.load_credentials = lambda: {"JIRA_URL": "https://x.atlassian.net", "JIRA_USERNAME": "u", "JIRA_API_TOKEN": "t"}
+        with mock.patch.object(m, "_jira_cli", return_value=cli), self.assertRaises(m.GateError):
+            m.jira_comment("https://y.atlassian.net/browse/K-1?focusedCommentId=10")
 
     def test_self_mode_needs_committed_artifacts(self):
         git(self.d, "rm", "-q", "--cached", "work/K-1/plan.md")
@@ -502,7 +508,7 @@ class LintSpecTest(unittest.TestCase):
                 .replace("https://github.com/o/r/pull/1#issuecomment-2, 2026-12-04)", jira + ", 2026-12-04) — 위임"))
         self.assertEqual(m.lint_spec("spec.md", spec, "Bug", INTENT_OPEN), [])
         agents = "## 승인자\n\n| 역할 | 담당 |\n|---|---|\n| 제품 책임자 | @po-kim (jira: acc-po) |\n"
-        comment = {"author": {"accountId": "acc-po"}, "body": "ANSWER Q-01 1"}
+        comment = {"author": {"ids": ["acc-po"]}, "body": "ANSWER Q-01 1"}
         with mock.patch.object(m, "jira_comment", return_value=comment):
             self.assertEqual(m.decision_errors(spec, {"number": 1, "comments": []}, agents), ([], []))
             self.assertEqual(len(m.decision_errors(spec.replace("@po-kim", "@other"), {"number": 1}, agents)[0]), 2)

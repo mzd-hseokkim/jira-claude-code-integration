@@ -31,6 +31,8 @@ $ python3 scripts/jira-cli.py config show
 |---|---|---|
 | `get` | `<KEY>` | `{key, summary, status, issuetype, priority, assignee, parent, labels, description, attachments[{id, filename, mimeType, size}]}` |
 | `search` | `"<JQL>" [--limit N]` | `[{key, summary, status, issuetype, priority, assignee, parent, labels}]` — `project`가 설정돼 있고 JQL에 project 조건이 없으면 자동 삽입 |
+| `find` | `[--mine] [--open] [--parent KEY] [--type T] [--text 글] [--sprint ID] [--sort priority\|created\|status] [--limit N]` | `search`와 같은 목록 — JQL 없이 조건을 모두 만족하는 이슈 |
+| `children` | `<KEY>` | `[{key, summary, done, labels, blockers[{key, done}], children[{key, done}]}]` — 끝난 하위작업도 포함 |
 | `comment` | `<KEY> <markdown \| - \| @file>` | `{id, created}` — markdown→wiki 변환 (제목·굵게·인라인/블록 코드·불릿·번호·표·링크·구분선) |
 | `transitions` | `<KEY>` | `[{id, name, to}]` |
 | `transition` | `<KEY> <id \| 상태명>` | `{key, status}` — 전이 후 재조회한 실제 상태 (별도 fresh fetch 불필요) |

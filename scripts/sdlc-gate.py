@@ -263,9 +263,6 @@ def fetch_pr(branch: str, superseded: list[int] | None = None) -> dict | None:
 
 # ---------------------------------------------------------------- Jira 코멘트 (답의 출처 확인)
 
-JIRA_COMMENT_RE = re.compile(r"^(https?://[^/\s]+(?:/[^?\s]*)?)/browse/([A-Z][A-Z0-9_]*-\d+)\?(?:[^#\s]*&)?focusedCommentId=(\d+)")
-
-
 def _jira_cli():
     spec = importlib.util.spec_from_file_location("jira_cli", Path(__file__).resolve().parent / "jira-cli.py")
     mod = importlib.util.module_from_spec(spec)
@@ -274,16 +271,12 @@ def _jira_cli():
 
 
 def jira_comment(url: str) -> dict | None:
-    """Jira 코멘트 URL → 코멘트. 없으면 None. 이 프로젝트의 Jira가 아니거나 읽지 못하면 GateError."""
-    m = JIRA_COMMENT_RE.match(url)
-    if not m:
-        raise GateError(f"Jira 코멘트 URL이 아니다: {url}")
+    """Jira 코멘트 URL → 코멘트(형식은 pms/jira.py). 없으면 None. 이 프로젝트의 Jira가 아니거나 읽지 못하면 GateError."""
     cli = _jira_cli()
     try:
-        client = cli.Client(cli.load_credentials())
-        if client.base != m.group(1):
-            raise GateError(f"{url}은 설정된 Jira({client.base})의 주소가 아니다")
-        return client.request("GET", f"/rest/api/2/issue/{m.group(2)}/comment/{m.group(3)}")
+        return cli.comment_by_url(cli.Client(cli.load_credentials()), url)
+    except ValueError as e:
+        raise GateError(str(e))
     except cli.JiraError as e:
         if e.code == 404:
             return None
@@ -303,8 +296,7 @@ def worker_accounts() -> list[dict]:
 
 def jira_login(comment: dict, agents_md: str) -> str | None:
     """코멘트 작성자의 gh login. 승인자 표에서 찾고, 없으면 작업 담당자 본인인지 본다."""
-    author = comment.get("author") or {}
-    ids = {str(author.get(k) or "").lower() for k in ("accountId", "emailAddress")} - {""}
+    ids = comment["author"]["ids"]
     found = next((x["login"] for x in parse_approver_jira(agents_md) if x["jira"] in ids), None)
     return found or next((x["login"] for x in worker_accounts() if x["jira"] in ids), None)
 
@@ -317,7 +309,7 @@ def answer_errors(ctx: dict, agents_md: str) -> list[str]:
         if a.get("source") not in ("jira", "delegated"):
             continue
         qid, url = q.get("id"), str(a.get("url") or "")
-        comment = jira_comment(url) if JIRA_COMMENT_RE.match(url) else None
+        comment = jira_comment(url) if _jira_cli().is_comment_url(url) else None
         if comment is None:
             errors.append(f"{qid}의 답 코멘트가 Jira에 없다: {url or '(URL 없음)'}")
             continue
@@ -325,7 +317,7 @@ def answer_errors(ctx: dict, agents_md: str) -> list[str]:
         if login is None or login != a.get("by"):
             errors.append(f"{qid}의 답 {url}의 작성자가 @{a.get('by')}이 아니다")
             continue
-        answers, delegated, _ = _jira_cli().parse_answers(comment.get("body") or "")
+        answers, delegated, _ = _jira_cli().parse_answers(comment["body"])
         labels = [o.get("label") for o in q.get("options") or []]
         if a["source"] == "delegated":
             same = delegated and labels[:1] == [a.get("choice")] and q.get("class") == "defaultable"
@@ -495,7 +487,7 @@ def decision_errors(spec_text: str, pr: dict, agents_md: str = "") -> tuple[list
         if not d:
             continue
         login, url = d.group(1).lower(), d.group(2)
-        if JIRA_COMMENT_RE.match(url):
+        if _jira_cli().is_comment_url(url):
             comment = jira_comment(url)
             author = jira_login(comment, agents_md) if comment else None
             if comment is None:

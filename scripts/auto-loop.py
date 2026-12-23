@@ -70,20 +70,11 @@ class Stop(Exception):
 
 # ---------------------------------------------------------------- 순서
 
-def parse_issue(raw: dict) -> dict:
-    f = raw.get("fields") or {}
-
-    def is_done(x: dict) -> bool:
-        return (((x.get("fields") or {}).get("status") or {}).get("statusCategory") or {}).get("key") == "done"
-
-    blockers = {}
-    for link in f.get("issuelinks") or []:
-        t, other = link.get("type") or {}, link.get("inwardIssue")
-        if other and (t.get("name") == "Blocks" or t.get("inward") == "is blocked by"):
-            blockers[other["key"]] = is_done(other)
-    level = next((x[5:] for x in f.get("labels") or [] if x in ("sdlc-L1", "sdlc-L2", "sdlc-L3")), None)
-    return {"key": raw["key"], "summary": f.get("summary") or "", "done": is_done(raw), "level": level,
-            "blockers": blockers, "nested": [s["key"] for s in f.get("subtasks") or [] if not is_done(s)]}
+def parse_issue(child: dict) -> dict:
+    """jira-cli.py `children`의 한 건 → 순서 계산에 쓰는 형식."""
+    level = next((x[5:] for x in child["labels"] if x in ("sdlc-L1", "sdlc-L2", "sdlc-L3")), None)
+    return {"key": child["key"], "summary": child["summary"], "done": child["done"], "level": level,
+            "blockers": {b["key"]: b["done"] for b in child["blockers"]}, "nested": [s["key"] for s in child["children"] if not s["done"]]}
 
 
 def plan(issues: list[dict]) -> tuple[list[dict], list[str]]:
@@ -205,10 +196,7 @@ class Loop:
         return self.sha(f"origin/{self.branch}")
 
     def load_issues(self) -> list[dict]:
-        fields = "summary,labels,issuelinks,subtasks"
-        found = cli.cmd_search(self.jira, [f"parent = {self.parent} ORDER BY priority DESC, created ASC"],
-                               {"limit": 200, "fields": fields, "raw": True})
-        return [parse_issue(i) for i in found]
+        return [parse_issue(i) for i in cli.cmd_children(self.jira, [self.parent], {})]
 
     def worktree(self, key: str, start: str, ctx: dict) -> Path:
         """worktree와 context를 만든다. 있으면 그대로 쓴다."""
@@ -287,7 +275,7 @@ class Loop:
         ctx = self.ctx(key)
         patch = {k: v for k, v in (("baseBranch", self.branch), ("landingBranch", self.base)) if ctx.get(k) != v}
         if not ctx.get("level"):
-            risks = risk_signals(cli._all_comments(self.jira, key))
+            risks = risk_signals(self.jira.pms.comments(self.jira, key))
             if risks is None:
                 raise Stop(f"{key}: 등급 라벨은 있는데 위험 신호를 적은 코멘트가 없다. Jira에 `## SDLC Level` 제목과 "
                            "`- 위험 신호: 없음`(있으면 번호) 줄이 든 코멘트를 남긴 뒤 다시 실행한다", 2, "error", "level_unconfirmed")
@@ -612,7 +600,7 @@ class Loop:
         if command and checks.base_command(self.wt[self.parent], command[0]):
             todo.insert(0, f"- 이 PR이 AGENTS.md의 검사 명령을 바꾼다: `{command[0]}`")
         return "\n".join([
-            "## 작업", "", f"- 이슈: [{self.parent}]({self.jira.base}/browse/{self.parent})", f"- 하위작업 {len(tasks)}건을 의존 순서대로 합쳤다. 사람의 리뷰는 아직 받지 않았다.", "",
+            "## 작업", "", f"- 이슈: [{self.parent}]({self.jira.issue_url(self.parent)})", f"- 하위작업 {len(tasks)}건을 의존 순서대로 합쳤다. 사람의 리뷰는 아직 받지 않았다.", "",
             "## 변경 내용", "", "아래 PR을 순서대로 읽으면 작업 단위로 나눠 볼 수 있다.", "", *rows, "",
             "## 검증", "", f"- 통합 브랜치 전체 검사: {result}", "",
             "직접 확인할 것:", "", *(todo or ["- 없음"]), ""])

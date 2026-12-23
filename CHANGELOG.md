@@ -4,7 +4,13 @@
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-23
+
+### Added
+- `jira-cli.py`에 `find`(JQL 없이 `--mine --open --parent --type --text --sprint` 조건으로 검색)와 `children`(하위작업의 완료 여부·선행 작업·라벨)을 더했다.
+
 ### Changed
+- Easy Redmine 등 다른 PMS를 붙일 수 있게 Jira 전용 코드(REST 경로, 응답 해석, 본문 변환)를 `scripts/pms/jira.py`로 나눴다. 아직 Jira만 지원하고, 기존 명령의 사용법과 출력은 그대로다.
 - README와 매뉴얼의 준비물에 `python3` 명령이 필요하다고 적고, Windows용 `jira-auto-loop` 함수도 `python3`를 부르게 맞췄다. 전에는 `python --version`만 확인해 `python3`가 없는 PC를 걸러내지 못했다.
 - README와 매뉴얼에 `jira-auto`·`jira-auto-loop`의 기본 출력이 텍스트라는 것과, `--json`에서 JSON만 보거나 파일로 저장하는 명령을 적었다.
 

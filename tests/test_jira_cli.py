@@ -23,19 +23,19 @@ CREDS = {"JIRA_URL": "https://x.atlassian.net/", "JIRA_USERNAME": "u@x", "JIRA_A
 
 class MdToWikiTest(unittest.TestCase):
     def test_headings_bold_code_link(self):
-        out = m.md_to_wiki("## Title\n**b**: `x` [l](https://e.com)")
+        out = m.jira.md_to_wiki("## Title\n**b**: `x` [l](https://e.com)")
         self.assertEqual(out, "h2. Title\n*b*: {{x}} [l|https://e.com]")
 
     def test_table_drops_separator_and_marks_header(self):
-        out = m.md_to_wiki("| a | b |\n|---|---|\n| 1 | 2 |")
+        out = m.jira.md_to_wiki("| a | b |\n|---|---|\n| 1 | 2 |")
         self.assertEqual(out, "||a||b||\n|1|2|")
 
     def test_code_fence_passthrough(self):
-        out = m.md_to_wiki("```bash\n**not bold** `raw`\n```")
+        out = m.jira.md_to_wiki("```bash\n**not bold** `raw`\n```")
         self.assertEqual(out, "{code:bash}\n**not bold** `raw`\n{code}")
 
     def test_bullets_nested_and_numbered_and_rule(self):
-        out = m.md_to_wiki("- a\n  - b\n1. c\n---")
+        out = m.jira.md_to_wiki("- a\n  - b\n1. c\n---")
         self.assertEqual(out, "* a\n** b\n# c\n----")
 
 
@@ -45,7 +45,7 @@ class CompactTest(unittest.TestCase):
                                           "priority": {"name": "P"}, "assignee": {"displayName": "Me", "avatarUrls": {"x": "y"}},
                                           "reporter": {"displayName": "R"}, "parent": {"key": "K-0"}, "labels": ["l"],
                                           "description": "d", "worklog": {"total": 3}}}
-        out = m.compact_issue(issue)
+        out = m.jira.compact_issue(issue)
         self.assertEqual(out, {"key": "K-1", "summary": "s", "status": "Done", "issuetype": "Task", "priority": "P",
                                "assignee": "Me", "parent": "K-0", "labels": ["l"], "description": "d"})
         self.assertNotIn("reporter", json.dumps(out))
@@ -169,6 +169,45 @@ class CommandTest(unittest.TestCase):
         m.cmd_search(c, ["project != OPS AND projectType = software"], {})
         self.assertEqual(calls[0][3]["jql"], "project = MAE AND (project != OPS AND projectType = software)")
 
+    def test_find_builds_jql(self):
+        c, calls = self._client([{"issues": [], "isLast": True}] * 2)
+        c.default_project = "MAE"
+        for argv in (["--mine", "--open"], ["--type", "Epic", "--text", 'a"b', "--parent", "MAE-1", "--sprint", "7", "--sort", "created"]):
+            _, a, opt = m.parse_argv(["find", *argv])
+            m.cmd_find(c, a, opt)
+        self.assertEqual([x[3]["jql"] for x in calls], [
+            "project = MAE AND (assignee = currentUser() AND statusCategory != Done) ORDER BY priority DESC, created ASC",
+            'project = MAE AND (parent = "MAE-1" AND issuetype = "Epic" AND summary ~ "a\\"b" AND sprint = "7") ORDER BY created DESC'])
+
+    def test_find_needs_a_known_condition(self):
+        c, calls = self._client([])
+        for argv in ([], ["--sort", "priority"], ["--mine", "--sort", "nope"], ["assignee = me"]):
+            _, a, opt = m.parse_argv(["find", *argv])
+            with self.assertRaises(SystemExit):
+                m.cmd_find(c, a, opt)
+        self.assertEqual(calls, [])
+
+    def test_children_hides_jira_json(self):
+        def st(k):
+            return {"status": {"statusCategory": {"key": k}}}
+        links = [{"type": {"name": "Blocks"}, "inwardIssue": {"key": "K-2", "fields": st("done")}},
+                 {"type": {"name": "Blocks"}, "outwardIssue": {"key": "K-3", "fields": st("new")}},
+                 {"type": {"name": "Relates"}, "inwardIssue": {"key": "K-4", "fields": st("new")}}]
+        c, _ = self._client([{"issues": [{"key": "K-1", "fields": {"summary": "s", "labels": ["sdlc-L1"], "issuelinks": links, **st("new"),
+                                                                   "subtasks": [{"key": "K-9", "fields": st("done")}]}}], "isLast": True}])
+        self.assertEqual(m.cmd_children(c, ["K-0"], {}), [
+            {"key": "K-1", "summary": "s", "done": False, "labels": ["sdlc-L1"], "blockers": [{"key": "K-2", "done": True}],
+             "children": [{"key": "K-9", "done": True}]}])
+
+    def test_comment_by_url_only_reads_the_configured_site(self):
+        c, calls = self._client([{"id": "10", "body": "b", "created": "t", "author": {"accountId": "ACC", "displayName": "x"}}])
+        url = "https://x.atlassian.net/browse/K-1?focusedCommentId=10"
+        self.assertEqual(m.comment_by_url(c, url), {"id": "10", "url": url, "body": "b", "created": "t", "author": {"ids": ["acc"], "name": "x"}})
+        for bad in (url.replace("x.atl", "y.atl"), "https://github.com/o/r/pull/1#issuecomment-1"):
+            with self.assertRaises(ValueError):
+                m.comment_by_url(c, bad)
+        self.assertEqual(len(calls), 1)
+
     def test_transition_by_name_resolves_id(self):
         c, calls = self._client([{"transitions": [{"id": "31", "name": "검토 중", "to": {"name": "검토 중"}}]}, {},
                                  {"fields": {"status": {"name": "검토 중"}}}])
@@ -260,6 +299,10 @@ def _cm(cid, body, email=None, account=None, created="2026-12-17T11:00:00.000+09
             "author": {"displayName": "x", "emailAddress": email, "accountId": account or "acc-" + cid}}
 
 
+def _view(cm):
+    return m.jira.comment_view("https://x", "T-1", cm)
+
+
 class AnswersPullTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -322,7 +365,7 @@ class AnswersPullTest(unittest.TestCase):
 
     def _collect(self, body, q=None, **kw):
         approvers = [{"role": "제품 책임자", "login": "po-kim", "jira": "po"}]
-        return m.collect_answers([q or _q("Q-01"), _q("Q-02")], [_cm("20", body, account="po")], approvers, "https://x", "T-1", **kw)
+        return m.collect_answers([q or _q("Q-01"), _q("Q-02")], [_view(_cm("20", body, account="po"))], approvers, **kw)
 
     def test_ask_posts_once_and_records_url(self):
         qs = [{**_q("Q-01"), "via": "session"}, _q("Q-02", "defaultable"), {**_q("Q-03"), "answer": {"choice": "대안"}}]
@@ -376,7 +419,7 @@ class AnswersPullTest(unittest.TestCase):
         pages = {0: [_cm(str(i), "잡담") for i in range(100)], 100: [_cm("999", "ANSWER Q-01 1")]}
         c = m.Client(CREDS)
         c.request = lambda method, path, query: {"comments": pages[query["startAt"]], "total": 101}
-        self.assertEqual(len(m._all_comments(c, "T-1")), 101)
+        self.assertEqual(len(m.jira.comments(c, "T-1")), 101)
 
     def test_comment_rejects_answer_and_delegate_lines(self):
         c, calls = CommandTest._client(self, [])
@@ -398,7 +441,7 @@ class FixesPullTest(unittest.TestCase):
     ME = [{"role": "작업 담당자", "login": "dev", "jira": "me"}]
 
     def pull(self, *comments):
-        return m.collect_fixes(list(comments), self.ME, "https://x", "T-1")
+        return m.collect_fixes([_view(cm) for cm in comments], self.ME, m.jira.comment_refs)
 
     def test_reads_requests_with_continuation_and_mention(self):
         todo, ignored = self.pull(_cm("7", "검증 결과를 봤습니다.\n\n[~accountid:9] FIX 재검증 작업을 넣는다\nAC-12, AC-17\n\nFIX: 30분 미만 예약은 점검하지 않는다\n\n고맙습니다", account="me"))
