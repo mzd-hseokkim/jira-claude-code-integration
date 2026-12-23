@@ -187,9 +187,9 @@ def parse_approver_table(agents_md: str) -> dict[str, list[str]]:
     return table
 
 
-# 승인자 표 칸의 Jira 계정 병기: `@gh-login (jira: <accountId 또는 email>)` (v0.92.0)
-JIRA_ID_RE = re.compile(r"\(\s*jira:\s*([^\s)]+)\s*\)", re.I)
-_LOGIN_JIRA_RE = re.compile(r"@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\s*\(\s*jira:\s*([^\s)]+)\s*\)", re.I)
+# 승인자 표 칸의 Jira 계정 병기: `@gh-login (jira: <accountId 또는 email>)` (v0.92.0). Easy Redmine은 `(easyredmine: <사용자 ID>)`
+JIRA_ID_RE = re.compile(r"\(\s*(?:jira|easyredmine):\s*([^\s)]+)\s*\)", re.I)
+_LOGIN_JIRA_RE = re.compile(r"@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\s*\(\s*(?:jira|easyredmine):\s*([^\s)]+)\s*\)", re.I)
 
 
 def parse_approver_jira(agents_md: str) -> list[dict]:

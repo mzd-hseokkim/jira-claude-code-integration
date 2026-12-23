@@ -21,6 +21,7 @@ Subcommands (MCP 도구 1:1):
     epic-link <KEY> <EPIC-KEY>         Epic 연결 (parent 필드)
     boards [PROJECT]                   애자일 보드 목록
     sprints <BOARD-ID> [active|future|closed]   스프린트 목록
+    active-sprints                     기본 프로젝트의 진행 중인 스프린트 [{id, name, startDate, endDate}]. 보드를 몰라도 되는 형식
     projects                           프로젝트 목록
     link-types                         링크 타입 목록
     attach <KEY> <file> [<file>...] [--artifact]   첨부 업로드. --artifact: 이름을 <KEY>.<파일명>으로 올리고,
@@ -44,6 +45,9 @@ Exit:   0 성공 / 1 HTTP 4xx·5xx (stderr: "jira-cli: <code> <reason> — <hint
 
     config set <url> <username> <token> [project]   워크스페이스 자격증명을 메인 레포 .jira-context.json의 jira 블록에 기록
     config show                        jira 블록 조회 (토큰은 마스킹)
+    config set --pms easyredmine <url> <apiKey|-|@파일> [project]   Easy Redmine 연결(조회만 지원). 키는 `-`(stdin)로 주면 셸 기록에 남지 않는다
+
+PMS: .jira-context.json의 `pms`가 easyredmine이면 `easyredmine` 블록만 쓰고 아래 Jira 자격증명은 찾지 않는다. 없으면 Jira다.
 
 자격증명 조회 순서 (v0.60.0 — 워크스페이스 단위, 정본은 메인 레포 .jira-context.json 한 곳):
     1. .jira-context.json의 `jira` 블록 {url, username, apiToken, project} — cwd → git 메인 레포 루트(`--git-common-dir` 기준;
@@ -79,7 +83,8 @@ def _load_script(name: str):
 
 # PMS마다 다른 코드(REST 경로, 원본 JSON, 본문 형식). 이 파일에는 모든 PMS에 같은 것만 둔다
 jira = _load_script("pms/jira.py")
-PROVIDERS = {"jira": jira}
+easyredmine = _load_script("pms/easyredmine.py")
+PROVIDERS = {"jira": jira, "easyredmine": easyredmine}
 
 
 # ---------------------------------------------------------------- credentials
@@ -133,13 +138,34 @@ def _context_candidates() -> list[str]:
     return [os.path.join(r, ".jira-context.json") for r in roots]
 
 
+def _easyredmine_creds(ctx: dict, path: str) -> dict:
+    e = ctx.get("easyredmine") or {}
+    if not (e.get("url") and e.get("apiKey")):
+        raise SystemExit(f"jira-cli: {path}의 pms가 easyredmine인데 url이나 apiKey가 없다 — "
+                         "`jira-cli.py config set --pms easyredmine <url> <apiKey|-|@파일> [project]` 실행")
+    return {"PMS": "easyredmine", "JIRA_URL": e["url"], "API_KEY": e["apiKey"], "JIRA_DEFAULT_PROJECT": e.get("project"),
+            "KEY_PREFIX": e.get("keyPrefix"), "BODY_FORMAT": e.get("bodyFormat"), "EPIC_TRACKER": e.get("epicTracker")}
+
+
 def _creds_from_context() -> dict | None:
     upd = _load_script("jira-context-update.py")
+    found = []
     for path in _context_candidates():
         try:
-            j = json.loads(upd.read_text(path)).get("jira") or {}
+            found.append((path, json.loads(upd.read_text(path))))
         except (OSError, ValueError):
             continue
+    # pms를 먼저 본다. 다른 PMS로 정한 레포에서는 남아 있는 jira 블록이나 환경변수를 쓰지 않는다
+    for path, ctx in found:
+        pms = ctx.get("pms")
+        if pms == "easyredmine":
+            return _easyredmine_creds(ctx, path)
+        if pms and pms != "jira":
+            raise SystemExit(f"jira-cli: {path}의 pms '{pms}'는 지원하지 않는다 ({', '.join(PROVIDERS)})")
+        if pms:
+            break
+    for path, ctx in found:
+        j = ctx.get("jira") or {}
         if j.get("url") and j.get("username") and j.get("apiToken"):
             return {"JIRA_URL": j["url"], "JIRA_USERNAME": j["username"], "JIRA_API_TOKEN": j["apiToken"],
                     "JIRA_DEFAULT_PROJECT": j.get("project") or os.environ.get("JIRA_DEFAULT_PROJECT")}
@@ -164,15 +190,17 @@ def _ensure_gitignored(root: str) -> bool:
     return True
 
 
-def _write_jira_block(path: str, block: dict) -> None:
-    """context의 jira 블록만 바꾼다. 읽지 못한 파일은 덮어쓰지 않는다 — 큐와 단계 기록이 들어 있다."""
+def _write_jira_block(path: str, block: dict, pms: str = "jira") -> None:
+    """context의 자격증명 블록과 pms만 바꾼다. 읽지 못한 파일은 덮어쓰지 않는다 — 큐와 단계 기록이 들어 있다."""
     upd = _load_script("jira-context-update.py")
     with upd.file_lock(upd.lock_file(path)):
         try:
             ctx = upd.read_ctx(path) if os.path.exists(path) else {}
         except upd.ContextError as e:
             raise SystemExit(f"jira-cli: {e}")
-        ctx["jira"] = block
+        ctx[pms] = block
+        if pms != "jira" or "pms" in ctx:
+            ctx["pms"] = pms
         upd.write_ctx(path, ctx)
 
 
@@ -244,7 +272,8 @@ RETRY_DELAYS = (1, 4)   # 초. 일시적인 오류면 이 간격으로 다시 �
 class Client:
     def __init__(self, creds: dict):
         self.base = creds["JIRA_URL"].rstrip("/")
-        self.pms = jira
+        self.pms = PROVIDERS[creds.get("PMS") or "jira"]
+        self.conf = creds
         self.headers = {**self.pms.auth_headers(creds), "Accept": "application/json"}
         self.default_project = creds.get("JIRA_DEFAULT_PROJECT")
 
@@ -264,6 +293,9 @@ class Client:
             headers.update(extra_headers)
         for delay in (*RETRY_DELAYS, None):
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
+            for name in getattr(self.pms, "SECRET_HEADERS", ()):
+                req.remove_header(name.capitalize())
+                req.add_unredirected_header(name, headers[name])
             try:
                 return self._send(req, binary)
             except JiraError as e:
@@ -282,11 +314,18 @@ class Client:
                 if binary:
                     return resp.read()
                 text = resp.read().decode("utf-8")
-                return json.loads(text) if text.strip() else {}
+                try:
+                    return json.loads(text) if text.strip() else {}
+                except ValueError:
+                    raise SystemExit("jira-cli: 응답이 JSON이 아니다 — 주소를 확인한다 (로그인 화면으로 넘어갔을 수 있다)") from None
         except urllib.error.HTTPError as e:
             err = JiraError(e.code, e.reason, e.read().decode("utf-8", "replace"))
             wait = (e.headers.get("Retry-After") or "") if e.headers else ""
             err.retry_after = min(int(wait), 30) if wait.isdigit() else 0
+            reset = (e.headers.get("RateLimit-Reset") or "") if e.headers else ""
+            if not wait and reset.isdigit():   # 남은 초 또는 시각(epoch)
+                left = int(reset) - int(time.time()) if int(reset) > 10**9 else int(reset)
+                err.retry_after = max(0, min(left, 60))
             raise err from None
 
 
@@ -674,6 +713,10 @@ def cmd_sprints(c: Client, a: list[str], opt: dict):
     return c.pms.sprints(c, _arg(a, 0, "BOARD-ID"), a[1] if len(a) > 1 else "active")
 
 
+def cmd_active_sprints(c: Client, a: list[str], opt: dict):
+    return c.pms.active_sprints(c)
+
+
 def cmd_projects(c: Client, a: list[str], opt: dict):
     return c.pms.projects(c)
 
@@ -711,6 +754,21 @@ def cmd_download(c: Client, a: list[str], opt: dict):
     return [c.pms.download(c, aid, out_dir) for aid in ids]
 
 
+def _config_easyredmine(sub: str, a: list[str], path: str, old: dict, root: str) -> dict:
+    if sub == "show":
+        return {"path": path, "pms": "easyredmine", **{k: v for k, v in old.items() if k != "apiKey"},
+                "apiKey": "set" if old.get("apiKey") else None}
+    if sub != "set":
+        raise SystemExit("jira-cli: config <set|show>")
+    url, key = _arg(a, 1, "url").rstrip("/"), _read_text_arg(_arg(a, 2, "apiKey|-|@파일")).strip()
+    if not re.match(r"https?://", url) or not re.fullmatch(r"\S+", key):
+        raise SystemExit("jira-cli: url은 http(s)로 시작하고 apiKey는 빈칸 없는 한 줄이어야 한다")
+    block = {"keyPrefix": "RM", "bodyFormat": "html", **old, "url": url, "apiKey": key, "project": a[3] if len(a) > 3 else old.get("project")}
+    added = _ensure_gitignored(root)   # 키를 쓰기 전에
+    _write_jira_block(path, block, "easyredmine")
+    return {"path": path, "pms": "easyredmine", "url": url, "project": block["project"], "gitignored": True, "gitignoreUpdated": added}
+
+
 def cmd_config(c, a: list[str], opt: dict):
     sub = _arg(a, 0, "set|show")
     root = _git_main_root() or _git_toplevel() or os.getcwd()
@@ -720,6 +778,11 @@ def cmd_config(c, a: list[str], opt: dict):
             ctx = json.load(f)
     except (OSError, ValueError):
         ctx = {}
+    pms = opt.get("pms") or (ctx.get("pms") if sub == "show" else None) or "jira"
+    if pms not in PROVIDERS:
+        raise SystemExit(f"jira-cli: --pms는 {', '.join(PROVIDERS)} 중 하나다")
+    if pms == "easyredmine":
+        return _config_easyredmine(sub, a, path, ctx.get("easyredmine") or {}, root)
     if sub == "show":
         j = ctx.get("jira") or {}
         tok = j.get("apiToken") or ""
@@ -740,7 +803,7 @@ COMMANDS = {
     "get": cmd_get, "search": cmd_search, "find": cmd_find, "children": cmd_children, "comment": cmd_comment, "transitions": cmd_transitions,
     "transition": cmd_transition, "whoami": cmd_whoami, "assign": cmd_assign, "update": cmd_update,
     "create": cmd_create, "link": cmd_link, "epic-link": cmd_epic_link, "boards": cmd_boards,
-    "sprints": cmd_sprints, "projects": cmd_projects, "link-types": cmd_link_types, "attach": cmd_attach,
+    "sprints": cmd_sprints, "active-sprints": cmd_active_sprints, "projects": cmd_projects, "link-types": cmd_link_types, "attach": cmd_attach,
     "download": cmd_download, "config": cmd_config, "answers": cmd_answers, "fixes": cmd_fixes,
 }
 
@@ -765,7 +828,7 @@ def parse_argv(argv: list[str]) -> tuple[str, list[str], dict]:
     for tok in it:
         if tok in ("--raw", "--artifact", "--all", "--mine", "--open"):
             opt[tok[2:]] = True
-        elif tok in ("--fields", "--limit", "--ctx", "--parent", "--type", "--text", "--sprint", "--sort"):
+        elif tok in ("--fields", "--limit", "--ctx", "--parent", "--type", "--text", "--sprint", "--sort", "--pms"):
             opt[tok[2:]] = next(it, None)
         elif tok.startswith("--"):
             raise SystemExit(f"jira-cli: 알 수 없는 옵션 {tok}")
@@ -793,7 +856,9 @@ def main(argv: list[str]) -> int:
         detail = ""
         try:
             j = json.loads(e.body)
-            detail = "; ".join((j.get("errorMessages") or []) + [f"{k}: {v}" for k, v in (j.get("errors") or {}).items()])
+            errors = j.get("errors") or {}
+            detail = "; ".join((j.get("errorMessages") or []) + (
+                [f"{k}: {v}" for k, v in errors.items()] if isinstance(errors, dict) else [str(x) for x in errors]))
         except ValueError:
             detail = e.body[:200]
         print(f"jira-cli: {e.code} {e.reason} — {hint} {detail}".rstrip(), file=sys.stderr)

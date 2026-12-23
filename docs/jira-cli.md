@@ -23,6 +23,14 @@ $ python3 scripts/jira-cli.py config show
 {"url":"https://example.atlassian.net","username":"myid@example.com","apiToken":"ATAT…5AA9","project":null}
 ```
 
+### Easy Redmine (조회만, experimental)
+
+```
+$ python3 scripts/jira-cli.py config set --pms easyredmine https://pm.example.com - myproject   # 키는 stdin으로 준다
+```
+
+`.jira-context.json`의 `pms`를 `easyredmine`으로 바꾸고 `easyredmine` 블록 `{url, apiKey, project, keyPrefix, bodyFormat}`에 적는다. 유형 이름이 Epic이 아니면 `epicTracker`를 더한다. 이때 `jira` 블록과 `JIRA_*` 환경변수는 쓰지 않는다. 키는 `RM-1234`이고 `#1234`와 이슈 URL도 받는다. `search`·`boards`·`sprints`와 쓰기 명령은 오류로 끝난다. 비공개 메모는 읽지 않는다. 설계는 `tasks/pms-adapter-design.md`.
+
 토큰은 어떤 서브커맨드 출력에도 나오지 않는다. 스킬은 `jira` 블록을 인용·출력하지 않는다.
 
 ## 서브커맨드
@@ -44,6 +52,7 @@ $ python3 scripts/jira-cli.py config show
 | `epic-link` | `<KEY> <EPIC>` | parent 필드 설정 |
 | `boards` | `[PROJECT]` | `[{id, name, type}]` |
 | `sprints` | `<BOARD-ID> [active\|future\|closed]` | `[{id, name, state, startDate, endDate}]` |
+| `active-sprints` | — | `[{id, name, startDate, endDate}]` — 기본 프로젝트의 진행 중인 스프린트 |
 | `projects` | — | `[{key, name, type}]` |
 | `link-types` | — | `[{name, inward, outward}]` |
 | `attach` | `<KEY> <file>...` | `[{file, id}]` |

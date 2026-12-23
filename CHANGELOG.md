@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-23
+
+### Added
+- (experimental) `jira-cli.py`가 Easy Redmine을 조회할 수 있다. `config set --pms easyredmine <url> <apiKey|-|@파일> [project]`로 연결하면 `get`·`find`·`children`·`transitions`·`whoami`·`projects`·`download`와 답·수정 요청 읽기가 `RM-1234` 키로 동작한다. 코멘트 쓰기와 상태 변경 등은 아직 지원하지 않고 오류로 끝난다. 스킬도 아직 Jira 기준이다. API 문서를 본뜬 가짜 응답으로만 확인했고 실제 Easy Redmine에 요청한 기록은 없다.
+- `jira-cli.py active-sprints`: 보드를 고르지 않고 기본 프로젝트의 진행 중인 스프린트를 찾는다.
+- `AGENTS.md` 승인자 표에 `(easyredmine: <사용자 ID>)`를 적을 수 있다.
+
+### Fixed
+- 서버가 JSON이 아닌 응답(로그인 화면 등)을 주면 `jira-cli.py`가 Python 오류를 그대로 출력했다. 이제 주소를 확인하라고 알린다.
+
 ## [0.103.0] - 2026-12-23
 
 ### Added

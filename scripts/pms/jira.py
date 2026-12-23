@@ -316,6 +316,23 @@ def sprints(c, board: str, state: str) -> list[dict]:
              "startDate": s.get("startDate"), "endDate": s.get("endDate")} for s in d.get("values") or []]
 
 
+def active_sprints(c) -> list[dict]:
+    """기본 프로젝트의 보드들에서 진행 중인 스프린트. 스프린트가 없는 보드(Kanban)는 건너뛴다."""
+    found = {}
+    for b in boards(c, c.default_project):
+        if b["type"] == "kanban":
+            continue
+        try:
+            rows = sprints(c, b["id"], "active")
+        except Exception as e:
+            if getattr(e, "code", None) != 400:   # 400: 스프린트를 켜지 않은 보드
+                raise
+            continue
+        for s in rows:
+            found.setdefault(s["id"], {k: s[k] for k in ("id", "name", "startDate", "endDate")})
+    return list(found.values())
+
+
 # ---------------------------------------------------------------- 첨부
 
 def own_attachments(c, key: str) -> list[dict]:
