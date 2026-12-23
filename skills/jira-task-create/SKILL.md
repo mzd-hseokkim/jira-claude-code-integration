@@ -111,7 +111,7 @@ Epic 연결 여부, Labels, Components, Assignee를 배치 질문.
 **`epicScope`가 있으면 Epic 연결 질문과 아래 선택 서브 플로우를 통째로 skip한다** — 이미 정해진 값이므로 다시 묻지 않는다. 다른 Epic으로 바꾸려면 `/jira-task epic set <키>`.
 
 **Epic 선택 서브 플로우** (사용자가 "기존 에픽 선택"한 경우):
-1. `python3 "<scripts>/jira-cli.py" search "issuetype = Epic AND status != Done ORDER BY created DESC" --limit 10` (`JIRA_DEFAULT_PROJECT`가 없으면 `project = <PROJECT_KEY> AND`를 앞에 붙인다)
+1. `python3 "<scripts>/jira-cli.py" find --type Epic --open --sort created --limit 10` (기본 프로젝트가 없으면 `--project <PROJECT_KEY>`를 붙인다)
 2. 상위 10개 테이블 표시 후 `AskUserQuestion`으로 에픽 키 선택
 
 ### Step 3: Decide Sub-task Split (스킬 자동 판단)
@@ -212,7 +212,7 @@ import 모드는 Step 3/4의 분해 판단을 건너뛰고, default 모드는 �
 
 **Import 모드 (`--from-requirements`):**
 
-Preview 출력 **직전**에 모든 노드 summary를 일괄 JQL(`jira-cli.py search "summary ~ …"`)로 중복 검사. 일치 시 `## Duplicate Warning` 블록 포함.
+Preview 출력 **직전**에 노드마다 summary를 `jira-cli.py find --text "<summary>" --limit 5`로 중복 검사. 일치 시 `## Duplicate Warning` 블록 포함.
 
 `breakdownShape`(`single` | `story` | `tree`)을 Preview 상단에 1줄로 명시한다.
 
@@ -258,7 +258,7 @@ Epic을 중첩 생성하지 않는다 — Jira가 Epic 아래 Epic을 제대로 
 
 **6-1. 상위 이슈 생성 (default 또는 import single/tree에서 호출)**
 
-이슈 1건당 JSON 1개를 scratchpad 파일로 쓰고 `python3 "<scripts>/jira-cli.py" create @<파일>` 호출. 키: `project`/`summary`/`issuetype`/`description`(markdown)/`parent`/`labels`/`priority`/`assignee`. import 모드의 description은 6-1/6-1b/6-3 모두 `Requirements:` 출처 줄로 끝난다 (`from-requirements-mode.md` "요구사항 문서 ↔ 티켓 연결"). Epic 연결은 `"parent": "<EPIC-KEY>"`. priority 기본값은 `Medium` (`from-requirements-mode.md` Step 1.5-5의 추출 규칙과 동일). 출력 `{"key","id"}`의 `key`를 누적한다.
+이슈 1건당 JSON 1개를 scratchpad 파일로 쓰고 `python3 "<scripts>/jira-cli.py" create @<파일>` 호출. 키: `project`/`summary`/`issuetype`/`description`(markdown)/`parent`/`labels`/`priority`/`assignee`. import 모드의 description은 6-1/6-1b/6-3 모두 `Requirements:` 출처 줄로 끝난다 (`from-requirements-mode.md` "요구사항 문서 ↔ 티켓 연결"). Epic 연결은 `"parent": "<EPIC-KEY>"`. priority 기본값은 `Medium` (`from-requirements-mode.md` Step 1.5-5의 추출 규칙과 동일). 출력 `{"key","id"}`의 `key`를 누적한다. `warnings`가 있으면 결과에 그대로 알린다(이슈는 만들어졌으므로 다시 만들지 않는다).
 
 폴백 규칙은 호출 모드별로 발동 케이스가 다르다 — `from-requirements-mode.md`의 Tree→Issue Mapping 표가 단일 진실. 본 절은 요약만 둔다:
 
@@ -310,7 +310,7 @@ Epic을 중첩 생성하지 않는다 — Jira가 Epic 아래 Epic을 제대로 
 ─────────────────────────────────────────
 ✅ Create Complete
 
-**Parent Issue**: <JIRA_URL>/browse/PROJ-NEW — <summary>  [Type, Priority]
+**Parent Issue**: <`jira-cli.py url PROJ-NEW`의 url> — <summary>  [Type, Priority]
 **Sub-tasks** (N개): 각 이슈 키 + summary + 병렬/블록 표시
 **Links 등록**: Blocks 링크 M개
 

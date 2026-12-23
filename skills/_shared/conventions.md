@@ -16,6 +16,8 @@
 2. 현재 디렉터리 이름이 `[A-Z]+-\d+`
 3. `.jira-context.json`의 `taskId`
 
+Easy Redmine 이슈는 `RM-1234`로 쓴다. 사용자가 `#1234`나 이슈 URL을 주면 `RM-1234`로 바꿔 모든 명령·브랜치·파일에 쓴다.
+
 ## Cache-First Fetch
 
 context `cachedIssue.key === <TASK-ID>`이고 `fetchedAt`이 있으면 그 값을 쓰고 `jira-cli.py get`을 생략한다. 없으면 `get <KEY> --fields subtasks,issuelinks > <임시 파일>` 후 `jira-context-update.py <KEY> - - <worktree ctx> --cache-issue <임시 파일>`로 저장한다. JSON을 직접 편집하지 않는다.
@@ -46,7 +48,11 @@ test-write·impl·fix가 바꾼 파일에 lint를 돌릴 때 명령은 이 순�
 
 ## 프로젝트 스코핑
 
-`JIRA_DEFAULT_PROJECT`가 있으면 모든 JQL에 `project = <값>` 조건이 들어간다(`jira-cli.py search`가 자동 삽입).
+기본 프로젝트(`JIRA_DEFAULT_PROJECT` 또는 설정의 `project`)가 있으면 모든 검색에 그 프로젝트 조건이 들어간다(`jira-cli.py`의 `find`·`search`가 자동으로 넣는다). 스킬은 `find`를 쓴다. JQL(`search`)은 Jira에서만 되고, 사용자가 JQL로 물을 때만 쓴다.
+
+## PMS
+
+이슈는 Jira나 Easy Redmine에 있다(`.jira-context.json`의 `pms`). 차이는 `jira-cli.py`가 처리하므로 스킬은 구분하지 않는다. 이 문서들의 "Jira"는 설정된 PMS를 뜻한다. 지원하지 않는 기능은 `jira-cli.py`가 오류로 알린다 — 다른 방법으로 우회하지 않고 사용자에게 알린다.
 
 ## harness 차이
 

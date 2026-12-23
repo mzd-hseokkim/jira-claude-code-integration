@@ -88,14 +88,12 @@ python3 "<scripts>/sdlc-gate.py" prior-prs <TASK-ID>   # {"reopened": bool, "prs
 ### Step 2: Transition to "In Progress"
 
 ```bash
-python3 "<scripts>/jira-cli.py" transitions <TASK-ID>          # [{id,name,to}] — "In Progress"/"진행 중" 류를 고른다
-python3 "<scripts>/jira-cli.py" transition <TASK-ID> "<id>"    # 출력 {"key","status"} = 전이 후 실제 상태 (재조회 불필요)
+python3 "<scripts>/jira-cli.py" transition <TASK-ID> @progress    # 출력 {"key","status"} = 전이 후 실제 상태 (재조회 불필요)
 ```
 
 `transition` 출력의 `status`가 곧 `<fresh-jira-status>`다 (Step 6에 그대로 전달). 코멘트는 전이에 섞지 않고 Step 5에서 별도로 올린다.
 
-If the transition fails, the issue may already be in progress or the transition name differs.
-In that case, inform the user of the current status and continue with the remaining steps.
+실패하면 오류에 나온 목록에서 진행 중에 해당하는 id를 골라 한 번 더 실행한다. 고를 것이 없으면 현재 상태를 알리고 다음 단계로 간다.
 
 ### Step 3: Create Feature Branch / Worktree (fresh mode only)
 

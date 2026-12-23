@@ -29,7 +29,7 @@ $ python3 scripts/jira-cli.py config show
 $ python3 scripts/jira-cli.py config set --pms easyredmine https://pm.example.com - myproject   # 키는 stdin으로 준다
 ```
 
-`.jira-context.json`의 `pms`를 `easyredmine`으로 바꾸고 `easyredmine` 블록 `{url, apiKey, project, keyPrefix, bodyFormat}`에 적는다. 유형·우선순위 이름이 Jira와 다르면 대응표를 더한다: `"trackers": {"Epic": "일감"}`, `"priorities": {"High": "상"}`. 이때 `jira` 블록과 `JIRA_*` 환경변수는 쓰지 않는다. 키는 `RM-1234`이고 `#1234`와 이슈 URL도 받는다. `search`·`boards`·`sprints`는 오류로 끝난다. 태그를 저장하지 않는 인스턴스에서 라벨을 쓰면 `update`는 오류로, `create`는 `warnings`로 알린다. 같은 이름의 첨부는 새 버전으로 쌓인다. 비공개 메모는 읽지 않는다. 설계는 `tasks/pms-adapter-design.md`.
+`.jira-context.json`의 `pms`를 `easyredmine`으로 바꾸고 `easyredmine` 블록 `{url, apiKey, project, keyPrefix, bodyFormat}`에 적는다. 기본 프로젝트는 `config project <key>`, 이름 대응은 `config options`로 보고 `config map '{"trackers": {"Epic": "일감"}, "priorities": {"High": "상"}, "statuses": {"review": "검토중"}}'`로 정한다. 이때 `jira` 블록과 `JIRA_*` 환경변수는 쓰지 않는다. 키는 `RM-1234`이고 `#1234`와 이슈 URL도 받는다. `search`·`boards`·`sprints`는 오류로 끝난다. 태그를 저장하지 않는 인스턴스에서 라벨을 쓰면 `update`는 오류로, `create`는 `warnings`로 알린다. 같은 이름의 첨부는 새 버전으로 쌓인다. 비공개 메모는 읽지 않는다. 설계는 `tasks/pms-adapter-design.md`.
 
 토큰은 어떤 서브커맨드 출력에도 나오지 않는다. 스킬은 `jira` 블록을 인용·출력하지 않는다.
 
@@ -39,11 +39,12 @@ $ python3 scripts/jira-cli.py config set --pms easyredmine https://pm.example.co
 |---|---|---|
 | `get` | `<KEY>` | `{key, summary, status, issuetype, priority, assignee, parent, labels, description, attachments[{id, filename, mimeType, size}]}` |
 | `search` | `"<JQL>" [--limit N]` | `[{key, summary, status, issuetype, priority, assignee, parent, labels}]` — `project`가 설정돼 있고 JQL에 project 조건이 없으면 자동 삽입 |
-| `find` | `[--mine] [--open] [--parent KEY] [--type T] [--text 글] [--sprint ID] [--sort priority\|created\|status] [--limit N]` | `search`와 같은 목록 — JQL 없이 조건을 모두 만족하는 이슈 |
+| `find` | `[--mine] [--open] [--parent KEY] [--type T] [--text 글] [--sprint ID] [--sort priority\|created\|status] [--project P] [--limit N]` | `search`와 같은 목록 — JQL 없이 조건을 모두 만족하는 이슈 |
 | `children` | `<KEY>` | `[{key, summary, done, labels, blockers[{key, done}], children[{key, done}]}]` — 끝난 하위작업도 포함 |
 | `comment` | `<KEY> <markdown \| - \| @file>` | `{id, created}` — markdown→wiki 변환 (제목·굵게·인라인/블록 코드·불릿·번호·표·링크·구분선) |
 | `transitions` | `<KEY>` | `[{id, name, to}]` |
-| `transition` | `<KEY> <id \| 상태명>` | `{key, status}` — 전이 후 재조회한 실제 상태 (별도 fresh fetch 불필요) |
+| `url` | `<KEY>` | `{key, url}` |
+| `transition` | `<KEY> <id \| 상태명 \| @progress \| @review \| @done>` | `{key, status}` — 전이 후 재조회한 실제 상태 (별도 fresh fetch 불필요) |
 | `whoami` | — | `{accountId, displayName, email}` |
 | `assign` | `<KEY> [accountId \| me]` | `{key, assignee}` |
 | `update` | `<KEY> '<fields json>'` | `{key, updated: [필드명]}` — `description`은 markdown으로 주면 변환 |
@@ -52,7 +53,7 @@ $ python3 scripts/jira-cli.py config set --pms easyredmine https://pm.example.co
 | `epic-link` | `<KEY> <EPIC>` | parent 필드 설정 |
 | `boards` | `[PROJECT]` | `[{id, name, type}]` |
 | `sprints` | `<BOARD-ID> [active\|future\|closed]` | `[{id, name, state, startDate, endDate}]` |
-| `active-sprints` | — | `[{id, name, startDate, endDate}]` — 기본 프로젝트의 진행 중인 스프린트 |
+| `active-sprints` | `[--project P]` | `[{id, name, startDate, endDate}]` — 기본 프로젝트의 진행 중인 스프린트 |
 | `projects` | — | `[{key, name, type}]` |
 | `link-types` | — | `[{name, inward, outward}]` |
 | `attach` | `<KEY> <file>...` | `[{file, id}]` |

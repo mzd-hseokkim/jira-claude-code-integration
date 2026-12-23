@@ -13,17 +13,17 @@ python3 "<scripts>/jira-cli.py" get <ISSUE-KEY>
 ## 1-B-2. 하위작업 조회
 
 ```bash
-python3 "<scripts>/jira-cli.py" search "parent = <ISSUE-KEY> AND status NOT IN (Done, Closed) ORDER BY priority DESC, created ASC" --limit 50
+python3 "<scripts>/jira-cli.py" find --parent <ISSUE-KEY> --open --limit 50
 ```
 
 하위작업이 없으면 사용자에게 알리고 종료.
 
 ## 1-B-3. 의존성 분석 및 착수 가능 작업 선별
 
-각 하위작업에 대해 issue links를 분석한다:
+`python3 "<scripts>/jira-cli.py" children <ISSUE-KEY>`를 1회 실행해 하위작업마다 `blockers[{key, done}]`를 본다:
 
-- `python3 "<scripts>/jira-cli.py" get <SUBTASK-KEY> --fields issuelinks`로 각 하위작업의 상세 정보(issuelinks 포함) 조회 (issuelinks는 기본 압축 필드 밖이므로 `--fields` 필수)
-- `is blocked by` (inward) 관계의 링크된 이슈가 **미완료**(status가 Done/Closed가 아닌) 상태이면 해당 작업은 **blocked**로 분류
+- 볼 권한이 없는 하위작업이 있다는 오류면(Easy Redmine) 그 이슈들을 사용자에게 알리고, 1-B-2의 하위작업마다 `get <KEY> --fields issuelinks`로 `is blocked by`를 본다
+- `done`이 `false`인 블로커가 있으면 해당 작업은 **blocked**로 분류
 - 블로커가 없거나 모든 블로커가 완료된 작업만 **착수 가능**으로 선별
 
 결과를 사용자에게 표시:

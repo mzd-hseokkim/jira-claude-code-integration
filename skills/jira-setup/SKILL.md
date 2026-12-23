@@ -40,10 +40,12 @@ python3가 없으면 설치 안내 후 중단. git 레포가 아니면 "플러�
 python3 "<scripts>/jira-cli.py" config show
 ```
 
-- `url`·`username`·`apiToken`(마스킹)이 모두 있으면 → 사용자에게 선택: **연결 테스트만** / **재설정** / 취소.
+- `url`·`username`·`apiToken`(마스킹)이 모두 있으면(Easy Redmine은 `url`·`apiKey`) → 사용자에게 선택: **연결 테스트만** / **재설정** / 취소.
 - 없으면 → `python3 "<scripts>/jira-cli.py" whoami`를 한 번 실행해 본다. jira-cli는 환경변수·레거시 MCP 설정(`.mcp.json`, `~/.claude.json`, settings)에서 자격증명을 찾으면 **자동으로 `jira` 블록에 기입**하므로(stderr에 "기입함" 안내), 성공하면 Step 4로 바로 간다. 실패하면 Step 3.
 
 ## Step 3: 자격증명 수집
+
+먼저 `AskUserQuestion`으로 이슈를 관리하는 곳을 묻는다: `Jira` / `Easy Redmine (Easy8)`. Easy Redmine이면 `refs/easyredmine.md`를 Read해 따르고 Step 5로 간다.
 
 `AskUserQuestion`으로 수집 (토큰 입력은 사용자가 직접 — 위자드가 값을 되풀이해 출력하지 않는다):
 
@@ -52,7 +54,7 @@ python3 "<scripts>/jira-cli.py" config show
 | Jira URL | ✓ | `https://your-domain.atlassian.net` (끝 `/` 없이) |
 | 계정 이메일 | ✓ | Atlassian 계정 |
 | API 토큰 | ✓ | https://id.atlassian.com/manage-profile/security/api-tokens |
-| 기본 프로젝트 키 | | 설정하면 모든 JQL에 `project =`가 자동 삽입되고 `create`가 프로젝트를 묻지 않는다 |
+| 기본 프로젝트 키 | | 설정하면 모든 검색에 이 프로젝트 조건이 들어가고 `create`가 프로젝트를 묻지 않는다 |
 
 기록:
 
@@ -75,7 +77,7 @@ python3 "<scripts>/jira-cli.py" whoami
 | `jira-cli: 404` | URL 오류 (도메인·끝 슬래시) |
 | `jira-cli: 네트워크 오류` | URL 도달 불가 — VPN/프록시 확인 |
 
-기본 프로젝트를 설정했으면 `python3 "<scripts>/jira-cli.py" search "assignee = currentUser()" --limit 1`로 프로젝트 접근도 확인한다.
+기본 프로젝트를 설정했으면 `python3 "<scripts>/jira-cli.py" find --mine --limit 1`로 프로젝트 접근도 확인한다.
 
 ## Step 5: Workflow 실행 디렉터리 등록
 
@@ -111,7 +113,7 @@ claude mcp add atlassian \
 - 워크스페이스: <메인 레포 경로>
 - Jira: <url> (<displayName>)
 - 기본 프로젝트: <PROJECT | 없음>
-- 자격증명 저장: .jira-context.json `jira` 블록 (gitignore ✓)
+- 자격증명 저장: .jira-context.json `jira` 또는 `easyredmine` 블록 (gitignore ✓)
 - Workflow 디렉터리: <등록됨 | 이미 등록됨 | 등록 실패 — auto 사용 시 재시도>
 - MCP 서버: <등록됨 | 미등록 (플러그인 동작에 불필요)>
 

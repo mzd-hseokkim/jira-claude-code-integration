@@ -7,12 +7,14 @@ Usage:
 Subcommands (MCP 도구 1:1):
     get <KEY>                          이슈 조회 (압축: key/summary/status/issuetype/priority/assignee/parent/labels/description/attachments)
     search "<JQL>" [--limit N]         이슈 검색 (압축 목록). JIRA_DEFAULT_PROJECT가 있고 JQL에 project 조건이 없으면 자동 삽입
-    find [--mine] [--open] [--parent KEY] [--type T] [--text 글] [--sprint ID] [--sort priority|created|status] [--limit N]
+    find [--mine] [--open] [--parent KEY] [--type T] [--text 글] [--sprint ID] [--sort priority|created|status] [--project P] [--limit N]
                                        조건으로 검색 (압축 목록, 조건은 모두 AND). JQL을 모르는 PMS에서도 쓸 수 있는 형식
     children <KEY>                     하위작업 전부 [{key, summary, done, labels, blockers: [{key, done}], children: [{key, done}]}]
     comment <KEY> <markdown|-|@file>   코멘트 추가 (markdown → wiki markup 변환, v2 API)
     transitions <KEY>                  가능한 전이 목록 [{id,name}]
-    transition <KEY> <id|name>         상태 전이 (name도 허용 — transitions에서 매칭)
+    transition <KEY> <id|name|@progress|@review|@done>   상태 전이 (name도 허용 — transitions에서 매칭).
+                                       @역할은 진행 중·검토 중·완료에 해당하는 상태를 찾고, 이미 그 상태면 그대로 둔다
+    url <KEY>                          이슈의 웹 주소 {key, url}
     whoami                             {accountId, displayName, email}
     assign <KEY> [accountId|me]        담당자 지정 (기본 me)
     update <KEY> '<fields json>'       fields 부분 갱신 (예: '{"labels":["x"]}', '{"parent":{"key":"MAE-1"}}')
@@ -21,7 +23,7 @@ Subcommands (MCP 도구 1:1):
     epic-link <KEY> <EPIC-KEY>         Epic 연결 (parent 필드)
     boards [PROJECT]                   애자일 보드 목록
     sprints <BOARD-ID> [active|future|closed]   스프린트 목록
-    active-sprints                     기본 프로젝트의 진행 중인 스프린트 [{id, name, startDate, endDate}]. 보드를 몰라도 되는 형식
+    active-sprints [--project P]       기본 프로젝트의 진행 중인 스프린트 [{id, name, startDate, endDate}]. 보드를 몰라도 되는 형식
     projects                           프로젝트 목록
     link-types                         링크 타입 목록
     attach <KEY> <file> [<file>...] [--artifact]   첨부 업로드. --artifact: 이름을 <KEY>.<파일명>으로 올리고,
@@ -46,6 +48,10 @@ Exit:   0 성공 / 1 HTTP 4xx·5xx (stderr: "jira-cli: <code> <reason> — <hint
     config set <url> <username> <token> [project]   워크스페이스 자격증명을 메인 레포 .jira-context.json의 jira 블록에 기록
     config show                        jira 블록 조회 (토큰은 마스킹)
     config set --pms easyredmine <url> <apiKey|-|@파일> [project]   Easy Redmine 연결. 키는 `-`(stdin)로 주면 셸 기록에 남지 않는다
+    config project <key>               (Easy Redmine) 기본 프로젝트. key는 projects 출력의 key
+    config options                     (Easy Redmine) 이 인스턴스의 유형·우선순위·상태 이름
+    config map '<json>'                (Easy Redmine) Jira 이름·상태 역할 → 이 인스턴스의 이름.
+                                       예: {"trackers": {"Epic": "일감"}, "priorities": {"High": "상"}, "statuses": {"review": "검토중"}}
 
 PMS: .jira-context.json의 `pms`가 easyredmine이면 `easyredmine` 블록만 쓰고 아래 Jira 자격증명은 찾지 않는다. 없으면 Jira다.
 
@@ -144,7 +150,7 @@ def _easyredmine_creds(ctx: dict, path: str) -> dict:
         raise SystemExit(f"jira-cli: {path}의 pms가 easyredmine인데 url이나 apiKey가 없다 — "
                          "`jira-cli.py config set --pms easyredmine <url> <apiKey|-|@파일> [project]` 실행")
     return {"PMS": "easyredmine", "JIRA_URL": e["url"], "API_KEY": e["apiKey"], "JIRA_DEFAULT_PROJECT": e.get("project"),
-            "KEY_PREFIX": e.get("keyPrefix"), "BODY_FORMAT": e.get("bodyFormat"), "TRACKERS": e.get("trackers"), "PRIORITIES": e.get("priorities")}
+            "KEY_PREFIX": e.get("keyPrefix"), "BODY_FORMAT": e.get("bodyFormat"), "TRACKERS": e.get("trackers"), "PRIORITIES": e.get("priorities"), "STATUSES": e.get("statuses")}
 
 
 def _creds_from_context() -> dict | None:
@@ -350,6 +356,7 @@ def cmd_find(c: Client, a: list[str], opt: dict):
     cond = {k: opt.get(k) for k in ("mine", "open", "parent", "type", "text", "sprint")}
     if not any(cond.values()):
         raise SystemExit("jira-cli: find에 조건이 없다 (--mine, --open, --parent, --type, --text, --sprint)")
+    c.default_project = opt.get("project") or c.default_project
     return c.pms.find(c, {**cond, "sort": opt.get("sort")}, int(opt.get("limit") or 20))
 
 
@@ -535,7 +542,7 @@ def comment_by_url(c: Client, url: str) -> dict:
     return c.pms.comment_by_url(c, url)
 
 
-def questions_comment(questions: list[dict], logins: list[str]) -> str:
+def questions_comment(questions: list[dict], logins: list[str], account: str = "(jira: <accountId>)") -> str:
     out = ["## Questions Pending", "", "정할 것이 있어 작업을 멈췄습니다. 답이 모이면 이어서 진행합니다.", ""]
     for q in questions:
         first, *rest = str(q.get("text")).splitlines()
@@ -550,7 +557,7 @@ def questions_comment(questions: list[dict], logins: list[str]) -> str:
         out.append("")
         out.append("defaultable 질문을 모두 제안대로 진행해도 되면 `DELEGATE defaultable` 한 줄만 남겨도 됩니다.")
     out += ["", f"답할 사람: {', '.join('@' + x for x in logins)}" if logins else
-            "답할 사람의 Jira 계정을 알 수 없습니다. AGENTS.md 승인자 표의 계정 옆에 `(jira: <accountId>)`를 적어 base 브랜치에 머지해 주세요."]
+            f"답할 사람의 Jira 계정을 알 수 없습니다. AGENTS.md 승인자 표의 계정 옆에 `{account}`를 적어 base 브랜치에 머지해 주세요."]
     return "\n".join(out)
 
 
@@ -564,7 +571,7 @@ def ask_questions(c: Client, key: str, ctx_file: str, ctx: dict, include_session
     can = gate.answerers(ctx, agents_md)
     mapped = [gate.current_login(), *(x["login"] for x in gate.parse_approver_jira(agents_md))]
     who = sorted({x for q in todo for x in can(q)} & set(mapped))
-    made = cmd_comment(c, [key, questions_comment(todo, who)], {})
+    made = cmd_comment(c, [key, questions_comment(todo, who, c.pms.ACCOUNT_FORMAT)], {})
     url = c.pms.comment_url(c.base, key, made["id"])
     upd = _load_script("jira-context-update.py")
     upd.update_context(ctx_file, key, "-", "-", upd._now_utc_iso(),
@@ -657,8 +664,30 @@ def cmd_transitions(c: Client, a: list[str], opt: dict):
     return c.pms.transitions(c, _arg(a, 0, "KEY"))
 
 
+# 스킬은 상태 이름 대신 역할로 옮긴다. 이름이 다르면 설정의 statuses(Easy Redmine)나 id로 정한다
+STATUS_ROLES = {"progress": r"in progress|진행 ?중", "review": r"(in |code )?review|검토 ?중|리뷰 ?중", "done": r"done|closed|resolved|완료(됨)?|해결됨|종료"}
+
+
+def _role_transition(c: Client, key: str, role: str):
+    if role not in STATUS_ROLES:
+        raise SystemExit(f"jira-cli: 역할은 {', '.join('@' + r for r in STATUS_ROLES)} 중 하나다")
+    named = (c.conf.get("STATUSES") or {}).get(role)
+    fits = lambda name: bool(name) and (name == named if named else bool(re.fullmatch(STATUS_ROLES[role], name.strip(), re.I)))
+    options = c.pms.transitions(c, key)
+    match = next((t for f in ("to", "name") for t in options if fits(t[f])), None)
+    if match:
+        return {"key": key, "status": c.pms.transition(c, key, str(match["id"]))}
+    now = c.pms.get(c, key, [])["status"]
+    if fits(now):
+        return {"key": key, "status": now}
+    raise SystemExit(f"jira-cli: {key}에서 @{role}에 해당하는 상태를 찾지 못했다 (지금: {now}) — 아래에서 골라 id로 다시 실행한다: "
+                     + (", ".join(f"{t['id']} {t['to'] or t['name']}" for t in options) or "가능한 전이 없음"))
+
+
 def cmd_transition(c: Client, a: list[str], opt: dict):
     key, target = _arg(a, 0, "KEY"), _arg(a, 1, "id|name")
+    if target.startswith("@"):
+        return _role_transition(c, key, target[1:])
     tid = target
     if not target.isdigit():
         match = [t for t in cmd_transitions(c, [key], {}) if t["name"] == target or t["to"] == target]
@@ -666,6 +695,11 @@ def cmd_transition(c: Client, a: list[str], opt: dict):
             raise SystemExit(f"jira-cli: 전이 '{target}' 없음 — transitions {key}로 확인")
         tid = match[0]["id"]
     return {"key": key, "status": c.pms.transition(c, key, str(tid))}
+
+
+def cmd_url(c: Client, a: list[str], opt: dict):
+    key = _arg(a, 0, "KEY")
+    return {"key": key, "url": c.issue_url(key)}
 
 
 def cmd_whoami(c: Client, a: list[str], opt: dict):
@@ -715,6 +749,7 @@ def cmd_sprints(c: Client, a: list[str], opt: dict):
 
 
 def cmd_active_sprints(c: Client, a: list[str], opt: dict):
+    c.default_project = opt.get("project") or c.default_project
     return c.pms.active_sprints(c)
 
 
@@ -755,12 +790,39 @@ def cmd_download(c: Client, a: list[str], opt: dict):
     return [c.pms.download(c, aid, out_dir) for aid in ids]
 
 
+def _map_easyredmine(maps: dict, path: str, old: dict) -> dict:
+    """대응표를 기록한다. 인스턴스에 없는 이름은 거부한다 — 나중에 이슈를 만들다 실패하지 않게."""
+    c = Client(load_credentials())
+    known = c.pms.options(c)
+    for table, m in maps.items():
+        if table not in known or not isinstance(m, dict):
+            raise SystemExit(f"jira-cli: 대응표는 {', '.join(known)}이고 값은 {{이름: 이름}}이다: {table}")
+        bad = [v for v in m.values() if v not in known[table]]
+        if bad:
+            raise SystemExit(f"jira-cli: {table}에 없는 이름: {', '.join(map(str, bad))} — 있는 것: {', '.join(known[table])}")
+        if table == "statuses" and set(m) - set(STATUS_ROLES):
+            raise SystemExit(f"jira-cli: statuses의 키는 {', '.join(STATUS_ROLES)}이다")
+    new = {t: {**(old.get(t) or {}), **m} for t, m in maps.items()}
+    _write_jira_block(path, {**old, **new}, "easyredmine")
+    return {"path": path, **new}
+
+
 def _config_easyredmine(sub: str, a: list[str], path: str, old: dict, root: str) -> dict:
     if sub == "show":
         return {"path": path, "pms": "easyredmine", **{k: v for k, v in old.items() if k != "apiKey"},
                 "apiKey": "set" if old.get("apiKey") else None}
+    if sub == "options":
+        c = Client(load_credentials())
+        return c.pms.options(c)
+    if sub == "map":
+        return _map_easyredmine(json.loads(_read_text_arg(_arg(a, 1, "json"))), path, old)
+    if sub == "project":
+        c = Client(load_credentials())
+        project = str(c.request("GET", f"/projects/{urllib.parse.quote(_arg(a, 1, 'project'))}.json")["project"]["id"])
+        _write_jira_block(path, {**old, "project": project}, "easyredmine")
+        return {"path": path, "project": project}
     if sub != "set":
-        raise SystemExit("jira-cli: config <set|show>")
+        raise SystemExit("jira-cli: config <set|show|project|options|map>")
     url, key = _arg(a, 1, "url").rstrip("/"), _read_text_arg(_arg(a, 2, "apiKey|-|@파일")).strip()
     if not re.match(r"https?://", url) or not re.fullmatch(r"\S+", key):
         raise SystemExit("jira-cli: url은 http(s)로 시작하고 apiKey는 빈칸 없는 한 줄이어야 한다")
@@ -779,7 +841,7 @@ def cmd_config(c, a: list[str], opt: dict):
             ctx = json.load(f)
     except (OSError, ValueError):
         ctx = {}
-    pms = opt.get("pms") or (ctx.get("pms") if sub == "show" else None) or "jira"
+    pms = opt.get("pms") or (ctx.get("pms") if sub != "set" else None) or "jira"
     if pms not in PROVIDERS:
         raise SystemExit(f"jira-cli: --pms는 {', '.join(PROVIDERS)} 중 하나다")
     if pms == "easyredmine":
@@ -802,7 +864,7 @@ def cmd_config(c, a: list[str], opt: dict):
 
 COMMANDS = {
     "get": cmd_get, "search": cmd_search, "find": cmd_find, "children": cmd_children, "comment": cmd_comment, "transitions": cmd_transitions,
-    "transition": cmd_transition, "whoami": cmd_whoami, "assign": cmd_assign, "update": cmd_update,
+    "transition": cmd_transition, "url": cmd_url, "whoami": cmd_whoami, "assign": cmd_assign, "update": cmd_update,
     "create": cmd_create, "link": cmd_link, "epic-link": cmd_epic_link, "boards": cmd_boards,
     "sprints": cmd_sprints, "active-sprints": cmd_active_sprints, "projects": cmd_projects, "link-types": cmd_link_types, "attach": cmd_attach,
     "download": cmd_download, "config": cmd_config, "answers": cmd_answers, "fixes": cmd_fixes,
@@ -829,7 +891,7 @@ def parse_argv(argv: list[str]) -> tuple[str, list[str], dict]:
     for tok in it:
         if tok in ("--raw", "--artifact", "--all", "--mine", "--open"):
             opt[tok[2:]] = True
-        elif tok in ("--fields", "--limit", "--ctx", "--parent", "--type", "--text", "--sprint", "--sort", "--pms"):
+        elif tok in ("--fields", "--limit", "--ctx", "--parent", "--type", "--text", "--sprint", "--sort", "--pms", "--project"):
             opt[tok[2:]] = next(it, None)
         elif tok.startswith("--"):
             raise SystemExit(f"jira-cli: 알 수 없는 옵션 {tok}")

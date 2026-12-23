@@ -53,8 +53,7 @@ python3 "<scripts>/sdlc-gate.py" pr-state <TASK-ID>   # {"state": draft|ready|me
 `completedSteps`에 `pr`이 이미 있으면 건너뛴다.
 
 ```bash
-python3 "<scripts>/jira-cli.py" transitions <TASK-ID>
-python3 "<scripts>/jira-cli.py" transition <TASK-ID> "<In Review|검토 중 류 id>"   # 출력 status = 실제 상태
+python3 "<scripts>/jira-cli.py" transition <TASK-ID> @review   # 출력 status = 실제 상태
 python3 "<scripts>/jira-cli.py" comment <TASK-ID> "## Review Requested
 - PR: <URL>
 - base: <base> ← feature/<TASK-ID>"

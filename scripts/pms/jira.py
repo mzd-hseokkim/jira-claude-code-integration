@@ -12,6 +12,7 @@ import os
 import re
 import uuid
 
+ACCOUNT_FORMAT = "(jira: <accountId>)"   # AGENTS.md 승인자 표에 계정을 적는 형식
 COMMENT_URL_RE = re.compile(r"^(https?://[^/\s]+(?:/[^?\s]*)?)/browse/([A-Z][A-Z0-9_]*-\d+)\?(?:[^#\s]*&)?focusedCommentId=(\d+)")
 
 

@@ -18,6 +18,7 @@ from datetime import date
 from html.parser import HTMLParser
 from urllib.parse import quote
 
+ACCOUNT_FORMAT = "(easyredmine: <사용자 번호>)"   # AGENTS.md 승인자 표에 계정을 적는 형식
 COMMENT_URL_RE = re.compile(r"^(https?://[^\s?#]+)/issues/(\d+)(?:\?[^#\s]*)?#change-(\d+)$")
 SECRET_HEADERS = ("X-Redmine-API-Key",)   # 다른 주소로 넘겨질 때(redirect) 따라가면 안 되는 헤더
 
@@ -221,6 +222,19 @@ def _closed(c, issue: dict) -> bool:
 
 # ---------------------------------------------------------------- 이슈
 
+def _labels(issue: dict) -> list[str]:
+    """태그를 저장하지 않는 인스턴스가 있어(실측) 등급은 마지막 `## SDLC Level` 코멘트로도 읽는다."""
+    tags = list(issue.get("tag_list") or [])
+    if any(t.startswith("sdlc-") for t in tags):
+        return tags
+    for j in sorted(issue.get("journals") or [], key=lambda j: j["id"], reverse=True):
+        body = "" if j.get("private_notes") else to_text(j.get("notes"))
+        level = re.search(r"등급[*\s]*:[ \t]*\**(L[123])\b", body)
+        if level and re.search(r"^#*[ \t]*SDLC Level", body, re.M):
+            return [*tags, f"sdlc-{level.group(1)}"]
+    return tags
+
+
 def compact_issue(c, issue: dict) -> dict:
     parent = (issue.get("parent") or {}).get("id")
     out = {
@@ -231,7 +245,7 @@ def compact_issue(c, issue: dict) -> dict:
         "priority": _name(issue.get("priority")),
         "assignee": _name(issue.get("assigned_to")),
         "parent": _key(c, parent) if parent else None,
-        "labels": issue.get("tag_list") or [],
+        "labels": _labels(issue),
     }
     return out
 
@@ -251,7 +265,7 @@ def _links(c, issue: dict) -> list[dict]:
 
 
 def get(c, key: str, extra: list[str], raw: bool = False) -> dict:
-    include = ["attachments"]
+    include = ["attachments", "journals"]
     include += ["children"] if "subtasks" in extra else []
     include += ["relations"] if "issuelinks" in extra else []
     issue = _issue(c, _id(c, key), ",".join(include))
@@ -267,6 +281,9 @@ def get(c, key: str, extra: list[str], raw: bool = False) -> dict:
                          for x in issue.get("children") or []]
         elif name == "issuelinks":
             out[name] = _links(c, issue)
+        elif name == "comment":
+            out[name] = {"comments": [{"id": x["id"], "author": {"displayName": x["author"]["name"]}, "created": x["created"], "body": x["body"]}
+                                      for x in _comments(c, issue)]}
         else:
             out[name] = issue.get(name)
     return out
@@ -347,7 +364,7 @@ def children(c, key: str) -> list[dict]:
 
     def issue(i):
         if i not in seen:
-            seen[i] = _issue(c, i, "children,relations")
+            seen[i] = _issue(c, i, "children,relations,journals")
         return seen[i]
 
     def is_done(i) -> bool:
@@ -378,7 +395,7 @@ def children(c, key: str) -> list[dict]:
     out = []
     for i in kids:
         blockers = [x["key"] for x in _links(c, i) if x["type"] == "is blocked by"]
-        out.append({"key": _key(c, i["id"]), "summary": i.get("subject") or "", "done": _closed(c, i), "labels": i.get("tag_list") or [],
+        out.append({"key": _key(c, i["id"]), "summary": i.get("subject") or "", "done": _closed(c, i), "labels": _labels(i),
                     "blockers": [{"key": k, "done": is_done(int(_id(c, k)))} for k in dict.fromkeys(blockers)],
                     "children": [{"key": _key(c, x["id"]), "done": is_done(x["id"])} for x in i.get("children") or []]})
     return out
@@ -388,15 +405,18 @@ def children(c, key: str) -> list[dict]:
 
 def comments(c, key: str) -> list[dict]:
     """비공개 메모는 뺀다 — 답과 수정 요청은 PR에 옮겨 적히므로 볼 수 없던 사람에게 드러난다."""
-    issue_id = _id(c, key)
+    return _comments(c, _issue(c, _id(c, key), "journals"))
+
+
+def _comments(c, issue: dict) -> list[dict]:
     fmt = c.conf.get("BODY_FORMAT") or "html"
     out = []
-    for j in _issue(c, issue_id, "journals").get("journals") or []:
+    for j in issue.get("journals") or []:
         body = to_text(j.get("notes"), fmt)
         if not body.strip() or j.get("private_notes"):
             continue
         user = j.get("user") or {}
-        out.append({"id": str(j.get("id")), "url": comment_url(c.base, issue_id, j.get("id")), "body": body,
+        out.append({"id": str(j.get("id")), "url": comment_url(c.base, str(issue["id"]), j.get("id")), "body": body,
                     "created": j.get("created_on"), "author": {"ids": [str(user["id"])] if user.get("id") else [], "name": user.get("name")}})
     return sorted(out, key=lambda x: (x["created"] or "", int(x["id"])))
 
@@ -602,7 +622,7 @@ visible = to_text   # 저장될 본문을 사람과 답 파서가 읽는 줄 단
 
 # ---------------------------------------------------------------- 쓰기
 
-NO_LABELS = "이 Easy Redmine은 태그를 저장하지 않는다 (오류 없이 버린다) — 라벨은 기록되지 않았다"
+NO_LABELS = "이 Easy Redmine은 태그를 저장하지 않는다 (오류 없이 버린다) — 라벨은 기록되지 않았다. 등급은 `## SDLC Level` 코멘트로 읽는다"
 
 
 def _put(c, issue_id, fields: dict) -> None:
@@ -623,9 +643,15 @@ def add_comment(c, key: str, body: str) -> dict:
     return {"id": str(last["id"]), "created": last.get("created_on")}
 
 
-def _priority(c, name: str):
-    known = _cached(c, "priorities", lambda: c.request("GET", "/enumerations/issue_priorities.json").get("issue_priorities") or [])
-    return _pick(known, _mapped(c, "PRIORITIES", name), "우선순위")["id"]
+def _priorities(c) -> list[dict]:
+    return _cached(c, "priorities", lambda: c.request("GET", "/enumerations/issue_priorities.json").get("issue_priorities") or [])
+
+
+def options(c) -> dict:
+    """설정의 대응표에 쓸 수 있는 이름."""
+    names = lambda rows: [x.get("name") for x in rows]
+    return {"trackers": names(c.request("GET", "/trackers.json").get("trackers") or []), "priorities": names(_priorities(c)),
+            "statuses": names(c.request("GET", "/issue_statuses.json").get("issue_statuses") or [])}
 
 
 def _fields(c, fields: dict) -> dict:
@@ -642,7 +668,7 @@ def _fields(c, fields: dict) -> dict:
         elif name == "parent":
             out["parent_issue_id"] = int(_id(c, inner)) if inner else None
         elif name == "priority":
-            out["priority_id"] = _priority(c, inner)
+            out["priority_id"] = _pick(_priorities(c), _mapped(c, "PRIORITIES", inner), "우선순위")["id"]
         elif name == "issuetype":
             out["tracker_id"] = _tracker(c, inner)["id"]
         elif name == "assignee":

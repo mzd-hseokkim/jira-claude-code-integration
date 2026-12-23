@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-24
+
+### Added
+- (experimental) `/jira-task` 스킬을 Easy Redmine 이슈에도 쓸 수 있다. `/jira setup`에서 Easy Redmine을 고르면 연결, 기본 프로젝트, 유형·우선순위·상태 이름 대응까지 정한다. 시험 일감으로 스크립트 흐름(시작, 등급, 질문, 검토, 완료)은 확인했고, 스킬로 PR까지 끝낸 기록은 아직 없다. 대시보드는 Jira만 지원한다.
+- `jira-cli.py transition <KEY> @progress|@review|@done`: 상태 이름을 몰라도 역할로 옮긴다. 이미 그 상태면 그대로 둔다.
+- `jira-cli.py url <KEY>`, `find`·`active-sprints`의 `--project`, Easy Redmine용 `config project|options|map`.
+
+### Changed
+- 스킬이 JQL 대신 `find`·`children`·`active-sprints`를 쓴다. "미완료"는 상태 이름(Done, Closed)이 아니라 완료 분류로 판단한다.
+- 태그를 저장하지 않는 Easy Redmine에서는 마지막 `## SDLC Level` 코멘트의 등급을 라벨로 읽는다.
+- Easy Redmine으로 정한 레포에서는 대시보드가 남아 있는 Jira 자격증명이나 환경 변수를 쓰지 않는다.
+
 ## [0.105.0] - 2026-12-24
 
 ### Added

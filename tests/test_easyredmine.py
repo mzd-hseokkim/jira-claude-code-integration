@@ -121,7 +121,7 @@ class ReadTest(unittest.TestCase):
             "labels": ["sdlc-L1"], "description": "가\n나", "attachments": [{"id": 9, "filename": "a.md", "mimeType": "text/plain", "size": 3}],
             "subtasks": [{"key": "RM-13", "summary": "s", "issuetype": "작업"}],
             "issuelinks": [{"type": "is blocked by", "key": "RM-20"}, {"type": "blocks", "key": "RM-21"}]})
-        self.assertEqual(calls[0][1]["include"], "attachments,children,relations")
+        self.assertEqual(calls[0][1]["include"], "attachments,journals,children,relations")
 
     def test_whoami_drops_api_key(self):
         c, _ = client({"/users/current.json": ME})
@@ -313,6 +313,27 @@ class WriteTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "바뀌지 않았다"):
             m.cmd_transition(Server(stuck=True).c, ["RM-1", "5"], {})
 
+    def test_transition_by_role(self):
+        s = Server(STATUSES={"review": "완료"})
+        self.assertEqual(m.cmd_transition(s.c, ["RM-1", "@review"], {})["status"], "완료")   # 설정한 이름이 먼저다
+        s = Server()
+        self.assertEqual(m.cmd_transition(s.c, ["RM-1", "@done"], {})["status"], "완료")
+        self.assertEqual(m.cmd_transition(s.c, ["RM-1", "@done"], {})["status"], "완료")   # 이미 완료
+        self.assertEqual(len(s.sent), 1)
+        with self.assertRaisesRegex(SystemExit, "1 신규"):
+            s.c.pms.transitions(s.c, "RM-1") and m.cmd_transition(s.c, ["RM-1", "@review"], {})
+        with self.assertRaisesRegex(SystemExit, "@progress"):
+            m.cmd_transition(s.c, ["RM-1", "@x"], {})
+
+    def test_level_comment_stands_in_for_label(self):
+        s = Server()
+        for level in ("L3", "L2"):
+            m.cmd_comment(s.c, ["RM-1", f"## SDLC Level\n- 등급: {level}\n- 위험 신호: 없음"], {})
+        m.cmd_comment(s.c, ["RM-1", "등급: L1 이야기"], {})
+        self.assertEqual(m.cmd_get(s.c, ["RM-1"], {})["labels"], ["sdlc-L2"])
+        s.issues[1]["tag_list"] = ["sdlc-L1"]
+        self.assertEqual(m.cmd_get(s.c, ["RM-1"], {})["labels"], ["sdlc-L1"])
+
     def test_create_maps_fields_and_reports_dropped_labels(self):
         spec = {"summary": "s", "issuetype": "Task", "description": "**d**", "parent": "RM-1", "priority": "High", "assignee": "me", "labels": ["a"]}
         s = Server(TRACKERS={"task": "일감"}, PRIORITIES={"high": "상"})
@@ -443,6 +464,17 @@ class ConfigTest(unittest.TestCase):
             with self._repo(ctx, env), self.assertRaises(SystemExit):
                 m.load_credentials()
 
+    def test_map_accepts_only_known_names(self):
+        options = {"trackers": ["일감"], "priorities": ["상"], "statuses": ["검토중"]}
+        with self._repo({"pms": "easyredmine", "easyredmine": {"url": BASE, "apiKey": "k", "trackers": {"Task": "일감"}}}) as root, \
+                mock.patch.object(rm, "options", lambda c: options):
+            m.cmd_config(None, ["map", '{"trackers": {"Epic": "일감"}, "statuses": {"review": "검토중"}}'], {})
+            block = json.loads((root / ".jira-context.json").read_text(encoding="utf-8"))["easyredmine"]
+            self.assertEqual((block["trackers"], block["statuses"], block["apiKey"]), ({"Task": "일감", "Epic": "일감"}, {"review": "검토중"}, "k"))
+            for bad in ('{"trackers": {"Epic": "없음"}}', '{"apiKey": {"a": "b"}}', '{"statuses": {"closed": "검토중"}}'):
+                with self.assertRaises(SystemExit, msg=bad):
+                    m.cmd_config(None, ["map", bad], {})
+
     def test_jira_config_switches_back(self):
         with self._repo({"pms": "easyredmine", "easyredmine": {"url": "u", "apiKey": "k"}}):
             m.cmd_config(None, ["set", "https://x.atlassian.net", "n", "tok"], {})
@@ -495,6 +527,40 @@ class HttpTest(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(m.main(["get", "RM-1"]), 1)
         self.assertIn("제목이 없다", err.getvalue())
+
+
+class JiraRoleTest(unittest.TestCase):
+    def _client(self, names, now="To Do"):
+        c = m.Client({"JIRA_URL": "https://x.atlassian.net", "JIRA_USERNAME": "u", "JIRA_API_TOKEN": "t"})
+        sent = []
+
+        def fake(method, path, body=None, query=None, **_):
+            if method == "POST":
+                sent.append(body["transition"]["id"])
+                return {}
+            if path.endswith("/transitions"):
+                return {"transitions": [{"id": str(i), "name": n, "to": {"name": to}} for i, (n, to) in enumerate(names)]}
+            return {"key": "K-1", "fields": {"status": {"name": names[int(sent[-1])][1] if sent else now}}}
+
+        c.request = fake
+        return c, sent
+
+    def test_roles(self):
+        names = [("Start", "In Progress"), ("리뷰 요청", "검토 중"), ("Not Done", "Reopened"), ("닫기", "Done")]
+        for role, i in (("@progress", "0"), ("@review", "1"), ("@done", "3")):
+            c, sent = self._client(names)
+            self.assertEqual(m.cmd_transition(c, ["K-1", role], {})["status"], names[int(i)][1])
+            self.assertEqual(sent, [i])
+
+    def test_already_there_or_unknown(self):
+        c, sent = self._client([("x", "Backlog")], now="Done")
+        self.assertEqual(m.cmd_transition(c, ["K-1", "@done"], {}), {"key": "K-1", "status": "Done"})
+        with self.assertRaisesRegex(SystemExit, "0 Backlog"):
+            m.cmd_transition(c, ["K-1", "@review"], {})
+        self.assertEqual(sent, [])
+
+    def test_url(self):
+        self.assertEqual(m.cmd_url(self._client([])[0], ["K-1"], {})["url"], "https://x.atlassian.net/browse/K-1")
 
 
 class JiraActiveSprintsTest(unittest.TestCase):

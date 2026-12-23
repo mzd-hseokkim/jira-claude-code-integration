@@ -34,7 +34,7 @@ If connection fails, guide the user to set credentials:
 ```
 python3 "<scripts>/jira-cli.py" config set https://your-domain.atlassian.net your-email@company.com your-api-token [PROJECT]
 ```
-(또는 환경변수 `JIRA_URL` / `JIRA_USERNAME` / `JIRA_API_TOKEN`)
+(또는 환경변수 `JIRA_URL` / `JIRA_USERNAME` / `JIRA_API_TOKEN`). Easy Redmine은 `/jira setup`으로 연결한다.
 
 ## 2. Available Commands
 
@@ -42,7 +42,7 @@ Display the available workflow commands:
 
 | Command | Description |
 |---------|-------------|
-| `/jira setup` | Interactive setup wizard for Jira MCP server registration |
+| `/jira setup` | Jira 또는 Easy Redmine 연결 설정 |
 | `/jira dashboard [start\|stop\|status\|setup]` | Dashboard 서버 관리 — 셋업/기동/중지/상태조회 (인자 없으면 자동 시작) |
 | `/jira-task epic [set <키\|이름>\|show\|clear]` | 프로젝트 Epic 스코프(`.jira-epic.json`) 설정 — 이후 create가 이 Epic 아래에 이슈 생성 |
 | `/jira-task create [힌트]` | 신규 Jira 이슈를 대화형으로 생성 (서브태스크/의존성/에픽 연결 포함) |
@@ -62,10 +62,10 @@ Display the available workflow commands:
 ## 3. Available jira-cli Subcommands
 
 Briefly list the `jira-cli.py` subcommand categories (`skills/_shared/jira-cli.md`):
-- **Issues**: get, search (JQL), create, update, transitions, transition, assign
+- **Issues**: get, find, children, url, search (JQL, Jira만), create, update, transitions, transition, assign
 - **Comments**: comment
 - **Attachments**: attach
-- **Sprints & Boards**: boards, sprints
+- **Sprints & Boards**: active-sprints, boards, sprints (뒤의 둘은 Jira만)
 - **Projects & Users**: projects, whoami
 - **Issue Links**: link, link-types, epic-link
 - **Config**: config set / config show

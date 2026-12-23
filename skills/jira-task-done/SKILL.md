@@ -48,10 +48,9 @@ python3 "<scripts>/sdlc-gate.py" pr-state <TASK-ID>
 ### Step 3: 전이
 
 ```bash
-python3 "<scripts>/jira-cli.py" transitions <TASK-ID>
-python3 "<scripts>/jira-cli.py" transition <TASK-ID> "<Done|완료 류 id>"
+python3 "<scripts>/jira-cli.py" transition <TASK-ID> @done
 ```
-`Read skills/_shared/transition-verify.md` — `transition` 출력의 `status`가 `<final-jira-status>`다. 실패하면 가능한 전이 목록을 보여 주고 멈춘다.
+`Read skills/_shared/transition-verify.md` — `transition` 출력의 `status`가 `<final-jira-status>`다. 실패하면 오류에 나온 가능한 전이 목록을 보여 주고 멈춘다.
 
 ### Step 4: 워크트리 MCP 설정 정리
 

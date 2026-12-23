@@ -40,16 +40,15 @@ allowed-tools:
 
 사용자에게 몇 개의 태스크를 가져올지 확인 (기본값: 5).
 
-JQL 쿼리로 나에게 할당된 고우선순위 태스크 조회.
+나에게 할당된 고우선순위 태스크 조회.
 
 ```bash
-python3 "<scripts>/jira-cli.py" search "assignee = currentUser() AND status NOT IN (Done, Closed) ORDER BY priority DESC, created ASC" --limit 20
+python3 "<scripts>/jira-cli.py" find --mine --open --limit 20
 ```
 
 또는 활성 스프린트가 있으면 스프린트 기반으로 조회:
-1. `python3 "<scripts>/jira-cli.py" boards [PROJECT]`로 보드 목록 확인
-2. `python3 "<scripts>/jira-cli.py" sprints <BOARD-ID> active`로 활성 스프린트 확인
-3. `python3 "<scripts>/jira-cli.py" search "sprint = <active-sprint-id> AND assignee = currentUser() AND status NOT IN (Done, Closed) ORDER BY priority DESC" --limit 20`
+1. `python3 "<scripts>/jira-cli.py" active-sprints`로 활성 스프린트 확인 (빈 목록이면 위 조회를 쓴다)
+2. `python3 "<scripts>/jira-cli.py" find --mine --open --sprint <active-sprint-id> --limit 20`
 
 결과에서 상위 N개(기본 5개)만 선택. → Step 2로 진행.
 
@@ -61,8 +60,8 @@ Step 0에서 추출한 이슈 키로 해당 이슈와 하위작업을 조회하�
 
 요약:
 1. 부모 이슈 조회 (`jira-cli.py get <ISSUE-KEY>`)
-2. JQL로 미완료 하위작업 조회 (`jira-cli.py search "parent = <ISSUE-KEY> AND status NOT IN (Done, Closed)"`)
-3. 각 하위작업의 issuelinks 분석 (`get <KEY> --fields issuelinks`) → `is blocked by` 미완료 블로커 있으면 blocked 처리
+2. 미완료 하위작업 조회 (`jira-cli.py find --parent <ISSUE-KEY> --open`)
+3. `children <ISSUE-KEY>`의 `blockers`에 `done: false`가 있으면 blocked 처리
 4. 착수 가능 작업만 선별하여 의존성 표 출력 → Step 2로 전달
 
 ### Step 2: Display Task List

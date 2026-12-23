@@ -10,7 +10,8 @@ class CredentialsNotFoundError extends Error {
     super(
       'Jira credentials not found. Checked: .jira-context.json jira block, env vars, .mcp.json, ~/.claude.json, ' +
       '.claude/settings.local.json, ~/.claude/settings.json. ' +
-      'Set JIRA_URL, JIRA_USERNAME, JIRA_API_TOKEN env vars or configure mcp-atlassian.'
+      'Set JIRA_URL, JIRA_USERNAME, JIRA_API_TOKEN env vars or configure mcp-atlassian. ' +
+      '(대시보드는 Jira만 지원한다. pms가 다른 레포에서는 자격증명을 찾지 않는다)'
     );
     this.name = 'CredentialsNotFoundError';
   }
@@ -60,7 +61,7 @@ function extractFromMcpServers(mcpServers) {
  * Step 0: .jira-context.json `jira` block {url, username, apiToken} — 정본 (jira-cli.py와 같은 순서).
  * workspaceRoot와 git 메인 레포 루트(--git-common-dir의 부모; worktree 대응)를 본다.
  */
-function tryContextBlock(workspaceRoot) {
+function contextRoots(workspaceRoot) {
   const roots = [workspaceRoot];
   try {
     const common = execFileSync('git', ['rev-parse', '--git-common-dir'], {
@@ -70,7 +71,17 @@ function tryContextBlock(workspaceRoot) {
   } catch {
     // not a git repo — workspaceRoot only
   }
-  for (const root of roots) {
+  return roots;
+}
+
+/** Easy Redmine 등으로 정한 레포에서 남은 jira 블록이나 환경변수의 Jira를 보여 주지 않는다 (jira-cli.py와 같은 규칙). */
+function usesOtherPms(workspaceRoot) {
+  const pms = contextRoots(workspaceRoot).map((r) => (readJsonSafe(path.join(r, '.jira-context.json')) || {}).pms).find(Boolean);
+  return Boolean(pms) && pms !== 'jira';
+}
+
+function tryContextBlock(workspaceRoot) {
+  for (const root of contextRoots(workspaceRoot)) {
     const data = readJsonSafe(path.join(root, '.jira-context.json'));
     const j = data && data.jira;
     if (j && j.url && j.username && j.apiToken) {
@@ -202,6 +213,7 @@ function trySettingsGlobal() {
  */
 function resolveCredentials(opts = {}) {
   const workspaceRoot = opts.workspaceRoot || process.cwd();
+  if (usesOtherPms(workspaceRoot)) return null;
   return (
     tryContextBlock(workspaceRoot) ||
     tryEnv() ||

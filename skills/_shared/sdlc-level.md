@@ -28,6 +28,7 @@ Epic은 등급을 붙이지 않는다. 등급은 PR이 나오는 작업 단위(S
    ```bash
    python3 "<scripts>/jira-cli.py" update <KEY> '{"labels":[<기존 라벨...>,"sdlc-L2"]}'
    ```
+   태그를 저장하지 않는다는 오류면(Easy Redmine) 그대로 다음으로 간다. 2번 코멘트가 라벨을 대신하고, 이후 `get`의 `labels`에 등급이 나온다.
 2. **코멘트**:
    ```markdown
    ## SDLC Level

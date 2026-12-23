@@ -6,8 +6,9 @@
 
 정본은 **메인 레포 `.jira-context.json`의 `jira` 블록** `{url, username, apiToken, project}` 한 곳. CLI가 worktree에서도 `git rev-parse --git-common-dir`로 메인 레포 파일을 찾아 읽으므로 worktree 컨텍스트에 복제하지 않는다 (init/start가 이 블록을 worktree-local 파일에 쓰지 말 것). `jira` 블록이 없으면 환경변수 → 레거시 MCP 설정 파일 순으로 찾고, **찾은 값을 메인 레포 context의 `jira` 블록에 자동 기입**한다 (1회; `.gitignore`에 `.jira-context.json`이 없으면 함께 추가하고 알린다). 다음 호출부터는 context가 정본.
 
+- `pms`가 `easyredmine`이면 `easyredmine` 블록만 쓴다(설정은 `/jira setup`).
 - 설정: `python3 <scripts>/jira-cli.py config set <url> <username> <token> [project]` / 조회: `config show` (토큰 마스킹).
-- **스킬은 `jira` 블록을 절대 출력·인용하지 않는다** — `.jira-context.json`을 Read했을 때 `apiToken` 값을 응답·코멘트·로그에 옮기지 마라.
+- **스킬은 `jira`·`easyredmine` 블록을 절대 출력·인용하지 않는다** — `.jira-context.json`을 Read했을 때 `apiToken`·`apiKey` 값을 응답·코멘트·로그에 옮기지 마라.
 
 ## 경로
 
@@ -18,10 +19,13 @@
 | MCP 도구 | CLI | 비고 |
 |---|---|---|
 | `jira_get_issue` | `python3 <scripts>/jira-cli.py get <KEY>` | 압축 JSON: key/summary/status/issuetype/priority/assignee/parent/labels/description/attachments. 추가 필드는 `--fields subtasks,issuelinks` |
-| `jira_search` | `... search "<JQL>" --limit N` | `JIRA_DEFAULT_PROJECT`가 있으면 `project =` 자동 삽입 |
+| `jira_search` | `... find [--mine] [--open] [--parent KEY] [--type T] [--text 글] [--sprint ID] [--sort priority\|created\|status] [--project P] --limit N` | 조건은 모두 AND. 기본 프로젝트 자동 적용. JQL이 꼭 필요하면 `search "<JQL>"`(Jira만) |
+| (스프린트) | `... active-sprints` | 진행 중인 스프린트 `[{id,name,startDate,endDate}]` |
+| (하위작업) | `... children <KEY>` | 완료 여부·선행 작업·라벨 |
+| (링크) | `... url <KEY>` | 이슈의 웹 주소. 주소를 직접 조립하지 않는다 |
 | `jira_add_comment` | `... comment <KEY> @<md파일>` 또는 `... comment <KEY> "<markdown>"` | markdown→wiki 자동 변환. 긴 본문은 scratchpad 파일로 쓰고 `@경로` |
 | `jira_get_transitions` | `... transitions <KEY>` | `[{id,name,to}]` |
-| `jira_transition_issue` | `... transition <KEY> "<id 또는 상태명>"` | 전이 후 실제 status를 반환 — **별도 재조회 불필요** (transition-verify의 fresh fetch를 대체) |
+| `jira_transition_issue` | `... transition <KEY> <@progress\|@review\|@done\|id\|상태명>` | 전이 후 실제 status를 반환 — **별도 재조회 불필요** (transition-verify의 fresh fetch를 대체) |
 | `jira_get_user_profile` | `... whoami` | |
 | `jira_update_issue` (assignee) | `... assign <KEY>` (기본 me) | |
 | `jira_update_issue` (기타) | `... update <KEY> '<fields json>'` | |

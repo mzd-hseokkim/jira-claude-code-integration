@@ -18,20 +18,20 @@ allowed-tools:
 
 Jira 호출은 `scripts/jira-cli.py` (규약: `Read skills/_shared/jira-cli.md`). 호출 prompt가 `<scripts>/` 절대 경로를 줬으면 그대로, 없으면 `skills/_shared/script-lookup.md`로 `SCRIPT_NAME="jira-cli.py"` 1회 해석.
 
-먼저 스프린트 유무를 확인하고, 적절한 JQL로 이슈를 검색:
+먼저 `python3 "<scripts>/jira-cli.py" active-sprints`로 활성 스프린트를 확인하고 이슈를 검색:
 
-**Context optimization (모든 search 호출 공통):**
+**Context optimization (모든 find 호출 공통):**
 - 압축 출력(key/summary/status/issuetype/priority/assignee)만 쓴다 — description 불필요, 리포트는 카드 단위 요약만 필요
 - `--limit 50`
 
 **스프린트가 있는 경우 (Scrum)**:
-1. `python3 "<scripts>/jira-cli.py" boards [PROJECT]`로 보드 목록 확인
-2. `python3 "<scripts>/jira-cli.py" sprints <BOARD-ID> active`로 활성 스프린트 확인
-3. `python3 "<scripts>/jira-cli.py" search "sprint = <sprint-id> AND assignee = currentUser() ORDER BY status ASC, priority DESC" --limit 50`
+```bash
+python3 "<scripts>/jira-cli.py" find --mine --sprint <sprint-id> --sort status --limit 50
+```
 
 **스프린트가 없는 경우 (Kanban / 기타)**:
 ```bash
-python3 "<scripts>/jira-cli.py" search "assignee = currentUser() AND status != Done ORDER BY priority DESC" --limit 50
+python3 "<scripts>/jira-cli.py" find --mine --open --limit 50
 ```
 
 ### Step 2: Categorize Issues

@@ -74,13 +74,13 @@ rm -f "$EPIC_FILE"
 
 **4-A. 키인 경우**: `python3 "<scripts>/jira-cli.py" get <KEY> --fields project`로 조회 (`summary`/`issuetype`/`status`는 기본 출력, 프로젝트 키는 `--fields project`).
 
-**4-B. 이름인 경우**: JQL로 검색한다.
+**4-B. 이름인 경우**: 검색한다.
 
 ```bash
-python3 "<scripts>/jira-cli.py" search "project = <PROJECT_KEY> AND issuetype = Epic AND summary ~ \"<입력값>\" ORDER BY created DESC" --limit 20
+python3 "<scripts>/jira-cli.py" find --type Epic --text "<입력값>" --sort created --limit 20
 ```
 
-`<PROJECT_KEY>`는 `JIRA_DEFAULT_PROJECT`. 없으면 사용자에게 프로젝트 키를 묻고 JQL에 직접 넣는다.
+기본 프로젝트가 없으면 사용자에게 프로젝트 키를 묻고 `--project <키>`를 붙인다.
 
 - 0건 → Step 5의 **N0** 처리
 - 1건 → 확정
@@ -91,7 +91,7 @@ python3 "<scripts>/jira-cli.py" search "project = <PROJECT_KEY> AND issuetype = 
 | # | 조건 | 처리 |
 |---|---|---|
 | N0 | 이름 검색 0건 | 후보 없음 알림 + `AskUserQuestion`(`다른 이름으로 재검색` / `취소`). **Epic을 자동 생성하지 않는다** |
-| N1 | `issuetype != Epic` | 거부 + 종료. `jira-cli.py epic-link`가 Epic이 아닌 대상에 실패한다 |
+| N1 | `issuetype != Epic` (Easy Redmine이면 검사하지 않는다 — Epic 전용 유형이 없어 상위 일감을 Epic으로 쓴다) | 거부 + 종료. `jira-cli.py epic-link`가 Epic이 아닌 대상에 실패한다 |
 | N2 | `status == Done` | 경고 후 `AskUserQuestion`으로 계속 여부 확인 |
 | N3 | `JIRA_DEFAULT_PROJECT`와 프로젝트가 다름 | 경고 후 계속 여부 확인 |
 
@@ -118,7 +118,7 @@ python3 "<scripts>/jira-cli.py" search "project = <PROJECT_KEY> AND issuetype = 
 ─────────────────────────────────────────
 📌 Epic 스코프 설정 완료
 
-**Epic**: <JIRA_URL>/browse/MAE-100 — v1.0 릴리스
+**Epic**: <`jira-cli.py url MAE-100`의 url> — v1.0 릴리스
 **저장 위치**: <repo-root>/.jira-epic.json (gitignored)
 # 덮어쓴 경우: **이전 값**: MAE-90 — v0.9 릴리스
 
@@ -132,4 +132,4 @@ python3 "<scripts>/jira-cli.py" search "project = <PROJECT_KEY> AND issuetype = 
 - Epic 신규 생성 (검색 결과가 없어도 만들지 않는다)
 - 기존 이슈의 Epic 링크 변경 (이미 만들어진 이슈는 건드리지 않는다)
 - `.jira-context.json` 수정, worktree/branch 조작
-- `init`/`report`의 JQL 스코핑 — 본 스코프는 **create에만** 영향을 준다
+- `init`/`report`의 검색 범위 — 본 스코프는 **create에만** 영향을 준다

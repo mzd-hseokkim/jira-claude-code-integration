@@ -216,3 +216,12 @@ test('U8: second call uses cache (no extra fs.readFileSync calls)', () => {
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Easy Redmine 레포에서는 남은 Jira 자격증명을 쓰지 않는다', () => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify({ pms: 'easyredmine', jira: { url: 'u', username: 'n', apiToken: 't' } }));
+  withCleanEnv(() => {
+    process.env.JIRA_URL = 'https://x'; process.env.JIRA_USERNAME = 'n'; process.env.JIRA_API_TOKEN = 't';
+    assert.throws(() => loadCredentials({ workspaceRoot: dir, force: true }), CredentialsNotFoundError);
+  });
+});

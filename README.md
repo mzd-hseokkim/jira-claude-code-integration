@@ -59,7 +59,7 @@ Codex에서 쓰려면 [Codex에서 쓰기](#codex에서-쓰기)를 보세요.
 /jira setup
 ```
 
-마법사가 Jira URL·이메일·API 토큰을 묻고 연결을 검증합니다. 자격증명은 **이 워크스페이스의 `.jira-context.json`**(`jira` 블록)에 저장되며 `.gitignore`에 자동 등록됩니다 — 다른 워크스페이스와 공유되지 않습니다. 이전에 MCP 서버(`mcp-atlassian`)로 쓰던 환경이면 기존 설정에서 자동으로 옮겨옵니다.
+마법사가 Jira URL·이메일·API 토큰을 묻고 연결을 검증합니다. 자격증명은 **이 워크스페이스의 `.jira-context.json`**(`jira` 블록)에 저장되며 `.gitignore`에 자동 등록됩니다 — 다른 워크스페이스와 공유되지 않습니다. Easy Redmine(Easy8)도 고를 수 있습니다(experimental, [설정](#easy-redmine-experimental)). 이전에 MCP 서버(`mcp-atlassian`)로 쓰던 환경이면 기존 설정에서 자동으로 옮겨옵니다.
 
 ### 첫 실행 — 이슈 큐 돌리기
 
@@ -405,6 +405,16 @@ python3 <plugin>/scripts/jira-cli.py config show      # 토큰은 마스킹되�
 | `project` | | 기본 프로젝트 키. 설정하면 모든 JQL에 `project = …`가 자동 삽입되고 `create`가 프로젝트를 묻지 않음 |
 
 조회 순서는 `jira` 블록 → 환경변수(`JIRA_URL`/`JIRA_USERNAME`/`JIRA_API_TOKEN`) → 레거시 MCP 설정 파일입니다. 블록이 없을 때 뒤의 둘에서 찾으면 자동으로 블록에 옮겨 적습니다.
+
+### Easy Redmine (experimental)
+
+`/jira setup`에서 Easy Redmine을 고르면 `.jira-context.json`의 `pms`가 `easyredmine`이 되고, 그 레포에서는 Jira 자격증명을 쓰지 않습니다. 레포 하나에 PMS 하나만 연결합니다.
+
+- 이슈 키는 `RM-1234`로 씁니다. 화면의 `#1234`와 같은 이슈입니다.
+- 플러그인은 API 키 주인의 이름으로 코멘트를 쓰고 상태를 바꿉니다. 본인 계정의 키를 등록하세요.
+- 다른 사람이 질문에 답해야 하면 `AGENTS.md` 승인자 표에 `@po-kim (easyredmine: 42)`처럼 사용자 번호를 적습니다. 비공개 메모로 쓴 답은 읽지 않습니다.
+- 신형(Agile) 스프린트, 대시보드, JQL은 지원하지 않습니다. 태그를 저장하지 않는 서버에서는 작업 등급을 `## SDLC Level` 코멘트로 남깁니다.
+- 볼 권한이 없는 하위작업이 있으면 하위작업 순차 실행(`jira-auto-loop`)이 멈추고 이슈 번호를 알립니다.
 
 ### Workflow 실행 디렉터리 (auto/loop 전제)
 
