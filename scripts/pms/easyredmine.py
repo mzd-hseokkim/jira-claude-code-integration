@@ -46,9 +46,15 @@ def _key(c, issue_id) -> str:
     return f"{_prefix(c)}-{issue_id}"
 
 
+def _same_scheme(c, url: str) -> str:
+    """서버가 https인데도 본문과 첨부 주소를 http://로 주는 일이 있다(실측). 같은 호스트면 설정한 주소로 맞춘다 — 키를 http로 보내지 않는다."""
+    plain = "http://" + c.base.removeprefix("https://")
+    return c.base + url[len(plain):] if c.base.startswith("https://") and url.startswith(plain + "/") else url
+
+
 def _id(c, key: str) -> str:
     """RM-1234, #1234, 이슈 URL → "1234"."""
-    m = re.fullmatch(rf"(?:{re.escape(_prefix(c))}-|#|{re.escape(c.base)}/issues/)(\d+)(?:[?#].*)?", str(key).strip())
+    m = re.fullmatch(rf"(?:{re.escape(_prefix(c))}-|#|{re.escape(c.base)}/issues/)(\d+)(?:[?#].*)?", _same_scheme(c, str(key).strip()))
     if not m:
         raise SystemExit(f"jira-cli: Easy Redmine 이슈 키가 아니다: {key} ({_prefix(c)}-1234, #1234, {c.base}/issues/1234 형식)")
     return m.group(1)
@@ -57,6 +63,7 @@ def _id(c, key: str) -> str:
 # ---------------------------------------------------------------- HTML → 줄 단위 평문
 
 _TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
+_LINE_RE = re.compile(r"<(?:p|div|br|li|h[1-6]|tr|pre|blockquote)\b", re.I)
 _BLOCKS = {"p", "div", "ul", "ol", "li", "table", "tr", "blockquote", "pre", "hr", "figure", "section",
            "h1", "h2", "h3", "h4", "h5", "h6"}
 
@@ -115,7 +122,9 @@ class _Text(HTMLParser):
             self.skip = max(0, self.skip - 1)
         elif tag == "a" and self.links:
             href, at = self.links.pop()
-            if href.startswith("http") and href not in self.cur[at:]:
+            text = self.cur[at:].strip()
+            own = re.fullmatch(r"#(\d+)", text)   # 이슈 번호에 자동으로 걸린 링크는 번호만 남긴다
+            if href.startswith("http") and href not in text and not (own and href.endswith(f"/issues/{own.group(1)}")):
                 self.cur += f" ({href})"
         if tag in _BLOCKS:
             self._break()
@@ -146,6 +155,8 @@ def to_text(body: str | None, fmt: str = "html") -> str:
         return body or ""
     if not _TAG_RE.search(body):
         return html.unescape(body).replace("\xa0", " ")
+    if not _LINE_RE.search(body):
+        body = body.replace("\n", "<br>")   # 줄을 나누는 태그 없이 링크만 든 본문이 있다(실측)
     p = _Text()
     p.feed(body)
     p.close()
@@ -327,15 +338,27 @@ def children(c, key: str) -> list[dict]:
             seen[i] = _issue(c, i, "children,relations")
         return seen[i]
 
-    def blocker_done(i) -> bool:
+    def is_done(i) -> bool:
         try:
             return _closed(c, issue(i))
         except Exception as e:
             if getattr(e, "code", None) not in (403, 404):
                 raise
-            return False   # 볼 수 없는 선행 작업은 끝나지 않은 것으로 본다
+            return False   # 볼 수 없는 이슈는 끝나지 않은 것으로 본다
 
-    kids = [issue(x["id"]) for x in _issue(c, _id(c, key), "children").get("children") or []]
+    def visible(i):
+        try:
+            return issue(i)
+        except Exception as e:
+            if getattr(e, "code", None) != 403:
+                raise
+            return None
+
+    ids = [x["id"] for x in _issue(c, _id(c, key), "children").get("children") or []]
+    hidden = [_key(c, i) for i in ids if visible(i) is None]
+    if hidden:
+        raise SystemExit(f"jira-cli: {key}의 하위작업 중 볼 권한이 없는 것이 있다: {', '.join(hidden)} — 전체 순서를 정할 수 없어 멈춘다. 권한을 받은 뒤 다시 실행한다")
+    kids = [issue(i) for i in ids]
     if kids:
         order = [p["id"] for p in c.request("GET", "/enumerations/issue_priorities.json").get("issue_priorities") or []]
         rank = {p: n for n, p in enumerate(order)}
@@ -344,8 +367,8 @@ def children(c, key: str) -> list[dict]:
     for i in kids:
         blockers = [x["key"] for x in _links(c, i) if x["type"] == "is blocked by"]
         out.append({"key": _key(c, i["id"]), "summary": i.get("subject") or "", "done": _closed(c, i), "labels": i.get("tag_list") or [],
-                    "blockers": [{"key": k, "done": blocker_done(int(_id(c, k)))} for k in dict.fromkeys(blockers)],
-                    "children": [{"key": _key(c, x["id"]), "done": _closed(c, issue(x["id"]))} for x in i.get("children") or []]})
+                    "blockers": [{"key": k, "done": is_done(int(_id(c, k)))} for k in dict.fromkeys(blockers)],
+                    "children": [{"key": _key(c, x["id"]), "done": is_done(x["id"])} for x in i.get("children") or []]})
     return out
 
 
@@ -368,7 +391,7 @@ def comments(c, key: str) -> list[dict]:
 
 def comment_by_url(c, url: str) -> dict | None:
     """COMMENT_URL_RE에 맞는 URL의 코멘트. 이슈에 없으면 None, 설정된 Easy Redmine이 아니면 ValueError."""
-    base, issue_id, comment_id = COMMENT_URL_RE.match(url).groups()
+    base, issue_id, comment_id = COMMENT_URL_RE.match(_same_scheme(c, url)).groups()
     if c.base != base:
         raise ValueError(f"{url}은 설정된 Easy Redmine({c.base})의 주소가 아니다")
     return next((x for x in comments(c, _key(c, issue_id)) if x["id"] == comment_id), None)
@@ -430,7 +453,8 @@ def _warn_agile(c) -> None:
         if getattr(e, "code", None) not in (403, 404):
             raise
         return
-    if any(s.get("status") == "running" for s in rows):
+    today = date.today().isoformat()   # 기간이 지났는데 닫지 않은 스프린트는 쓰지 않는 것으로 본다
+    if any(s.get("status") == "running" and (s.get("end_date") or today) >= today for s in rows):
         print("jira-cli: 진행 중인 신형 스프린트(Agile)가 있지만 아직 지원하지 않는다 — 스프린트 없이 담당 이슈로 진행한다", file=sys.stderr)
 
 
@@ -438,7 +462,7 @@ def _warn_agile(c) -> None:
 
 def download(c, attachment_id: str, out_dir: str) -> dict:
     meta = c.request("GET", f"/attachments/{attachment_id}.json").get("attachment") or {}
-    url = meta.get("content_url") or ""
+    url = _same_scheme(c, meta.get("content_url") or "")
     if not url.startswith(c.base + "/"):
         raise SystemExit(f"jira-cli: 첨부 {attachment_id}의 주소가 설정된 Easy Redmine({c.base})이 아니라 받지 않았다")
     path = os.path.join(out_dir, os.path.basename(meta.get("filename") or "") or str(attachment_id))

@@ -89,11 +89,16 @@ class TextTest(unittest.TestCase):
         self.assertEqual(rm.to_text("h2. t\n<b>x</b>", "textile"), "h2. t\n<b>x</b>")
         self.assertEqual(rm.to_text(None), "")
 
+    def test_links_without_line_tags(self):
+        link = '<a href="http://pm.example.com/issues/9">#9</a>'
+        self.assertEqual(rm.to_text(f"하위 {link} 완료"), "하위 #9 완료")
+        self.assertEqual(rm.to_text(f"확인 {link}\nANSWER Q-01 1"), "확인 #9\nANSWER Q-01 1")
+
 
 class KeyTest(unittest.TestCase):
     def test_accepted_forms(self):
         c, _ = client({})
-        for k in ("RM-12", "#12", f"{BASE}/issues/12", f"{BASE}/issues/12?tab=x#change-3"):
+        for k in ("RM-12", "#12", f"{BASE}/issues/12", f"{BASE}/issues/12?tab=x#change-3", "http://pm.example.com/issues/12"):
             self.assertEqual(rm._id(c, k), "12", k)
 
     def test_rejected_forms(self):
@@ -182,6 +187,13 @@ class ReadTest(unittest.TestCase):
              "blockers": [{"key": "RM-2", "done": True}, {"key": "RM-50", "done": False}], "children": [{"key": "RM-4", "done": True}]},
             {"key": "RM-2", "summary": "이슈 2", "done": True, "labels": [], "blockers": [], "children": []}])
 
+    def test_children_stop_when_one_is_not_visible(self):
+        def denied(q):
+            raise m.JiraError(403, "Forbidden", "")
+        c, _ = client({"/issues/1.json": {"issue": issue(1, children=[{"id": 2}, {"id": 3}])}, "/issues/2.json": {"issue": issue(2)}, "/issues/3.json": denied})
+        with self.assertRaisesRegex(SystemExit, "RM-3"):
+            m.cmd_children(c, ["RM-1"], {})
+
     def test_transitions_leave_out_current(self):
         c, _ = client({"/issues/1.json": {"issue": issue(1, allowed_statuses=[OPEN, CLOSED])}})
         self.assertEqual(m.cmd_transitions(c, ["RM-1"], {}), [{"id": "5", "name": "완료", "to": "완료"}])
@@ -201,6 +213,10 @@ class ReadTest(unittest.TestCase):
             c, _ = client({"/attachments/9.json": {"attachment": meta}, meta["content_url"]: b"hi"})
             out = m.cmd_download(c, [tmp, "9"], {})
             self.assertEqual(Path(out[0]["path"]), Path(tmp) / "a.txt")
+            http = {**meta, "content_url": meta["content_url"].replace("https:", "http:")}
+            c, calls = client({"/attachments/9.json": {"attachment": http}, meta["content_url"]: b"hi"})
+            m.cmd_download(c, [tmp, "9"], {})
+            self.assertTrue(calls[-1][0].startswith("https://"))
             c, _ = client({"/attachments/9.json": {"attachment": {**meta, "content_url": BASE + ".evil.com/x"}}})
             with self.assertRaises(SystemExit):
                 m.cmd_download(c, [tmp, "9"], {})
@@ -232,6 +248,7 @@ class SprintTest(unittest.TestCase):
         self.assertEqual(out, [])
         self.assertIn("신형 스프린트", err)
         self.assertEqual(self._run(None), ([], ""))
+        self.assertEqual(self._run(None, [{"id": 1, "status": "running", "end_date": "2025-06-23"}]), ([], ""))
 
 
 class CommentTest(unittest.TestCase):
