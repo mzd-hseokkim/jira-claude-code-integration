@@ -12,7 +12,7 @@
 
 플러그인 이름은 greenlight이고 예전에는 jira-integration이었다. 옛 이름은 모두 계속 동작한다. 폴더에 `.jira-context.json`이나 `.jira-epic.json`이 있으면 그 파일이 `.greenlight-context.json`·`.greenlight-epic.json`이다. 새 이름으로 또 만들지 말고 그 파일을 읽고 쓴다. 스크립트에는 어느 이름을 넘겨도 있는 파일을 찾는다.
 
-메인 레포의 context 파일에는 API 키가 들어 있다. 내용을 볼 때는 Read나 `cat` 대신 `context-update.py --show <파일>`을 쓴다(접속 정보를 뺀다). worktree의 파일은 그대로 읽어도 된다.
+API 키는 메인 레포의 `.greenlight-credentials.json`에 있다. 이 파일은 읽지 않는다. 예전 설정은 context 파일에 키가 남아 있을 수 있으므로 메인 레포의 context를 볼 때는 Read나 `cat` 대신 `context-update.py --show <파일>`을 쓴다(접속 정보를 뺀다). worktree의 파일은 그대로 읽어도 된다.
 
 ## TASK-ID
 

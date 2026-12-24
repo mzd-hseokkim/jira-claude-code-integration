@@ -75,6 +75,28 @@ class ContextFileTest(Base):
         self.assertFalse((self.repo / NEW).exists())
         self.assertEqual(run(["git", "check-ignore", OLD], self.repo).returncode, 0)
 
+    def test_key_moves_only_when_asked_and_stays_out_of_git(self):
+        (self.repo / ".gitignore").write_text(OLD + "\n", encoding="utf-8")
+        jira = {"url": "https://x.atlassian.net", "username": "u", "apiToken": "secret-a", "project": "P"}
+        self.write(OLD, {"tasks": [1], "jira": jira})
+        self.assertEqual(self.py("pms-cli.py", "url", "K-1").returncode, 0)
+        self.assertEqual(self.read(OLD)["jira"], jira)   # 조회는 옮기지 않는다 — 옛 버전이 같은 파일을 쓴다
+        for moved in (True, False):
+            r = self.py("pms-cli.py", "config", "split-key")
+            self.assertEqual(json.loads(r.stdout)["moved"], moved, r.stderr)
+        self.assertEqual(self.read(OLD), {"tasks": [1], "jira": {k: v for k, v in jira.items() if k != "apiToken"}})
+        self.assertEqual(self.read(gln.CREDENTIALS), {"jira": {"apiToken": "secret-a"}})
+        self.assertNotIn(gln.CREDENTIALS, run(["git", "status", "--porcelain"], self.repo).stdout)
+        if os.name != "nt":
+            self.assertEqual((self.repo / gln.CREDENTIALS).stat().st_mode & 0o077, 0)
+        self.assertEqual(json.loads(self.py("pms-cli.py", "config", "show").stdout)["apiToken"], "set")
+        js = "const c=require(process.argv[1]).loadCredentials({workspaceRoot:process.cwd(),force:true});console.log(c.source,c.apiToken==='secret-a')"
+        self.assertEqual(run(["node", "-e", js, SCRIPTS / "dashboard" / "credentials.js"], self.repo, self.env).stdout.strip(), "contextBlock true")
+        self.write(OLD, {"jira": {**jira, "apiToken": "secret-new"}})   # 옛 버전이 새로 등록한 키가 우선
+        r = run([sys.executable, "-c", "import importlib.util as u,sys;s=u.spec_from_file_location('c',sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m);print(m.load_credentials()['JIRA_API_TOKEN'])",
+                 SCRIPTS / "pms-cli.py"], self.repo, self.env)
+        self.assertEqual(r.stdout.strip(), "secret-new", r.stderr)
+
     def test_new_file_is_never_left_untracked(self):
         (self.repo / ".gitignore").write_text(OLD + "\n", encoding="utf-8")   # 옛 이름만 아는 저장소
         self.write(NEW, {"taskId": "K-1", "completedSteps": []})

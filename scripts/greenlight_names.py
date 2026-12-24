@@ -13,6 +13,7 @@ from pathlib import Path
 CONTEXT = ".greenlight-context.json"
 OLD_CONTEXT = ".jira-context.json"
 CONTEXT_NAMES = (CONTEXT, OLD_CONTEXT)
+CREDENTIALS = ".greenlight-credentials.json"   # API 키만 둔다. 에이전트가 읽는 context에서 분리했다 (v1.1.0)
 
 
 def resolve(path: str) -> str:
@@ -38,7 +39,7 @@ HEADLESS_ENV = {"GREENLIGHT_HEADLESS": "1", "JIRA_TASK_HEADLESS": "1"}
 
 
 def keep_untracked(path: str) -> None:
-    """context 파일이 git에 올라가지 않게 한다. 옛 이름만 .gitignore에 있는 저장소가 많다.
+    """context·키 파일이 git에 올라가지 않게 한다. 옛 이름만 .gitignore에 있는 저장소가 많다.
 
     저장소의 .gitignore는 고치지 않고 이 컴퓨터의 info/exclude(모든 worktree가 같이 쓴다)에 적는다.
     """

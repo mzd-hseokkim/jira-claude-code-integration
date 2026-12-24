@@ -8,11 +8,12 @@ python3 <plugin>/scripts/pms-cli.py <subcommand> [args] [--fields a,b] [--limit 
 
 ## 자격증명
 
-정본은 **메인 레포 `.greenlight-context.json`의 `jira` 블록** — 워크스페이스 단위이며 worktree에서도 메인 레포 파일을 찾아 읽는다 (`git rev-parse --git-common-dir`). 조회 순서: `jira` 블록 → 환경변수(`JIRA_URL`/`JIRA_USERNAME`/`JIRA_API_TOKEN`/`JIRA_DEFAULT_PROJECT`) → 레거시 MCP 설정(`.mcp.json`, `~/.claude.json`, `.claude/settings*.json`). 블록이 없을 때 뒤의 둘에서 찾으면 자동으로 블록에 기입하고, `.greenlight-context.json`이 `.gitignore`에 없으면 추가한다.
+정본은 **메인 레포 `.greenlight-context.json`의 `jira` 블록**과 같은 폴더의 `.greenlight-credentials.json`(API 키만) — 워크스페이스 단위이며 worktree에서도 메인 레포 파일을 찾아 읽는다 (`git rev-parse --git-common-dir`). 조회 순서: `jira` 블록 → 환경변수(`JIRA_URL`/`JIRA_USERNAME`/`JIRA_API_TOKEN`/`JIRA_DEFAULT_PROJECT`) → 레거시 MCP 설정(`.mcp.json`, `~/.claude.json`, `.claude/settings*.json`). 블록이 없을 때 뒤의 둘에서 찾으면 자동으로 블록에 기입하고, `.greenlight-context.json`이 `.gitignore`에 없으면 추가한다.
 
 | 명령 | 설명 |
 |---|---|
 | `config set <url> <username> <token> [project]` | 블록 기록 (gitignore 자동 등록) |
+| `config split-key` | v1.1.0 전 설정처럼 블록 안에 남은 키를 `.greenlight-credentials.json`으로 옮긴다. `init`·`loop`·`setup`이 부른다 |
 | `config show` | 블록 조회 — 토큰은 `ATAT…5AA9`처럼 마스킹 |
 
 ### 예시
@@ -29,7 +30,7 @@ $ python3 scripts/pms-cli.py config show
 $ python3 scripts/pms-cli.py config set --pms easyredmine https://pm.example.com - myproject   # 키는 stdin으로 준다
 ```
 
-`.greenlight-context.json`의 `pms`를 `easyredmine`으로 바꾸고 `easyredmine` 블록 `{url, apiKey, project, keyPrefix, bodyFormat}`에 적는다. 기본 프로젝트는 `config project <key>`, 이름 대응은 `config options`로 보고 `config map '{"trackers": {"Epic": "일감"}, "priorities": {"High": "상"}, "statuses": {"review": "검토중"}}'`로 정한다. 이때 `jira` 블록과 `JIRA_*` 환경변수는 쓰지 않는다. 키는 `RM-1234`이고 `#1234`와 이슈 URL도 받는다. `search`·`boards`·`sprints`는 오류로 끝난다. 태그를 저장하지 않는 인스턴스에서 라벨을 쓰면 `update`는 오류로, `create`는 `warnings`로 알린다. 같은 이름의 첨부는 새 버전으로 쌓인다. 비공개 메모는 읽지 않는다. 설계는 `tasks/pms-adapter-design.md`.
+`.greenlight-context.json`의 `pms`를 `easyredmine`으로 바꾸고 `easyredmine` 블록 `{url, project, keyPrefix, bodyFormat}`에, 키는 `.greenlight-credentials.json`에 적는다. 기본 프로젝트는 `config project <key>`, 이름 대응은 `config options`로 보고 `config map '{"trackers": {"Epic": "일감"}, "priorities": {"High": "상"}, "statuses": {"review": "검토중"}}'`로 정한다. 이때 `jira` 블록과 `JIRA_*` 환경변수는 쓰지 않는다. 키는 `RM-1234`이고 `#1234`와 이슈 URL도 받는다. `search`·`boards`·`sprints`는 오류로 끝난다. 태그를 저장하지 않는 인스턴스에서 라벨을 쓰면 `update`는 오류로, `create`는 `warnings`로 알린다. 같은 이름의 첨부는 새 버전으로 쌓인다. 비공개 메모는 읽지 않는다. 설계는 `tasks/pms-adapter-design.md`.
 
 토큰은 어떤 서브커맨드 출력에도 나오지 않는다. 스킬은 `jira` 블록을 인용·출력하지 않는다.
 

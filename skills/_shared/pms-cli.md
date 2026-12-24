@@ -4,10 +4,11 @@
 
 ## 자격증명 (v0.60.0)
 
-정본은 **메인 레포 `.greenlight-context.json`의 `jira` 블록** `{url, username, apiToken, project}` 한 곳. CLI가 worktree에서도 `git rev-parse --git-common-dir`로 메인 레포 파일을 찾아 읽으므로 worktree 컨텍스트에 복제하지 않는다 (init/start가 이 블록을 worktree-local 파일에 쓰지 말 것). `jira` 블록이 없으면 환경변수 → 레거시 MCP 설정 파일 순으로 찾고, **찾은 값을 메인 레포 context의 `jira` 블록에 자동 기입**한다 (1회; `.gitignore`에 `.greenlight-context.json`이 없으면 함께 추가하고 알린다). 다음 호출부터는 context가 정본.
+정본은 **메인 레포 `.greenlight-context.json`의 `jira` 블록** `{url, username, project}`과 같은 폴더의 `.greenlight-credentials.json`(API 키만)이다. v1.1.0 전 설정은 블록 안에 키가 있고 그대로 읽는다(`config split-key`가 옮긴다). CLI가 worktree에서도 `git rev-parse --git-common-dir`로 메인 레포 파일을 찾아 읽으므로 worktree 컨텍스트에 복제하지 않는다 (init/start가 이 블록을 worktree-local 파일에 쓰지 말 것). `jira` 블록이 없으면 환경변수 → 레거시 MCP 설정 파일 순으로 찾고, **찾은 값을 메인 레포 context의 `jira` 블록에 자동 기입**한다 (1회; `.gitignore`에 `.greenlight-context.json`이 없으면 함께 추가하고 알린다). 다음 호출부터는 context가 정본.
 
 - `pms`가 `easyredmine`이면 `easyredmine` 블록만 쓴다(설정은 `/greenlight setup`).
 - 설정: `python3 <scripts>/pms-cli.py config set <url> <username> <token> [project]` / 조회: `config show` (토큰 마스킹).
+- **`.greenlight-credentials.json`은 Read·`cat`하지 않는다.** 키는 `pms-cli.py`만 읽는다.
 - **스킬은 `jira`·`easyredmine` 블록을 절대 출력·인용하지 않는다** — `.greenlight-context.json`을 Read했을 때 `apiToken`·`apiKey` 값을 응답·코멘트·로그에 옮기지 마라.
 
 ## 경로

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
-const { contextPath } = require('../names');
+const { contextPath, CREDENTIALS } = require('../names');
 
 class CredentialsNotFoundError extends Error {
   constructor() {
@@ -84,7 +84,8 @@ function usesOtherPms(workspaceRoot) {
 function tryContextBlock(workspaceRoot) {
   for (const root of contextRoots(workspaceRoot)) {
     const data = readJsonSafe(contextPath(root));
-    const j = data && data.jira;
+    // 토큰은 키 파일에 있고, 나누기 전의 context에는 블록 안에 있다 (pms-cli.py와 같은 순서)
+    const j = data && data.jira && { ...(readJsonSafe(path.join(root, CREDENTIALS)) || {}).jira, ...data.jira };
     if (j && j.url && j.username && j.apiToken) {
       return { jiraUrl: j.url, email: j.username, apiToken: j.apiToken, source: 'contextBlock' };
     }

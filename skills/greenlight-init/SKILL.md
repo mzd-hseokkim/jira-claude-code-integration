@@ -21,11 +21,13 @@ allowed-tools:
 ## Prerequisites
 - Jira 호출은 `scripts/pms-cli.py` (규약: `Read skills/_shared/pms-cli.md`). 호출 prompt가 `<scripts>/` 절대 경로를 줬으면 그대로, 없으면 `skills/_shared/script-lookup.md`로 `SCRIPT_NAME="pms-cli.py"` 1회 해석.
 - 현재 디렉토리가 git repository 내부
-- 자격증명: 메인 레포 `.greenlight-context.json`의 `jira` 블록 (없으면 환경변수 JIRA_URL, JIRA_USERNAME, JIRA_API_TOKEN)
+- 자격증명: `/greenlight setup`으로 등록 (없으면 환경변수 JIRA_URL, JIRA_USERNAME, JIRA_API_TOKEN)
 
 ## Workflow
 
 ### Step 0: Argument Parsing
+
+먼저 context 파일에 남은 API 키를 키 파일로 옮긴다(에이전트가 이 파일을 직접 읽고 고치므로): `python3 "<scripts>/pms-cli.py" config split-key`.
 
 인자를 분석하여 3가지 모드 중 하나로 분류한다:
 

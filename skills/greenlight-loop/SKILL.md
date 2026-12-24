@@ -42,9 +42,10 @@ init된 태스크 큐를 **사람 게이트 단위의 패스**로 돈다. `auto`
 
 1. cwd의 `.greenlight-context.json`을 `context-update.py --show`로 읽는다. `tasks[]`가 없으면(worktree-local) `repoRoot`로 `<repoRoot>/.greenlight-context.json`을 다시 `--show`로 읽는다. `REPO_ROOT`와 aggregate **절대 경로**를 여기서 확정한다 — 이후 모든 aggregate Read/Edit은 이 경로로 한다.
 2. aggregate가 없거나 `tasks[]`가 비면 중단: `❌ Loop 실행 불가: init된 태스크 큐가 없습니다. 먼저 /greenlight init [count|ISSUE-KEY]로 작업 환경을 세팅하세요.`
-3. `deferred`/`deferredKind`/`deferredReason`이 남아 있으면 셋 다 지운다(Edit) — 새 run은 보류 태스크를 재시도한다.
+3. (6번을 먼저 한 뒤) `deferred`/`deferredKind`/`deferredReason`이 남아 있으면 셋 다 지운다(Edit) — 새 run은 보류 태스크를 재시도한다.
 4. 큐 = `tasks[]` 중 Done이 아닌 태스크, 배열 순서(init이 priority 순으로 기록).
 5. 스크립트 경로를 1회 해석한다: `Read skills/_shared/script-lookup.md`의 Batch Lookup으로 `pms-cli.py sdlc-gate.py context-update.py append-run-log.py auto-run.py`. 같은 Bash에서 `echo "HEADLESS=${GREENLIGHT_HEADLESS:-${JIRA_TASK_HEADLESS:-}}"`를 함께 실행한다.
+6. aggregate를 고치기 전에 context 파일에 남은 API 키를 키 파일로 옮긴다(에이전트가 이 파일을 직접 읽고 고치므로): `python3 "<scripts>/pms-cli.py" config split-key`.
 
 **무인 실행**(`GREENLIGHT_HEADLESS=1`): `AskUserQuestion`을 부르지 않는다. prep은 라벨이 있는 태스크만 기록하고 나머지는 "등급 확정 대기"로 넘기며, Step 8의 "질문 모아 묻기"도 하지 않는다. 질문은 refine과 auto가 Jira에 올린다.
 

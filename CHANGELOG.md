@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-24
+
+### Changed
+- API 키를 메인 레포의 `.greenlight-credentials.json`에 따로 저장한다(본인만 읽는 권한, git 제외). 에이전트가 작업 목록을 읽다가 키를 세션 기록에 남기는 일을 막기 위해서다. 주소·계정·프로젝트는 그대로 context 파일에 있다.
+- 예전 설정처럼 context 파일에 든 키도 계속 읽는다. `/greenlight init`·`loop`·`setup`과 `config set`이 키 파일로 옮기고, `pms-cli.py config split-key`로 바로 옮길 수 있다. 옮긴 뒤 1.1.0보다 낮은 버전으로 되돌리면 그 버전에서 키를 다시 등록해야 한다.
+
 ## [1.0.1] - 2026-12-24
 
 ### Changed

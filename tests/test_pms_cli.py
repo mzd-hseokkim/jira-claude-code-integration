@@ -108,7 +108,9 @@ class AutoMigrateTest(unittest.TestCase):
                 ctx = json.loads((Path(tmp) / ".greenlight-context.json").read_text(encoding="utf-8"))
                 (Path(tmp) / ".mcp.json").unlink()   # 레거시 제거 후에도 context만으로 동작
                 c2 = m.load_credentials()
-        self.assertEqual(ctx["jira"], {"url": "https://m.atlassian.net", "username": "n", "apiToken": "t", "project": "MAE"})
+                keys = json.loads((Path(tmp) / ".greenlight-credentials.json").read_text(encoding="utf-8"))
+        self.assertEqual(ctx["jira"], {"url": "https://m.atlassian.net", "username": "n", "project": "MAE"})
+        self.assertEqual(keys, {"jira": {"apiToken": "t"}})
         self.assertEqual(c1["JIRA_API_TOKEN"], c2["JIRA_API_TOKEN"])
         self.assertIn("기입", err.getvalue())
 
@@ -122,10 +124,10 @@ class AutoMigrateTest(unittest.TestCase):
                     mock.patch.object(sys, "stderr", err):
                 c = m.load_credentials()
             gi = (Path(tmp) / ".gitignore").read_text(encoding="utf-8")
-            ctx = json.loads((Path(tmp) / ".greenlight-context.json").read_text(encoding="utf-8"))
+            keys = json.loads((Path(tmp) / ".greenlight-credentials.json").read_text(encoding="utf-8"))
         self.assertEqual(c["JIRA_URL"], "u")
         self.assertIn(".greenlight-context.json", gi.splitlines())
-        self.assertEqual(ctx["jira"]["apiToken"], "t")
+        self.assertEqual(keys["jira"]["apiToken"], "t")
         self.assertIn(".gitignore에 .greenlight-context.json 추가함", err.getvalue())
 
 

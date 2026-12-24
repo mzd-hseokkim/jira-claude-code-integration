@@ -9,6 +9,7 @@ const path = require('path')
 const CONTEXT = '.greenlight-context.json'
 const OLD_CONTEXT = '.jira-context.json'
 const CONTEXT_NAMES = [CONTEXT, OLD_CONTEXT]
+const CREDENTIALS = '.greenlight-credentials.json' // API 키만 둔다 (v1.1.0)
 
 // dir의 context 경로. 새 이름이 있으면 그것, 없고 옛 이름이 있으면 옛 이름, 둘 다 없으면 새 이름
 function contextPath(dir) {
@@ -24,4 +25,4 @@ function homeDir() {
 
 const env = (now, old) => process.env[now] ?? process.env[old]
 
-module.exports = { CONTEXT, OLD_CONTEXT, CONTEXT_NAMES, contextPath, homeDir, env }
+module.exports = { CONTEXT, OLD_CONTEXT, CONTEXT_NAMES, CREDENTIALS, contextPath, homeDir, env }

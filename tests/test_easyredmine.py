@@ -451,7 +451,10 @@ class ConfigTest(unittest.TestCase):
             (root / "key").write_text("abcdef0123456789\n", encoding="utf-8")
             m.cmd_config(None, ["set", BASE + "/", f"@{root / 'key'}", "web"], {"pms": "easyredmine"})
             ctx = json.loads((root / ".greenlight-context.json").read_text(encoding="utf-8"))
-            self.assertEqual((ctx["pms"], ctx["tasks"], ctx["easyredmine"]["apiKey"]), ("easyredmine", [1], "abcdef0123456789"))
+            keys = json.loads((root / ".greenlight-credentials.json").read_text(encoding="utf-8"))
+            self.assertEqual((ctx["pms"], ctx["tasks"]), ("easyredmine", [1]))
+            self.assertEqual(keys, {"easyredmine": {"apiKey": "abcdef0123456789"}, "jira": {"apiToken": "t"}})   # 남아 있던 Jira 키도 옮긴다
+            self.assertFalse({"apiKey", "apiToken"} & {*ctx["easyredmine"], *ctx["jira"]})
             self.assertIn(".greenlight-context.json", (root / ".gitignore").read_text(encoding="utf-8"))
             self.assertNotIn("abcdef", json.dumps(m.cmd_config(None, ["show"], {})))
             c = m.Client(m.load_credentials())   # jira 블록이 남아 있어도 Easy Redmine이다
@@ -470,7 +473,8 @@ class ConfigTest(unittest.TestCase):
                 mock.patch.object(rm, "options", lambda c: options):
             m.cmd_config(None, ["map", '{"trackers": {"Epic": "일감"}, "statuses": {"review": "검토중"}}'], {})
             block = json.loads((root / ".greenlight-context.json").read_text(encoding="utf-8"))["easyredmine"]
-            self.assertEqual((block["trackers"], block["statuses"], block["apiKey"]), ({"Task": "일감", "Epic": "일감"}, {"review": "검토중"}, "k"))
+            self.assertEqual((block["trackers"], block["statuses"]), ({"Task": "일감", "Epic": "일감"}, {"review": "검토중"}))
+            self.assertEqual(m.load_credentials()["API_KEY"], "k")
             for bad in ('{"trackers": {"Epic": "없음"}}', '{"apiKey": {"a": "b"}}', '{"statuses": {"closed": "검토중"}}'):
                 with self.assertRaises(SystemExit, msg=bad):
                     m.cmd_config(None, ["map", bad], {})

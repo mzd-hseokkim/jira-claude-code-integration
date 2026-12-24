@@ -17,7 +17,7 @@ allowed-tools:
 
 ## Overview
 
-이 워크스페이스의 Jira 자격증명을 **메인 레포 `.greenlight-context.json`의 `jira` 블록**에 기록하고 연결을 검증하는 위자드. v0.61.0부터 플러그인의 모든 Jira 호출은 `scripts/pms-cli.py`가 하므로 MCP 서버 등록은 **선택**(`--mcp` 인자 또는 Step 5에서 요청 시 — 대화 중 ad-hoc Jira 질의를 MCP 도구로 하고 싶을 때만).
+이 워크스페이스의 Jira 접속 정보를 **메인 레포 `.greenlight-context.json`의 `jira` 블록**에, API 키를 `.greenlight-credentials.json`에 기록하고 연결을 검증하는 위자드. v0.61.0부터 플러그인의 모든 Jira 호출은 `scripts/pms-cli.py`가 하므로 MCP 서버 등록은 **선택**(`--mcp` 인자 또는 Step 5에서 요청 시 — 대화 중 ad-hoc Jira 질의를 MCP 도구로 하고 싶을 때만).
 
 - 자격증명은 워크스페이스 단위다 — 다른 워크스페이스가 알 필요 없는 값을 전역 설정에 두지 않는다.
 - 토큰은 `.greenlight-context.json`에만 저장되며 이 파일은 `.gitignore` 대상이다 (`config set`이 미등록이면 등록까지 한다).
@@ -37,6 +37,7 @@ python3가 없으면 설치 안내 후 중단. git 레포가 아니면 "플러�
 `skills/_shared/script-lookup.md`로 `SCRIPT_NAME="pms-cli.py"` 1회 해석 후:
 
 ```bash
+python3 "<scripts>/pms-cli.py" config split-key   # 예전 설정이면 context의 키를 키 파일로 옮긴다
 python3 "<scripts>/pms-cli.py" config show
 ```
 
@@ -113,7 +114,7 @@ claude mcp add atlassian \
 - 워크스페이스: <메인 레포 경로>
 - Jira: <url> (<displayName>)
 - 기본 프로젝트: <PROJECT | 없음>
-- 자격증명 저장: .greenlight-context.json `jira` 또는 `easyredmine` 블록 (gitignore ✓)
+- 접속 정보: .greenlight-context.json, API 키: .greenlight-credentials.json (둘 다 git 제외 ✓)
 - Workflow 디렉터리: <등록됨 | 이미 등록됨 | 등록 실패 — auto 사용 시 재시도>
 - MCP 서버: <등록됨 | 미등록 (플러그인 동작에 불필요)>
 

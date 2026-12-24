@@ -9,7 +9,7 @@ Check the Jira connection by running `python3 "<scripts>/pms-cli.py" whoami` (�
 - If exit 0 (`{accountId, displayName, email}` 출력): report "Connected" (displayName 표시)
 - If exit 1/2 (stderr `pms-cli: ...`): report "Not connected" and guide setup
 
-Do NOT use `echo $JIRA_URL` to check credentials — 자격증명은 메인 레포 `.greenlight-context.json`의 `jira` 블록이 정본이며 셸 환경변수로 보이지 않을 수 있다. `jira` 블록 값(특히 `apiToken`)은 절대 출력하지 않는다.
+Do NOT use `echo $JIRA_URL` to check credentials — 자격증명은 메인 레포 `.greenlight-context.json`의 `jira` 블록과 `.greenlight-credentials.json`(API 키)이 정본이며 셸 환경변수로 보이지 않을 수 있다. `jira` 블록 값(특히 `apiToken`)은 절대 출력하지 않는다.
 
 If connection fails, guide the user to `/greenlight setup`. Jira는 직접 기록할 수도 있다:
 ```

@@ -36,6 +36,7 @@ Thumbs.db
 
 # Local state
 .greenlight-context.json
+.greenlight-credentials.json
 .jira-context.json
 .greenlight-epic.json
 .jira-epic.json

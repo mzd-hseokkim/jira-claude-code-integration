@@ -63,7 +63,7 @@ Codex에서 쓰려면 [Codex에서 쓰기](#codex에서-쓰기)를 보세요.
 /greenlight setup
 ```
 
-마법사가 Jira URL·이메일·API 토큰을 묻고 연결을 검증합니다. 자격증명은 **이 워크스페이스의 `.greenlight-context.json`**(`jira` 블록)에 저장되며 `.gitignore`에 자동 등록됩니다 — 다른 워크스페이스와 공유되지 않습니다. Easy Redmine(Easy8)도 고를 수 있습니다(experimental, [설정](#easy-redmine-experimental)). 이전에 MCP 서버(`mcp-atlassian`)로 쓰던 환경이면 기존 설정에서 자동으로 옮겨옵니다.
+마법사가 Jira URL·이메일·API 토큰을 묻고 연결을 검증합니다. 접속 정보는 **이 워크스페이스의 `.greenlight-context.json`**(`jira` 블록)에, API 토큰은 `.greenlight-credentials.json`에 저장되며 둘 다 git에서 자동으로 제외됩니다 — 다른 워크스페이스와 공유되지 않습니다. Easy Redmine(Easy8)도 고를 수 있습니다(experimental, [설정](#easy-redmine-experimental)). 이전에 MCP 서버(`mcp-atlassian`)로 쓰던 환경이면 기존 설정에서 자동으로 옮겨옵니다.
 
 ### 첫 실행 — 이슈 큐 돌리기
 
@@ -394,7 +394,7 @@ v0.69 이하에서 시작한 태스크(`docs/approach/` 산출물)는 옮기지 
 
 ### Jira 자격증명 — 워크스페이스 단위
 
-플러그인의 모든 Jira 호출은 `scripts/pms-cli.py`(REST, 표준 라이브러리만)가 합니다. 자격증명은 **메인 레포 `.greenlight-context.json`의 `jira` 블록** 한 곳이 정본이고, worktree에서도 이 파일을 찾아 읽으므로 복제본이 생기지 않습니다.
+플러그인의 모든 Jira 호출은 `scripts/pms-cli.py`(REST, 표준 라이브러리만)가 합니다. 접속 정보는 **메인 레포 `.greenlight-context.json`의 `jira` 블록**, API 토큰은 같은 폴더의 `.greenlight-credentials.json`이 정본입니다. worktree에서도 이 파일들을 찾아 읽으므로 복제본이 생기지 않습니다.
 
 ```bash
 python3 <plugin>/scripts/pms-cli.py config set https://your-domain.atlassian.net you@company.com <api-token> PROJ
@@ -405,10 +405,12 @@ python3 <plugin>/scripts/pms-cli.py config show      # 토큰은 마스킹되어
 |---|---|---|
 | `url` | ✓ | Jira Cloud URL (끝에 `/` 없이) |
 | `username` | ✓ | Atlassian 계정 이메일 |
-| `apiToken` | ✓ | API 토큰 — `.greenlight-context.json`은 gitignore 대상이며 `config set`이 미등록이면 등록합니다 |
+| `apiToken` | ✓ | API 토큰 — `.greenlight-credentials.json`에 따로 저장합니다. 에이전트가 읽는 context에 토큰을 두지 않기 위해서입니다 |
 | `project` | | 기본 프로젝트 키. 설정하면 모든 JQL에 `project = …`가 자동 삽입되고 `create`가 프로젝트를 묻지 않음 |
 
-조회 순서는 `jira` 블록 → 환경변수(`JIRA_URL`/`JIRA_USERNAME`/`JIRA_API_TOKEN`) → 레거시 MCP 설정 파일입니다. 블록이 없을 때 뒤의 둘에서 찾으면 자동으로 블록에 옮겨 적습니다.
+조회 순서는 `jira` 블록 → 환경변수(`JIRA_URL`/`JIRA_USERNAME`/`JIRA_API_TOKEN`) → 레거시 MCP 설정 파일입니다. 블록이 없을 때 뒤의 둘에서 찾으면 자동으로 옮겨 적습니다.
+
+v1.1.0 전에 설정했다면 토큰이 `jira` 블록 안에 있습니다. 그대로 동작하고, `/greenlight init`·`loop`·`setup`을 실행하면 `.greenlight-credentials.json`으로 옮깁니다. 바로 옮기려면 `pms-cli.py config split-key`를 실행합니다. 옮긴 뒤 v1.1.0보다 낮은 버전으로 되돌리면 그 버전에서 토큰을 다시 등록해야 합니다.
 
 ### Easy Redmine (experimental)
 
@@ -449,7 +451,7 @@ codex plugin marketplace add https://github.com/mzd-hseokkim/jira-claude-code-in
 codex plugin add greenlight@jira-claude-code-integration
 ```
 
-로컬 경로로 마켓플레이스를 추가하면 작업 트리를 통째로 복사하므로 gitignore된 `.greenlight-context.json`(API 토큰)까지 Codex 캐시에 들어갑니다. git 주소로 추가하세요.
+로컬 경로로 마켓플레이스를 추가하면 작업 트리를 통째로 복사하므로 gitignore된 `.greenlight-credentials.json`(API 토큰)까지 Codex 캐시에 들어갑니다. git 주소로 추가하세요.
 
 **보호 hook 신뢰.** Codex는 플러그인 hook을 신뢰하기 전에는 실행하지 않습니다. 설치 후 Codex에서 `/hooks`를 열어 greenlight의 hook을 trust합니다. 그 전에는 승인 토큰 차단, 구현 세션의 테스트 수정 차단, worktree 직접 삭제 차단이 모두 꺼진 상태입니다.
 
@@ -640,6 +642,7 @@ node "<플러그인>/hooks/scripts/deny-log.js" --since 2026-12-01   # 규칙별
 <프로젝트>/
 ├── AGENTS.md                   # 표준 절 (승인자 표, 검사 명령) — 프로젝트가 관리
 ├── .greenlight-context.json          # aggregate — 큐 전체 (gitignore)
+├── .greenlight-credentials.json      # API 토큰 (git 제외)
 ├── .greenlight-epic.json             # Epic 스코프 (gitignore)
 ├── work/<KEY>/                 # 작업 산출물 (커밋 — 저장소가 원본)
 │   ├── intent.md               # L3

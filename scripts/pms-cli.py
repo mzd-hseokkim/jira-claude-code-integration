@@ -47,6 +47,7 @@ Exit:   0 성공 / 1 HTTP 4xx·5xx (stderr: "pms-cli: <code> <reason> — <hint>
 
     config set <url> <username> <token> [project]   워크스페이스 자격증명을 메인 레포 .greenlight-context.json의 jira 블록에 기록
     config show                        jira 블록 조회 (토큰은 마스킹)
+    config split-key                   context에 남은 키를 .greenlight-credentials.json으로 옮긴다 (v1.1.0 전 설정용, 여러 번 실행해도 된다)
     config set --pms easyredmine <url> <apiKey|-|@파일> [project]   Easy Redmine 연결. 키는 `-`(stdin)로 주면 셸 기록에 남지 않는다
     config project <key>               (Easy Redmine) 기본 프로젝트. key는 projects 출력의 key
     config options                     (Easy Redmine) 이 인스턴스의 유형·우선순위·상태 이름
@@ -56,7 +57,7 @@ Exit:   0 성공 / 1 HTTP 4xx·5xx (stderr: "pms-cli: <code> <reason> — <hint>
 PMS: .greenlight-context.json의 `pms`가 easyredmine이면 `easyredmine` 블록만 쓰고 아래 Jira 자격증명은 찾지 않는다. 없으면 Jira다.
 
 자격증명 조회 순서 (v0.60.0 — 워크스페이스 단위, 정본은 메인 레포 .greenlight-context.json 한 곳):
-    1. .greenlight-context.json의 `jira` 블록 {url, username, apiToken, project} — cwd → git 메인 레포 루트(`--git-common-dir` 기준;
+    1. .greenlight-context.json의 `jira` 블록 {url, username, project}과 같은 폴더 .greenlight-credentials.json의 apiToken(블록에 있으면 그것) — cwd → git 메인 레포 루트(`--git-common-dir` 기준;
        worktree에서도 메인 레포 파일을 읽으므로 토큰 복제본이 생기지 않는다)
     2. env JIRA_URL / JIRA_USERNAME / JIRA_API_TOKEN
     3. (레거시 폴백, Phase B 종료 시 제거) .mcp.json / ~/.claude.json / .claude/settings.local.json / ~/.claude/settings.json의 mcpServers.atlassian.env
@@ -148,8 +149,27 @@ def _context_candidates() -> list[str]:
     return [os.path.join(r, name) for r in roots for name in gln.CONTEXT_NAMES]
 
 
+SECRET = {"jira": "apiToken", "easyredmine": "apiKey"}   # 블록마다 키 파일로 나누는 필드
+
+
+def _keys_path(path: str) -> str:
+    return os.path.join(os.path.dirname(path), gln.CREDENTIALS)
+
+
+def _block(ctx: dict, path: str, pms: str) -> dict:
+    """context의 접속 블록에 키 파일의 키를 합친다. 블록에 키가 있으면(나누기 전이거나 옛 버전이 새로 쓴 것) 그것이 우선이다."""
+    upd = _load_script("context-update.py")
+    try:
+        keys = upd.read_ctx(_keys_path(path))
+    except FileNotFoundError:
+        keys = {}
+    except (OSError, upd.ContextError) as e:
+        raise SystemExit(f"pms-cli: {e}")
+    return {**(keys.get(pms) or {}), **(ctx.get(pms) or {})}
+
+
 def _easyredmine_creds(ctx: dict, path: str) -> dict:
-    e = ctx.get("easyredmine") or {}
+    e = _block(ctx, path, "easyredmine")
     if not (e.get("url") and e.get("apiKey")):
         raise SystemExit(f"pms-cli: {path}의 pms가 easyredmine인데 url이나 apiKey가 없다 — "
                          "`pms-cli.py config set --pms easyredmine <url> <apiKey|-|@파일> [project]` 실행")
@@ -175,7 +195,7 @@ def _creds_from_context() -> dict | None:
         if pms:
             break
     for path, ctx in found:
-        j = ctx.get("jira") or {}
+        j = _block(ctx, path, "jira")
         if j.get("url") and j.get("username") and j.get("apiToken"):
             return {"JIRA_URL": j["url"], "JIRA_USERNAME": j["username"], "JIRA_API_TOKEN": j["apiToken"],
                     "JIRA_DEFAULT_PROJECT": j.get("project") or os.environ.get("JIRA_DEFAULT_PROJECT")}
@@ -196,23 +216,33 @@ def _ensure_gitignored(root: str) -> bool:
     with open(gi, "a", encoding="utf-8") as f:
         if content and not content.endswith("\n"):
             f.write("\n")
-        f.write(f"\n# greenlight (local dev context — contains credentials)\n{name}\n")
+        f.write(f"\n# greenlight (local dev context)\n{name}\n")
     print(f"pms-cli: .gitignore에 {name} 추가함 ({gi})", file=sys.stderr)
     return True
 
 
-def _write_jira_block(path: str, block: dict, pms: str = "jira") -> None:
-    """context의 자격증명 블록과 pms만 바꾼다. 읽지 못한 파일은 덮어쓰지 않는다 — 큐와 단계 기록이 들어 있다."""
+def _write_jira_block(path: str, block: dict | None = None, pms: str = "jira") -> bool:
+    """context의 접속 블록과 pms를 바꾸고, 블록에 든 키는 모두 키 파일로 옮긴다(옮겼으면 True). block이 없으면 옮기기만 한다.
+
+    읽지 못한 파일은 덮어쓰지 않는다 — 큐와 단계 기록이 들어 있다."""
     upd = _load_script("context-update.py")
     with upd.file_lock(upd.lock_file(path)):
         try:
             ctx = upd.read_ctx(path) if os.path.exists(path) else {}
+            keys = upd.read_ctx(_keys_path(path)) if os.path.exists(_keys_path(path)) else {}
         except upd.ContextError as e:
             raise SystemExit(f"pms-cli: {e}")
-        ctx[pms] = block
-        if pms != "jira" or "pms" in ctx:
-            ctx["pms"] = pms
-        upd.write_ctx(path, ctx)
+        if block is not None:
+            ctx[pms] = dict(block)
+            if pms != "jira" or "pms" in ctx:
+                ctx["pms"] = pms
+        moved = {name: {field: ctx[name].pop(field)} for name, field in SECRET.items() if (ctx.get(name) or {}).get(field)}
+        if moved:   # 키 파일을 먼저 쓴다 — 중간에 죽어도 키가 사라지지 않게
+            gln.keep_untracked(_keys_path(path))
+            upd.write_ctx(_keys_path(path), {**keys, **moved})
+        if moved or block is not None:
+            upd.write_ctx(path, ctx)
+        return bool(moved)
 
 
 def _persist_to_context(creds: dict, source: str) -> None:
@@ -225,7 +255,7 @@ def _persist_to_context(creds: dict, source: str) -> None:
     try:
         _write_jira_block(path, {"url": creds["JIRA_URL"].rstrip("/"), "username": creds["JIRA_USERNAME"],
                                  "apiToken": creds["JIRA_API_TOKEN"], "project": creds.get("JIRA_DEFAULT_PROJECT")})
-        print(f"pms-cli: 자격증명을 {source}에서 찾아 {path}의 jira 블록에 기입함 (다음부터 이 파일이 정본)", file=sys.stderr)
+        print(f"pms-cli: 자격증명을 {source}에서 찾아 {path}의 jira 블록과 {gln.CREDENTIALS}에 기입함 (다음부터 이 두 파일이 정본)", file=sys.stderr)
     except (OSError, SystemExit) as e:
         print(f"pms-cli: jira 블록 기입 실패 — {e}", file=sys.stderr)
 
@@ -827,7 +857,7 @@ def _config_easyredmine(sub: str, a: list[str], path: str, old: dict, root: str)
         _write_jira_block(path, {**old, "project": project}, "easyredmine")
         return {"path": path, "project": project}
     if sub != "set":
-        raise SystemExit("pms-cli: config <set|show|project|options|map>")
+        raise SystemExit("pms-cli: config <set|show|split-key|project|options|map>")
     url, key = _arg(a, 1, "url").rstrip("/"), _read_text_arg(_arg(a, 2, "apiKey|-|@파일")).strip()
     if not re.match(r"https?://", url) or not re.fullmatch(r"\S+", key):
         raise SystemExit("pms-cli: url은 http(s)로 시작하고 apiKey는 빈칸 없는 한 줄이어야 한다")
@@ -849,10 +879,13 @@ def cmd_config(c, a: list[str], opt: dict):
     pms = opt.get("pms") or (ctx.get("pms") if sub != "set" else None) or "jira"
     if pms not in PROVIDERS:
         raise SystemExit(f"pms-cli: --pms는 {', '.join(PROVIDERS)} 중 하나다")
+    if sub == "split-key":
+        moved = [_write_jira_block(p) for p in (os.path.join(root, n) for n in gln.CONTEXT_NAMES) if os.path.exists(p)]
+        return {"path": _keys_path(path), "moved": any(moved)}
     if pms == "easyredmine":
-        return _config_easyredmine(sub, a, path, ctx.get("easyredmine") or {}, root)
+        return _config_easyredmine(sub, a, path, _block(ctx, path, "easyredmine"), root)
     if sub == "show":
-        j = ctx.get("jira") or {}
+        j = _block(ctx, path, "jira")
         tok = j.get("apiToken") or ""
         return {"path": path, "url": j.get("url"), "username": j.get("username"),
                 "apiToken": (tok[:4] + "…" + tok[-4:]) if len(tok) > 8 else ("set" if tok else None),
@@ -864,7 +897,7 @@ def cmd_config(c, a: list[str], opt: dict):
         added = _ensure_gitignored(root)
         return {"path": path, "url": url.rstrip("/"), "username": user, "project": project,
                 "gitignored": True, "gitignoreUpdated": added}
-    raise SystemExit("pms-cli: config <set|show>")
+    raise SystemExit("pms-cli: config <set|show|split-key>")
 
 
 COMMANDS = {
