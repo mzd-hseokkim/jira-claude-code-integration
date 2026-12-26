@@ -1,7 +1,7 @@
 ---
 name: dashboard
-description: Manage the Jira dashboard server — setup, start, stop, or check status. Use when user types /greenlight dashboard, /jira dashboard or /dashboard.
-user-invocable: true
+description: Manage the Jira dashboard server — setup, start, stop, or check status. Use when the user asks for the dashboard by name.
+user-invocable: false
 argument-hint: "[start|stop|status|setup]"
 allowed-tools:
   - Bash
