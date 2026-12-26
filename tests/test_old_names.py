@@ -6,6 +6,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ sys.path.insert(0, str(SCRIPTS))
 import greenlight_names as gln  # noqa: E402
 
 OLD, NEW = gln.OLD_CONTEXT, gln.CONTEXT
+BASH = shutil.which("bash")   # Windows에서 "bash"만 주면 PATH의 git-bash가 아니라 System32의 WSL을 부른다
 
 
 def run(args, cwd, env=None, stdin=""):
@@ -185,15 +187,16 @@ class AliasTest(unittest.TestCase):
                     f = home / ".claude/plugins/cache/m" / d / "scripts/clean-worktree.py"
                     f.parent.mkdir(parents=True)
                     f.touch()
-                want = str(home / ".claude/plugins/cache/m" / newest / "scripts/clean-worktree.py")
+                want = f"/my home/.claude/plugins/cache/m/{newest}/scripts/clean-worktree.py"   # git-bash는 C:를 /c로 쓴다
                 blocks = (
                     re.sub(r'"<[^>]*>"', '""', single).replace('SCRIPT_NAME=""', 'SCRIPT_NAME=clean-worktree.py').replace('OUT_VAR=""', 'OUT_VAR=OUT') + '\necho "$OUT"',
                     re.sub(r'(SCRIPT_NAMES|PLUGIN_ROOT)="<[^\n]*>[^"\n]*"', lambda m: 'SCRIPT_NAMES=clean-worktree.py' if m[1] == "SCRIPT_NAMES" else 'PLUGIN_ROOT=""', batch),
                     clean + '\necho "$SCRIPT"',
                 )
                 for block in blocks:
-                    r = run(["bash", "-c", block], home, {"HOME": str(home), "CODEX_HOME": str(home / "none"), "CLAUDE_PLUGIN_ROOT": ""})
-                    self.assertEqual(r.stdout.strip().split("RESOLVED clean-worktree.py=")[-1], want, r.stderr)
+                    r = run([BASH, "-c", block], home, {"HOME": str(home), "CODEX_HOME": str(home / "none"), "CLAUDE_PLUGIN_ROOT": ""})
+                    got = r.stdout.strip().split("RESOLVED clean-worktree.py=")[-1].replace("\\", "/")
+                    self.assertTrue(got.endswith(want), f"{got!r} != {want!r}\n{r.stderr}")
 
 
 if __name__ == "__main__":
