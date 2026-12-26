@@ -307,9 +307,9 @@ def _check_human_input(step: str, patch: dict, questions: list[dict]) -> None:
             continue
         source = a.get("source", "session") if isinstance(a, dict) else None
         if source in ("jira", "delegated"):
-            raise GuardError("Jira 답과 위임은 `pms-cli.py answers pull <KEY>`만 기록한다")
+            raise GuardError("이슈에 달린 답과 위임은 `pms-cli.py answers pull <KEY>`만 기록한다")
         if _headless():
-            raise GuardError("무인 실행에서는 답을 직접 기록할 수 없다. 사람이 Jira에 답하면 `pms-cli.py answers pull <KEY>`가 반영한다")
+            raise GuardError("무인 실행에서는 답을 직접 기록할 수 없다. 사람이 이슈에 답하면 `pms-cli.py answers pull <KEY>`가 반영한다")
     if "questions" in patch:
         raise GuardError("questions는 --patch로 바꿀 수 없다. --questions를 쓴다")
     if patch.get("planApproval") and step != "test-write":

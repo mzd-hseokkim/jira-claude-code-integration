@@ -453,7 +453,7 @@ class AutoRunTest(unittest.TestCase):
         self.end(out["token"], status="completed")
         self.assertEqual([u for u, _ in self.cli.fix_replies], ["https://j/9"])
         self.assertRegex(self.cli.fix_replies[0][1], r"^수정했습니다: [0-9a-f]+\. 재검증을 통과")
-        self.assertRegex(FakeGate.replies[0][1], r"^Jira에서 받은 수정 요청입니다\. 수정했습니다")
+        self.assertRegex(FakeGate.replies[0][1], r"^이슈에서 받은 수정 요청입니다\. 수정했습니다")
         self.assertEqual((self.begin()["args"]["fixItems"], len(self.cli.fix_replies)), ([], 1))
 
     def test_jira_request_works_without_a_pr(self):

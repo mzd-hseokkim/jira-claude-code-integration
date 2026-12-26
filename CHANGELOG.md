@@ -8,6 +8,7 @@
 
 ### Fixed
 - Jira에서 `link Blocks A B`가 "A가 B를 막는다"가 아니라 반대로 저장됐다(0.59.0부터). `/greenlight create`가 만든 선후 관계도 뒤집혔을 수 있으니, 이미 만든 `Blocks` 링크는 Jira 화면에서 확인한다. Easy Redmine은 해당하지 않는다.
+- Easy Redmine을 쓰는데도 무인 실행의 안내가 "Jira 코멘트에 답합니다"라고 나왔다. 실행 결과와 오류 안내를 "이슈"로 바꿨다.
 
 ### Changed
 - README의 준비물, 연결, 이슈 연계 설명을 Jira와 Easy Redmine에 모두 맞게 고쳤다. 사용자 매뉴얼과 자동 실행 가이드에도 새 이름, Easy Redmine 연결, API 키 저장 위치를 적었다.

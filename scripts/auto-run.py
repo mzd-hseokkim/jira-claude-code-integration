@@ -234,7 +234,7 @@ def publish(key: str, ctx_file: Path, root: Path, notes: list[str]) -> None:
         cli = _load("pms-cli.py")
         cli.cmd_answers(cli.Client(cli.load_credentials()), ["ask", key], {"ctx": str(ctx_file), "all": everyone})
     except (SystemExit, Exception) as e:   # 질문은 context에 남아 있다. 다음 실행이 다시 올린다
-        notes.append(f"Jira에 질문을 올리지 못했다: {e}")
+        notes.append(f"이슈에 질문을 올리지 못했다: {e}")
 
 
 def pull(key: str, ctx_file: Path, notes: list[str]) -> None:
@@ -242,7 +242,7 @@ def pull(key: str, ctx_file: Path, notes: list[str]) -> None:
         cli = _load("pms-cli.py")
         out = cli.cmd_answers(cli.Client(cli.load_credentials()), ["pull", key], {"ctx": str(ctx_file)})
     except (SystemExit, Exception) as e:
-        notes.append(f"Jira 답을 반영하지 못했다: {e}")
+        notes.append(f"이슈의 답을 반영하지 못했다: {e}")
         return
     notes += [f"반영하지 않은 답: {i['reason']}" + (f" ({i['url']})" if i.get("url") else "") for i in out["ignored"]]
 
@@ -429,7 +429,7 @@ def settle_fixes(key: str, ctx_file: Path, root: Path, status: str | None, notes
             if f["id"].startswith("j"):
                 cli = _load("pms-cli.py")
                 cli.fix_reply(cli.Client(cli.load_credentials()), key, f["url"], text)
-                text = f"Jira에서 받은 수정 요청입니다. {text}"   # PR에는 받은 요청과 결과를 기록으로 남긴다
+                text = f"이슈에서 받은 수정 요청입니다. {text}"   # PR에는 받은 요청과 결과를 기록으로 남긴다
             if f.get("pr"):
                 _load("sdlc-gate.py").reply_fix(f["pr"], f, text)
         except (SystemExit, Exception) as e:

@@ -172,7 +172,7 @@ function render(taskId, r, open = [], approveLine = null) {
     case 'awaiting_answers': {
       const inJira = open.filter((q) => q.commentUrl)
       const qs = open.map((q) => `- ${q.id}. ${q.text}\n${(q.options || []).map((o, i) => `    ${i + 1}. ${o.label}${o.effect ? ` — ${o.effect}` : ''}${i === 0 ? ' (제안)' : ''}`).join('\n')}`).join('\n')
-      return `⏸ 답변 대기 — ${taskId} (${r.stage} 단계)\n${qs || '- (질문 기록 없음 — .greenlight-context.json questions 확인)'}\n- PR: ${pr} (draft)\n\n${inJira.length ? `Jira 코멘트에 답하면 runner를 다시 실행할 때 반영합니다: ${inJira[0].commentUrl}` : `답마다 아래처럼 기록한 뒤 runner를 다시 실행하면 ${r.stage} 단계부터 이어 갑니다.\n    python3 "${__dirname.replace(/\\/g, '/')}/context-update.py" ${taskId} - - .greenlight-context.json --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":""}}'`}`
+      return `⏸ 답변 대기 — ${taskId} (${r.stage} 단계)\n${qs || '- (질문 기록 없음 — .greenlight-context.json questions 확인)'}\n- PR: ${pr} (draft)\n\n${inJira.length ? `이슈 코멘트에 답하면 runner를 다시 실행할 때 반영합니다: ${inJira[0].commentUrl}` : `답마다 아래처럼 기록한 뒤 runner를 다시 실행하면 ${r.stage} 단계부터 이어 갑니다.\n    python3 "${__dirname.replace(/\\/g, '/')}/context-update.py" ${taskId} - - .greenlight-context.json --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":""}}'`}`
     }
     case 'already_running':
       return `⏸ 이미 실행 중 — ${taskId}\n${r.reason}. 그 실행이 끝난 뒤 다시 실행하세요. 끝난 실행이 확실하면 --force를 붙입니다.`

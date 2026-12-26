@@ -196,7 +196,7 @@ const VERIFY_STOPS = {
 function verdict(entry, taskId) {
   const m = entry.metrics
   if (!VERIFY_STOPS[entry.status] || !m) return null
-  return `검증 미통과 — 수용 조건 ${m.acTotal}건 중 미충족 ${m.acUnmet}, 미확인 ${m.acUnverified}, Critical ${m.criticalCount}건. ${VERIFY_STOPS[entry.status]}.\n지적 내용: Jira의 Verification 코멘트와 work/${taskId}/evidence/verification.md\n고칠 것을 Jira 코멘트에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다. 직접 보완했으면 대화 세션에서 \`/greenlight verify ${taskId}\`로 다시 검증합니다.`
+  return `검증 미통과 — 수용 조건 ${m.acTotal}건 중 미충족 ${m.acUnmet}, 미확인 ${m.acUnverified}, Critical ${m.criticalCount}건. ${VERIFY_STOPS[entry.status]}.\n지적 내용: 이슈의 Verification 코멘트와 work/${taskId}/evidence/verification.md\n고칠 것을 이슈 코멘트에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다. 직접 보완했으면 대화 세션에서 \`/greenlight verify ${taskId}\`로 다시 검증합니다.`
 }
 
 // 통과했어도 사람이 봐야 할 것: 미확인 건수와 verification.md의 "직접 확인할 것"
@@ -221,17 +221,17 @@ const openQuestions = (worktree) => ((readJson(contextPath(worktree)) || {}).que
 function describe(taskId, entry, worktree) {
   const pr = entry.prUrl ? `\n- PR: ${entry.prUrl}` : ''
   switch (entry.status) {
-    case 'completed': return `✅ 리뷰 요청 준비됨 — ${taskId}${pr}${leftovers(entry, taskId, worktree)}\n고칠 것은 Jira 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 같은 명령을 다시 실행합니다.`
+    case 'completed': return `✅ 리뷰 요청 준비됨 — ${taskId}${pr}${leftovers(entry, taskId, worktree)}\n고칠 것은 이슈 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 같은 명령을 다시 실행합니다.`
     case 'plan_ready': return `✅ 계획까지 작성됨 — ${taskId}${pr}`
     case 'awaiting_answers': {
       const open = openQuestions(worktree)
       const url = (open.find((q) => q.commentUrl) || {}).commentUrl
-      return `⏸ 답변 대기 — ${taskId} (${entry.stoppedAt || '-'} 단계)\n${open.map((q) => `- ${q.id}. ${q.text}`).join('\n')}${url ? `\nJira 코멘트에 \`ANSWER ${open[0].id} <번호>\` 형식으로 답합니다: ${url}` : ''}`
+      return `⏸ 답변 대기 — ${taskId} (${entry.stoppedAt || '-'} 단계)\n${open.map((q) => `- ${q.id}. ${q.text}`).join('\n')}${url ? `\n이슈 코멘트에 \`ANSWER ${open[0].id} <번호>\` 형식으로 답합니다: ${url}` : ''}`
     }
     case 'awaiting_approval': return `⏸ 승인 대기 — ${taskId} (${entry.artifact || 'plan'})${pr}${entry.gateDetail ? `\n- ${entry.gateDetail}` : ''}`
     case 'already_running': return `⏸ 이미 실행 중 — ${taskId}. ${entry.reason || ''}`
     case 'level_unconfirmed': return `⏸ 등급이 확정되지 않았습니다. 대화 세션에서 \`/greenlight start ${taskId}\`로 확정한 뒤 다시 실행합니다.`
-    case 'handed_over': return `⏹ 작업 담당자가 직접 보기로 했습니다 — ${taskId}${pr}\n직접 고쳐 커밋한 뒤 같은 명령을 다시 실행하면 처음부터 검증합니다. 고칠 것을 Jira 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다.`
+    case 'handed_over': return `⏹ 작업 담당자가 직접 보기로 했습니다 — ${taskId}${pr}\n직접 고쳐 커밋한 뒤 같은 명령을 다시 실행하면 처음부터 검증합니다. 고칠 것을 이슈 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다.`
     default: return `❌ 중단 — ${taskId} (${entry.status}${entry.failedStage ? `, ${entry.failedStage} 단계` : ''})\n원인: ${entry.reason || verdict(entry, taskId) || '-'}${pr}`
   }
 }

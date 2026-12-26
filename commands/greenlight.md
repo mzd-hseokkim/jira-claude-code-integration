@@ -184,7 +184,7 @@ Quick status check — `python3 "<scripts>/context-update.py" --show <context �
 
 ```
 ─────────────────────────────────────────
-📋 Jira Workflow Summary
+📋 Workflow Summary
 ─────────────────────────────────────────
 ✅ Done: [이번 응답에서 수행한 작업]
 💡 Next: [다음 추천 작업]

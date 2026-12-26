@@ -513,7 +513,7 @@ class LintSpecTest(unittest.TestCase):
             self.assertEqual(m.decision_errors(spec, {"number": 1, "comments": []}, agents), ([], []))
             self.assertEqual(len(m.decision_errors(spec.replace("@po-kim", "@other"), {"number": 1}, agents)[0]), 2)
         with mock.patch.object(m, "jira_comment", return_value=None):
-            self.assertIn("Jira에 없다", m.decision_errors(spec, {"number": 1}, agents)[0][0])
+            self.assertIn("이슈에 없다", m.decision_errors(spec, {"number": 1}, agents)[0][0])
 
     def test_cli_key_reads_issuetype_and_intent(self):
         with tempfile.TemporaryDirectory() as d:

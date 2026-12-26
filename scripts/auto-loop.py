@@ -275,7 +275,7 @@ class Loop:
         if not ctx.get("level"):
             risks = risk_signals(self.jira.pms.comments(self.jira, key))
             if risks is None:
-                raise Stop(f"{key}: 등급 라벨은 있는데 위험 신호를 적은 코멘트가 없다. Jira에 `## SDLC Level` 제목과 "
+                raise Stop(f"{key}: 등급 라벨은 있는데 위험 신호를 적은 코멘트가 없다. 이슈에 `## SDLC Level` 제목과 "
                            "`- 위험 신호: 없음`(있으면 번호) 줄이 든 코멘트를 남긴 뒤 다시 실행한다", 2, "error", "level_unconfirmed")
             patch.update(level=t["level"], riskSignals=risks)
         if patch:
@@ -303,7 +303,7 @@ class Loop:
         if not self.ctx(t["key"]).get("refinedAt"):
             self.say("  ⚠ 질문을 모으지 못했다. 계획 단계에서 다시 묻는다")
         elif n:
-            self.say(f"  질문 {n}건을 Jira에 올렸다")
+            self.say(f"  질문 {n}건을 이슈에 올렸다")
 
     def begin_task(self, t: dict) -> None:
         """Jira 담당자·상태와 시작 기록. 등급은 이미 확정돼 있어 LLM이 필요 없다."""

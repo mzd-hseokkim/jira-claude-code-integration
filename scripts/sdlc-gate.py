@@ -284,9 +284,9 @@ def jira_comment(url: str) -> dict | None:
     except cli.JiraError as e:
         if e.code == 404:
             return None
-        raise GateError(f"Jira 코멘트를 읽지 못했다: {url} ({e})")
+        raise GateError(f"이슈 코멘트를 읽지 못했다: {url} ({e})")
     except SystemExit as e:
-        raise GateError(f"Jira 코멘트를 읽지 못했다: {url} ({e})")
+        raise GateError(f"이슈 코멘트를 읽지 못했다: {url} ({e})")
 
 
 def worker_accounts() -> list[dict]:
@@ -295,7 +295,7 @@ def worker_accounts() -> list[dict]:
     try:
         return cli.worker_accounts(cli.Client(cli.load_credentials()), current_login())
     except (cli.JiraError, SystemExit) as e:
-        raise GateError(f"Jira 계정을 확인하지 못했다 ({e})")
+        raise GateError(f"이슈 트래커 계정을 확인하지 못했다 ({e})")
 
 
 def jira_login(comment: dict, agents_md: str) -> str | None:
@@ -315,7 +315,7 @@ def answer_errors(ctx: dict, agents_md: str) -> list[str]:
         qid, url = q.get("id"), str(a.get("url") or "")
         comment = jira_comment(url) if _jira_cli().is_comment_url(url) else None
         if comment is None:
-            errors.append(f"{qid}의 답 코멘트가 Jira에 없다: {url or '(URL 없음)'}")
+            errors.append(f"{qid}의 답 코멘트가 이슈에 없다: {url or '(URL 없음)'}")
             continue
         login = jira_login(comment, agents_md)
         if login is None or login != a.get("by"):
@@ -495,9 +495,9 @@ def decision_errors(spec_text: str, pr: dict, agents_md: str = "") -> tuple[list
             comment = jira_comment(url)
             author = jira_login(comment, agents_md) if comment else None
             if comment is None:
-                errors.append(f"결정 기록 {url}이 Jira에 없다")
+                errors.append(f"결정 기록 {url}이 이슈에 없다")
             elif author is None:
-                errors.append(f"결정 기록 {url}의 작성자가 작업 담당자도, AGENTS.md 승인자 표에 Jira 계정이 적힌 사람도 아니다")
+                errors.append(f"결정 기록 {url}의 작성자가 작업 담당자도, AGENTS.md 승인자 표에 이슈 트래커 계정이 적힌 사람도 아니다")
             elif author != login:
                 errors.append(f"결정 기록 {url}의 작성자는 @{author}인데 @{login}으로 적혀 있다")
             continue
