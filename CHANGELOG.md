@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-26
+
+### Fixed
+- 자동완성에 대시보드가 두 번(`/greenlight:dashboard`, `/greenlight:greenlight-dashboard`) 나왔다. `/greenlight:dashboard`만 남겼다. `/greenlight dashboard`도 그대로 쓴다.
+
 ## [1.2.0] - 2026-12-26
 
 ### Changed
