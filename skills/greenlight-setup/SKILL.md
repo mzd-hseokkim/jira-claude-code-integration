@@ -20,7 +20,7 @@ allowed-tools:
 이 워크스페이스의 Jira 접속 정보를 **메인 레포 `.greenlight-context.json`의 `jira` 블록**에, API 키를 `.greenlight-credentials.json`에 기록하고 연결을 검증하는 위자드. v0.61.0부터 플러그인의 모든 Jira 호출은 `scripts/pms-cli.py`가 하므로 MCP 서버 등록은 **선택**(`--mcp` 인자 또는 Step 5에서 요청 시 — 대화 중 ad-hoc Jira 질의를 MCP 도구로 하고 싶을 때만).
 
 - 자격증명은 워크스페이스 단위다 — 다른 워크스페이스가 알 필요 없는 값을 전역 설정에 두지 않는다.
-- 토큰은 `.greenlight-context.json`에만 저장되며 이 파일은 `.gitignore` 대상이다 (`config set`이 미등록이면 등록까지 한다).
+- 토큰은 `.greenlight-credentials.json`에만 저장되며 git에서 제외된다(`config set`이 처리한다).
 - **위자드 출력·요약에 토큰 값을 절대 표시하지 않는다** (`config show`가 마스킹한 값만).
 
 ## Step 1: Prerequisites
@@ -109,10 +109,10 @@ claude mcp add atlassian \
 
 ```
 ---
-✅ **Jira Setup Complete**
+✅ **Setup Complete**
 
 - 워크스페이스: <메인 레포 경로>
-- Jira: <url> (<displayName>)
+- <Jira | Easy Redmine>: <url> (<displayName>)
 - 기본 프로젝트: <PROJECT | 없음>
 - 접속 정보: .greenlight-context.json, API 키: .greenlight-credentials.json (둘 다 git 제외 ✓)
 - Workflow 디렉터리: <등록됨 | 이미 등록됨 | 등록 실패 — auto 사용 시 재시도>
