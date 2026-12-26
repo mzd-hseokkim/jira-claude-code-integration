@@ -167,7 +167,9 @@ class AliasTest(unittest.TestCase):
             self.assertIn(f"skills/greenlight-{name}/SKILL.md", text)
             self.assertIn("disable-model-invocation: true", text)
         for old in ("jira", "jira-task"):
-            self.assertIn("commands/greenlight.md", (ROOT / "commands" / f"{old}.md").read_text(encoding="utf-8"))
+            text = (ROOT / "commands" / f"{old}.md").read_text(encoding="utf-8")
+            self.assertIn("commands/greenlight.md", text)
+            self.assertIn("user-invocable: false", text)   # 자동완성에 나오지 않는다
 
     def test_plugin_is_listed_under_both_names(self):
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))

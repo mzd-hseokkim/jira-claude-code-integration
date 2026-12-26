@@ -11,7 +11,7 @@
 
 > **English TL;DR** — Greenlight is a Claude Code plugin that drives an issue (Jira or Easy Redmine) through the company AI-native SDLC: level (L1/L2/L3) → spec/plan in `work/<KEY>/` → human approval on the PR (`APPROVE plan <sha>`, checked by script; when the approver is the person running the task, answering the agent's questions replaces it) → failing tests first → implementation in a separate session that cannot edit tests → per-acceptance-criterion verification in a fresh session → draft PR ready for the owner to request review. No local merges; merging is the code owner's. Queue issues with `/greenlight init`, run `/greenlight loop` in passes around human gates. The same plugin also installs into Codex CLI (step commands, plus auto via `scripts/auto-codex.js`; loop and the dashboard are Claude Code only). The rest of this document is in Korean.
 
-> **`jira-integration`을 쓰던 분**: v1.0.0에서 이름이 바뀌었습니다. `/jira`, `/jira-task`, `.jira-context.json`, `jira-cli.py` 등 옛 이름은 모두 계속 동작하고 진행 중인 작업도 이어집니다. 플러그인도 [옛 이름 그대로 업데이트](#옛-이름)하면 됩니다.
+> **`jira-integration`을 쓰던 분**: v1.0.0에서 이름이 바뀌었습니다. 명령은 `/jira`, `/jira-task` 대신 `/greenlight`를 씁니다. `.jira-context.json`, `jira-cli.py` 등 파일과 스크립트의 옛 이름은 계속 동작하고 진행 중인 작업도 이어집니다. 플러그인도 [옛 이름 그대로 업데이트](#옛-이름)하면 됩니다.
 
 > **기존 사용자(v0.69 이하)**: 단계 이름과 흐름이 바뀌었습니다. [v0.69 이하에서 올라올 때](#v069-이하에서-올라올-때)를 먼저 보세요.
 
@@ -602,11 +602,11 @@ greenlight-auto-loop() {
 
 ### 옛 이름
 
-v1.0.0 전의 이름은 모두 계속 쓸 수 있습니다.
+슬래시 명령을 뺀 v1.0.0 전의 이름은 모두 계속 쓸 수 있습니다. `/jira`와 `/jira-task`는 v1.2.0부터 자동완성에서 빠졌고 직접 입력해도 실행되지 않습니다. "jira-task start PROJ-1 해줘"처럼 말로 부탁하면 됩니다.
 
 | 지금 | 옛 이름 |
 |---|---|
-| `/greenlight …`, `/greenlight setup`, `/greenlight dashboard` | `/jira-task …`, `/jira setup`, `/jira dashboard` |
+| `/greenlight …`, `/greenlight setup`, `/greenlight dashboard` | `/jira-task …`, `/jira setup`, `/jira dashboard` — v1.2.0부터 쓸 수 없습니다 |
 | `$greenlight-<단계>` (Codex) | `$jira-task-<단계>` |
 | `.greenlight-context.json`, `.greenlight-epic.json` | `.jira-context.json`, `.jira-epic.json` — 있으면 옮기지 않고 그대로 씁니다 |
 | `pms-cli.py`, `context-update.py`, `pms-attach.sh` | `jira-cli.py`, `jira-context-update.py`, `jira-attach.sh` |

@@ -19,7 +19,7 @@ const { contextPath, OLD_CONTEXT } = require('../../scripts/names');
 function main() {
   const lines = [];
 
-  lines.push('Greenlight plugin active (formerly jira-integration; /jira and /jira-task still work). Use /greenlight to check connection status.');
+  lines.push('Greenlight plugin active (formerly jira-integration; use /greenlight instead of /jira and /jira-task). Use /greenlight to check connection status.');
   lines.push('Available commands: /greenlight [setup] (status/wizard), /greenlight [discover|create|init|start|approach|test-write|impl|verify|pr|done|report|status|auto|loop|clean] <TASK-ID>');
 
   // Check for active task context
