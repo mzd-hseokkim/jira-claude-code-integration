@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Changed
+- README의 준비물, 연결, 이슈 연계 설명을 Jira와 Easy Redmine에 모두 맞게 고쳤다.
+
 ## [1.1.0] - 2026-12-24
 
 ### Changed
@@ -22,10 +25,10 @@
 ## [1.0.0] - 2026-12-24
 
 ### Changed
-- 플러그인 이름을 `jira-integration`에서 **greenlight**로 바꿨다. Jira만 다루지 않고, 에이전트가 이슈를 끝까지 진행하되 사람이 허락해야 다음으로 넘어간다는 뜻이다. 설치된 플러그인은 마켓플레이스를 업데이트하면 새 이름으로 바뀐다(`renames`, Claude Code 2.1.193 이상. 실제 설치본에서 바뀌는 것은 아직 확인하지 않았다). 마켓플레이스와 저장소 이름은 그대로다.
+- 플러그인 이름을 `jira-integration`에서 **greenlight**로 바꿨다. Jira만 다루지 않고, 에이전트가 이슈를 끝까지 진행하되 사람이 허락해야 다음으로 넘어간다는 뜻이다. 설치된 플러그인은 마켓플레이스를 업데이트하면 새 이름으로 바뀐다(`renames`, Claude Code 2.1.193 이상. 실제 설치본에서 바뀌는 것은 아직 확인하지 않았다). **1.0.1에서 바뀜**: `renames`를 빼고 옛 이름으로도 업데이트한다. 마켓플레이스와 저장소 이름은 그대로다.
 - 명령은 `/greenlight` 하나로 모았다(`setup`과 `dashboard` 포함). 새 이름: 스킬 `greenlight-*`, 파일 `.greenlight-context.json`·`.greenlight-epic.json`, 스크립트 `pms-cli.py`·`context-update.py`·`pms-attach.sh`, 환경 변수 `GREENLIGHT_HEADLESS`·`GREENLIGHT_GATE_BYPASS`·`GREENLIGHT_GUARD_LOG`.
 - 옛 이름은 모두 계속 동작한다: `/jira`, `/jira-task`, `$jira-task-*`, `.jira-context.json`, `.jira-epic.json`, `jira-cli.py`, `jira-context-update.py`, `jira-attach.sh`, `JIRA_TASK_HEADLESS`, `JIRA_PHASE_GATE_BYPASS`, `JIRA_GUARD_LOG`, `~/.claude/jira-integration/`. 옛 이름의 파일이 있으면 옮기지 않고 그 파일을 계속 쓴다. 승인 차단과 단계 검사는 옛 이름과 새 이름을 모두 본다.
-- 셸 함수 `jira-auto`·`jira-auto-loop`는 옛 설치 경로를 가리키므로 README의 새 함수로 바꿔야 한다. 옛 명령 이름을 계속 쓰는 방법도 README에 있다.
+- 셸 함수 `jira-auto`·`jira-auto-loop`는 옛 설치 경로를 가리키므로 README의 새 함수로 바꿔야 한다(**1.0.1에서 바뀜**: 옛 이름으로 설치했으면 그대로 쓴다). 옛 명령 이름을 계속 쓰는 방법도 README에 있다.
 
 ### Added
 - 옛 이름의 context 파일이 있는 폴더에 새 이름으로 또 만들려 하면 훅이 막는다. 새 context 파일이 무시 목록에 없으면 이 컴퓨터의 `info/exclude`에 적어 자격증명이 커밋되지 않게 한다.
