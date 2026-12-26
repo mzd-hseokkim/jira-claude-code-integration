@@ -49,7 +49,7 @@
 ### 설치
 
 ```bash
-claude plugin marketplace add mzd-hseokkim/jira-claude-code-integration
+claude plugin marketplace add mzd-hseokkim/greenlight
 claude plugin install greenlight@jira-claude-code-integration
 ```
 
@@ -462,7 +462,7 @@ Claude Code는 Pro 요금제에서 Workflow 도구(dynamic workflows)를 기본�
 같은 플러그인을 Codex CLI에도 설치할 수 있습니다. 단계 명령과 auto는 쓸 수 있고, loop·대시보드는 Claude Code 전용입니다.
 
 ```bash
-codex plugin marketplace add https://github.com/mzd-hseokkim/jira-claude-code-integration
+codex plugin marketplace add https://github.com/mzd-hseokkim/greenlight
 codex plugin add greenlight@jira-claude-code-integration
 ```
 
@@ -619,6 +619,7 @@ claude plugin marketplace update jira-claude-code-integration
 claude plugin update jira-integration@jira-claude-code-integration
 ```
 
+- 저장소 이름도 `jira-claude-code-integration`에서 `greenlight`로 바뀌었습니다. 옛 주소로 등록한 마켓플레이스는 GitHub가 새 주소로 연결해 주므로 다시 등록하지 않아도 됩니다. 명령의 `@jira-claude-code-integration`은 마켓플레이스 이름이고 바뀌지 않았습니다.
 - **둘 중 하나만 설치합니다.** 둘 다 설치하면 hook이 두 번 실행될 수 있습니다. 새 이름으로 옮기려면 `claude plugin uninstall jira-integration@jira-claude-code-integration`을 먼저 실행하고 `greenlight`를 설치한 뒤 `/greenlight setup`을 다시 실행합니다(무인 실행용 폴더 등록이 설치 이름마다 다릅니다).
 - 셸 함수 `jira-auto`·`jira-auto-loop`는 `jira-integration` 설치 폴더를 찾으므로, 옛 이름으로 설치했으면 그대로 씁니다. 그 상태에서 위의 `greenlight-auto`·`greenlight-auto-loop`를 쓰려면 함수 안 경로의 `greenlight/`(PowerShell은 `greenlight\`)를 `jira-integration/`으로 바꿉니다. `greenlight`로 설치했으면 새 함수를 쓰고, 옛 명령도 쓰려면 zsh에는 `jira-auto() { greenlight-auto "$@"; }`, PowerShell에는 `function jira-auto { greenlight-auto @args }`를 더합니다.
 

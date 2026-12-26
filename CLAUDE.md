@@ -11,7 +11,7 @@
 
 ## 이름과 호환 (v1.0.0)
 
-새 이름은 greenlight이고 옛 `jira-*` 이름은 **모두 계속 동작해야 한다**(사용자 결정 2026-12-24). 이름을 다루는 코드는 `scripts/names.js`와 `scripts/greenlight_names.py`에만 둔다. context 경로는 파일명을 직접 쓰지 않고 `contextPath(dir)`·`gln.ctx(dir)`·`gln.resolve(path)`로 얻는다. guard의 정규식에는 옛 이름과 새 이름을 함께 넣는다 — 하나가 빠지면 오류 없이 보호가 꺼진다. `skills/greenlight-<x>`를 더하면 옛 이름 별칭도 더한다(예전에 있던 스킬만). 마켓플레이스 이름은 바꾸지 않고, `marketplace.json`에는 `greenlight`와 `jira-integration`을 둘 다 둔다(`renames`를 쓰면 옛 이름으로 업데이트·설치할 수 없다, 2026-12-24 실측). 옛 이름으로 설치하면 캐시 폴더도 `jira-integration/`이므로 설치 경로를 찾는 코드는 두 폴더를 모두 본다. 회귀 테스트: `tests/test_old_names.py`.
+새 이름은 greenlight이고 옛 `jira-*` 이름은 **모두 계속 동작해야 한다**(사용자 결정 2026-12-24). 이름을 다루는 코드는 `scripts/names.js`와 `scripts/greenlight_names.py`에만 둔다. context 경로는 파일명을 직접 쓰지 않고 `contextPath(dir)`·`gln.ctx(dir)`·`gln.resolve(path)`로 얻는다. guard의 정규식에는 옛 이름과 새 이름을 함께 넣는다 — 하나가 빠지면 오류 없이 보호가 꺼진다. `skills/greenlight-<x>`를 더하면 옛 이름 별칭도 더한다(예전에 있던 스킬만). 저장소는 `mzd-hseokkim/greenlight`로 바꿨다(2026-12-26). 옛 주소는 GitHub가 연결해 주므로 `jira-claude-code-integration`이라는 이름의 저장소를 새로 만들지 않는다(만들면 연결이 끊긴다). 마켓플레이스 이름은 바꾸지 않고, `marketplace.json`에는 `greenlight`와 `jira-integration`을 둘 다 둔다(`renames`를 쓰면 옛 이름으로 업데이트·설치할 수 없다, 2026-12-24 실측). 옛 이름으로 설치하면 캐시 폴더도 `jira-integration/`이므로 설치 경로를 찾는 코드는 두 폴더를 모두 본다. 회귀 테스트: `tests/test_old_names.py`.
 
 ## Repository Layout
 

@@ -338,7 +338,7 @@ code{font-family:var(--mono);font-size:13.5px;background:var(--code);padding:0 4
 python3 --version
 gh auth status
 git remote -v</pre></div></td><td>Python 3.10 이상(<code>python3</code> 명령 필수. Windows에서 <code>python</code>·<code>py</code>만 실행되는 경우 <code>python3</code> 실행 경로 설정), GitHub CLI 인증, GitHub 원격 저장소. Jira <a href="https://id.atlassian.com/manage-profile/security/api-tokens">API 토큰</a> 사전 발급. Easy Redmine은 본인 계정의 <b>API 접근키</b> 사용</td></tr>
-          <tr><th class="hu">준비 2</th><td><div class="cmd"><pre>claude plugin marketplace add mzd-hseokkim/jira-claude-code-integration
+          <tr><th class="hu">준비 2</th><td><div class="cmd"><pre>claude plugin marketplace add mzd-hseokkim/greenlight
 claude plugin install greenlight@jira-claude-code-integration</pre></div></td><td>설치 패키지명 greenlight. <code>jira-integration</code> 기존 설치자는 재설치 불필요, 아래 “기존 사용자” 참조</td></tr>
           <tr><th class="hu">준비 3</th><td><div class="cmd"><pre>/greenlight setup</pre></div></td><td>Jira: URL, 이메일, API 토큰, 프로젝트 키 입력. Easy Redmine: 주소 입력 후 안내에 따라 별도 터미널에서 API 키 등록, 기본 프로젝트와 유형·우선순위·상태 이름 지정. 키는 <code>.greenlight-credentials.json</code>에 저장되며 git에서 제외. 완료 후 Claude Code 재시작 필수</td></tr>
           <tr><th class="hu">준비 4</th><td><div class="cmd"><pre>## 검사
@@ -681,7 +681,7 @@ greenlight-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></
     <ul class="plain">
       <li><a href="https://claude.ai/artifact/3cRk4YtKQP2oRw6so5WXb2">AI Native 개발 조직의 일하는 방식</a>: 조직 단위 절차(Outer-Process)</li>
       <li><a href="../guides/auto-run-guide.html">AI Agent 자동 실행으로 일하는 방식</a>: 자동 실행의 사용 기준, 질의 응답 기준, 정지 결과별 조치</li>
-      <li><a href="https://github.com/mzd-hseokkim/jira-claude-code-integration">플러그인 README</a>: 전체 명령, 등급 기준, Codex 사용법</li>
+      <li><a href="https://github.com/mzd-hseokkim/greenlight">플러그인 README</a>: 전체 명령, 등급 기준, Codex 사용법</li>
       <li><code>/greenlight discover &lt;주제&gt;</code>: 요구사항 문서 및 이슈 분해안 생성</li>
     </ul>
   </section>
