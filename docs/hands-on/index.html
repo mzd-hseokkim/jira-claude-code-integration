@@ -142,7 +142,7 @@ code{font-family:var(--mono);font-size:13.5px;background:var(--code);padding:0 4
     <dl class="meta">
       <dt>대상</dt><dd>대화형 LLM 서비스 사용 경험만 있는 개발자</dd>
       <dt>목표</dt><dd>이슈를 agent에 위임하여 PR 병합까지 완료</dd>
-      <dt>기준 버전</dt><dd>Greenlight v1.1.1</dd>
+      <dt>기준 버전</dt><dd>Greenlight v1.1.2</dd>
       <dt>지원 도구</dt><dd>Jira, Easy Redmine(시험 기능)</dd>
     </dl>
     <ul class="legend">
@@ -339,7 +339,7 @@ python3 --version
 gh auth status
 git remote -v</pre></div></td><td>Python 3.10 이상(<code>python3</code> 명령 필수. Windows에서 <code>python</code>·<code>py</code>만 실행되는 경우 <code>python3</code> 실행 경로 설정), GitHub CLI 인증, GitHub 원격 저장소. Jira <a href="https://id.atlassian.com/manage-profile/security/api-tokens">API 토큰</a> 사전 발급. Easy Redmine은 본인 계정의 <b>API 접근키</b> 사용</td></tr>
           <tr><th class="hu">준비 2</th><td><div class="cmd"><pre>claude plugin marketplace add mzd-hseokkim/greenlight
-claude plugin install greenlight@jira-claude-code-integration</pre></div></td><td>설치 패키지명 greenlight. <code>jira-integration</code> 기존 설치자는 재설치 불필요, 아래 “기존 사용자” 참조</td></tr>
+claude plugin install greenlight@greenlight</pre></div></td><td>설치 패키지명 greenlight. <code>jira-integration</code> 기존 설치자는 재설치 불필요, 아래 “기존 사용자” 참조</td></tr>
           <tr><th class="hu">준비 3</th><td><div class="cmd"><pre>/greenlight setup</pre></div></td><td>Jira: URL, 이메일, API 토큰, 프로젝트 키 입력. Easy Redmine: 주소 입력 후 안내에 따라 별도 터미널에서 API 키 등록, 기본 프로젝트와 유형·우선순위·상태 이름 지정. 키는 <code>.greenlight-credentials.json</code>에 저장되며 git에서 제외. 완료 후 Claude Code 재시작 필수</td></tr>
           <tr><th class="hu">준비 4</th><td><div class="cmd"><pre>## 검사
 
@@ -463,9 +463,9 @@ ANSWER Q-02 1 메모: 팀 리뷰 요청 제외</pre></div></td><td>숫자는 선
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function greenlight-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\greenlight\*\scripts\auto-claude.js" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>설치된 플러그인 중 최고 버전의 실행기 호출. 플러그인 업데이트 후 수정 불필요. 반영: <code>. $PROFILE</code></td></tr>
+          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function greenlight-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\greenlight\greenlight\*\scripts\auto-claude.js" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>설치된 플러그인 중 최고 버전의 실행기 호출. 플러그인 업데이트 후 수정 불필요. 반영: <code>. $PROFILE</code></td></tr>
           <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>greenlight-auto() {
-  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/greenlight/*/scripts/auto-claude.js(Nn))
+  local scripts=("$HOME"/.claude/plugins/cache/greenlight/greenlight/*/scripts/auto-claude.js(Nn))
   (( ${#scripts} )) || { echo "greenlight 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
   node "${scripts[-1]}" "$@"
 }</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>greenlight-auto</code> 단독 입력 시 사용법 오류 출력이면 설정 완료</td></tr>
@@ -630,9 +630,9 @@ greenlight-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></
       <table class="lab">
         <thead><tr><th>단계</th><th>명령</th><th>확인 사항</th></tr></thead>
         <tbody>
-          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function greenlight-auto-loop { python3 (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\greenlight\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>플러그인 v0.102.0 이상 필요. 반영: <code>. $PROFILE</code></td></tr>
+          <tr><th class="hu">설정 (Windows)</th><td>PowerShell 프로필(<code>notepad $PROFILE</code>)에 함수 추가<div class="cmd"><pre>function greenlight-auto-loop { python3 (Get-ChildItem "$HOME\.claude\plugins\cache\greenlight\greenlight\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }</pre></div></td><td>플러그인 v0.102.0 이상 필요. 반영: <code>. $PROFILE</code></td></tr>
           <tr><th class="hu">설정 (macOS)</th><td><code>~/.zshrc</code>에 함수 추가<div class="cmd"><pre>greenlight-auto-loop() {
-  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/greenlight/*/scripts/auto-loop.py(Nn))
+  local scripts=("$HOME"/.claude/plugins/cache/greenlight/greenlight/*/scripts/auto-loop.py(Nn))
   (( ${#scripts} )) || { echo "greenlight 플러그인을 찾지 못했습니다" &gt;&amp;2; return 1; }
   python3 "${scripts[-1]}" "$@"
 }</pre></div></td><td>반영: <code>source ~/.zshrc</code>. <code>greenlight-auto-loop</code> 단독 입력 시 “부모 이슈 키를 인자로 넘긴다” 출력이면 설정 완료</td></tr>
@@ -670,7 +670,7 @@ greenlight-auto PROJ-13 --json | Out-File run.jsonl -Encoding utf8</pre></div></
           <tr><td>PR·이슈 코멘트 작성 거부</td><td>본문 파일 판독 불가(미생성 파일, 변수 경로), agent의 승인·응답·수정 요청 줄 기재</td><td>정상 동작. 본문 파일을 실제 경로로 지정하면 agent가 재시도</td></tr>
           <tr><td><code>greenlight-auto-loop</code> “시작할 수 없다” 종료</td><td>등급 미확정 하위작업, 순환 의존, 상위 이슈 외부의 미완료 선행 이슈</td><td>출력된 이슈별 사유 해소 후 재실행</td></tr>
           <tr><td>하위작업의 <code>Merge Conflict</code> 코멘트 수신</td><td>먼저 합쳐진 하위작업과 동일 부분 변경</td><td>코멘트의 작업 폴더에서 충돌 해결 후 push. 실행기가 재검증 후 통합</td></tr>
-          <tr><td>플러그인 갱신 미반영</td><td>캐시 미갱신</td><td><code>claude plugin marketplace update jira-claude-code-integration</code>, <code>claude plugin update greenlight@jira-claude-code-integration</code>(기존 명칭 설치 시 <code>jira-integration@…</code>), 세션 재시작</td></tr>
+          <tr><td>플러그인 갱신 미반영</td><td>캐시 미갱신</td><td><code>claude plugin marketplace update greenlight</code>, <code>claude plugin update greenlight@greenlight</code>(기존 설치자는 “사전 준비”의 “기존 사용자” 명령), 세션 재시작</td></tr>
         </tbody>
       </table>
     </div>

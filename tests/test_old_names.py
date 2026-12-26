@@ -173,7 +173,7 @@ class AliasTest(unittest.TestCase):
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual({p["name"]: p["source"] for p in market["plugins"]}, {"greenlight": "./", "jira-integration": "./"})
         self.assertNotIn("renames", market)   # 있으면 옛 이름으로 업데이트할 수 없다
-        self.assertEqual(market["name"], "jira-claude-code-integration")   # 바꾸면 등록된 마켓플레이스가 어떻게 되는지 문서에 없다
+        self.assertEqual(market["name"], "greenlight")   # 옛 이름으로 등록한 PC는 그 이름 그대로 업데이트된다 (2026-12-26 실측)
 
     def test_script_lookup_picks_the_newest_version_under_either_name(self):
         text = (ROOT / "skills" / "_shared" / "script-lookup.md").read_text(encoding="utf-8")
