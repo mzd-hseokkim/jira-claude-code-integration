@@ -31,22 +31,17 @@ git worktree list | grep "<TASK-ID>"
   git worktree add -b "feature/<TASK-ID>" "$WORKTREE_BASE/<TASK-ID>" "$START_POINT"
   ```
 
-## Worktree .gitignore 동기화
+## Worktree 로컬 파일 제외
 
-Worktree 생성 직후, worktree의 `.gitignore`에 아래 항목이 없으면 추가한다
-(feature 브랜치는 base branch 시점의 `.gitignore`를 체크아웃하므로 메인 레포 변경이 반영되지 않을 수 있음):
+Worktree 생성 직후 실행한다. worktree의 `.gitignore`는 고치지 않는다 — 커밋되지 않은 변경으로 남아 verify가 실패한다. 이 컴퓨터의 `info/exclude`(모든 worktree가 같이 쓴다)에 적는다.
 
 ```bash
-WORKTREE_GITIGNORE="$WORKTREE_BASE/<TASK-ID>/.gitignore"
-if ! grep -qF ".greenlight-context.json" "$WORKTREE_GITIGNORE" 2>/dev/null; then
-  printf '\n# greenlight (local dev context)\n.greenlight-context.json\nTASK-README.md\n' >> "$WORKTREE_GITIGNORE"
-fi
-if ! grep -qF ".greenlight-epic.json" "$WORKTREE_GITIGNORE" 2>/dev/null; then
-  printf '\n# greenlight (local epic scope)\n.greenlight-epic.json\n' >> "$WORKTREE_GITIGNORE"
-fi
+EXCLUDE="$(git -C "$WORKTREE_BASE/<TASK-ID>" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
+mkdir -p "$(dirname "$EXCLUDE")"
+for f in .greenlight-context.json .greenlight-epic.json TASK-README.md; do
+  git -C "$WORKTREE_BASE/<TASK-ID>" check-ignore -q "$f" || printf '%s\n' "$f" >> "$EXCLUDE"
+done
 ```
-
-이미 존재하면 스킵.
 
 ## Worktree 경로 규칙
 

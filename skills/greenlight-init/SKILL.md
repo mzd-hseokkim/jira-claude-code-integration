@@ -121,7 +121,7 @@ fi
 
 ### Step 5: Create Worktrees
 
-선택된 각 태스크에 대해 브랜치/worktree 존재 여부를 확인한 뒤 생성하고, `.gitignore`를 동기화한다.
+선택된 각 태스크에 대해 브랜치/worktree 존재 여부를 확인한 뒤 생성하고, 로컬 파일을 git에서 제외한다.
 
 상세 절차: `Read skills/greenlight-init/refs/worktree-creation.md`
 
@@ -129,7 +129,7 @@ fi
 - 브랜치+worktree 모두 있으면 → "Already exists — skipped"
 - 브랜치만 있으면 → `git worktree add "$WORKTREE_BASE/<TASK-ID>" "feature/<TASK-ID>"`
 - 둘 다 없으면 → `git worktree add -b "feature/<TASK-ID>" "$WORKTREE_BASE/<TASK-ID>" origin/<base-branch>` (원격 없으면 로컬 base)
-- 생성 후 worktree `.gitignore`에 `.greenlight-context.json` / `TASK-README.md` 항목 추가 (없으면)
+- 생성 후 로컬 파일은 `info/exclude`에 적는다. worktree의 `.gitignore`는 고치지 않는다
 - **중요**: worktree는 반드시 원본 레포 **상위 디렉토리** 안에 생성 (`<parent>/<project>_worktree/<TASK-ID>`)
 
 ### Step 5.5: Propagate MCP Config to Worktree (선택 — MCP 서버를 쓰는 경우에만)
