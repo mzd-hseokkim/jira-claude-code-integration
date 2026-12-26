@@ -49,7 +49,7 @@ function main() {
     '`git worktree remove`는 직접 실행 금지 — Windows에서 junction/symlink를 따라 들어가 ' +
     '메인 레포의 node_modules·packages/**를 지운다. 대신 플러그인 스크립트를 쓴다: ' +
     'python3 "<plugin>/scripts/clean-worktree.py" <TASK-ID>  ' +
-    '(링크를 먼저 끊고 검증한 뒤에만 git을 호출; /jira-task clean <TASK-ID> 와 동일).';
+    '(링크를 먼저 끊고 검증한 뒤에만 git을 호출; /greenlight clean <TASK-ID> 와 동일).';
 
   record(input, { guard: 'worktree-remove', rule: 'git-worktree-remove' });
   process.stdout.write(JSON.stringify({

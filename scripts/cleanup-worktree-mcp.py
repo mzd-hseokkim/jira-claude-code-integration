@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cleanup-worktree-mcp.py — jira-task-done Step 7
+"""cleanup-worktree-mcp.py — greenlight-done Step 7
 
 Remove `mcpServers` key from `~/.claude.json`'s `projects[<worktreePath>]` entry.
 Preserves the entry itself and all other metadata.

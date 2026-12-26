@@ -6,7 +6,7 @@ Usage:
 Arguments:
     task_id      Jira task key (e.g. MAE-453). loop-run이면 "-" 허용.
     result_file  Workflow 반환 객체(JSON) 파일 경로. "-"이면 stdin.
-    ctx_file     worktree-local .jira-context.json (단계 타임스탬프 소스). loop-run이면 "-" 허용.
+    ctx_file     worktree-local .greenlight-context.json (단계 타임스탬프 소스). loop-run이면 "-" 허용.
     log_dir      run-log 디렉터리 (e.g. docs/run-log)
 
 Exit codes:

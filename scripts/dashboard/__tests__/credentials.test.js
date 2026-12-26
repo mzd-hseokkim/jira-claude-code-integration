@@ -76,10 +76,10 @@ test('U6: falls back to .mcp.json when env is absent', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// U12: .jira-context.json jira block takes priority over env (jira-cli.py와 같은 순서)
-test('U12: .jira-context.json jira block takes priority over env', () => {
+// U12: .greenlight-context.json jira block takes priority over env (pms-cli.py와 같은 순서)
+test('U12: .greenlight-context.json jira block takes priority over env', () => {
   const dir = tmpDir();
-  fs.writeFileSync(path.join(dir, '.jira-context.json'), JSON.stringify({
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify({
     jira: { url: 'https://ctx.example.com', username: 'ctx@ex.com', apiToken: 'ctx-token', project: 'X' },
   }));
 
@@ -215,4 +215,13 @@ test('U8: second call uses cache (no extra fs.readFileSync calls)', () => {
   });
 
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Easy Redmine 레포에서는 남은 Jira 자격증명을 쓰지 않는다', () => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, '.greenlight-context.json'), JSON.stringify({ pms: 'easyredmine', jira: { url: 'u', username: 'n', apiToken: 't' } }));
+  withCleanEnv(() => {
+    process.env.JIRA_URL = 'https://x'; process.env.JIRA_USERNAME = 'n'; process.env.JIRA_API_TOKEN = 't';
+    assert.throws(() => loadCredentials({ workspaceRoot: dir, force: true }), CredentialsNotFoundError);
+  });
 });

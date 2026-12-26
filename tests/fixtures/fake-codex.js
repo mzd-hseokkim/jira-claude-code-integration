@@ -40,7 +40,7 @@ if (step === 'verify') {
   out = { ...base, completedStepsAfter: steps, filesEdited: ['src/order/cancel.ts'], converged: scenario !== 'checks-open', innerLoopIterations: 2, sensorSummary: scenario === 'checks-open' ? 'format:check 1건' : null, checksExit, testDispute: null }
 } else if (step === 'impl' && scenario === 'ask') {
   out = { ...base, result: 'awaiting_answers', completedStepsAfter: steps }
-  const ctxFile = require('node:path').join(val('-C'), '.jira-context.json')
+  const ctxFile = require('node:path').join(val('-C'), '.greenlight-context.json')
   fs.writeFileSync(ctxFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(ctxFile, 'utf8')), questions: JSON.parse(process.env.FAKE_CODEX_QUESTIONS || '[]') }))
 } else {
   out = { ...base, completedStepsAfter: [...steps, step], gateStatus: scenario === 'self' ? 'approved' : 'not_required', gateDetail: null, awaitingArtifact: 'spec·plan', awaitingKind: process.env.FAKE_CODEX_SCENARIO === 'self' ? 'none' : 'approval' }

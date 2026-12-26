@@ -191,7 +191,7 @@ test('collectWorktrees: removes disappeared worktrees only within their root', (
 
 // ---------------------------------------------------------------------------
 // Test: chokidar patterns are correctly derived from workspaceRoots
-// The worktree.js code computes patterns as path.dirname(root)/*/.jira-context.json.
+// The worktree.js code computes patterns as path.dirname(root)/*/.greenlight-context.json.
 // We verify this logic by inspecting the pattern derivation directly.
 // ---------------------------------------------------------------------------
 test('chokidar pattern derivation: each root yields a pattern under its parent dir', () => {
@@ -202,7 +202,7 @@ test('chokidar pattern derivation: each root yields a pattern under its parent d
   // Mirror the logic in startWorktreeCollector
   const patterns = workspaceRoots.map((root) => {
     const parentDir = path.dirname(root);
-    return path.join(parentDir, '*', '.jira-context.json');
+    return path.join(parentDir, '*', '.greenlight-context.json');
   });
 
   assert.ok(Array.isArray(patterns), 'patterns should be an array');
@@ -212,8 +212,8 @@ test('chokidar pattern derivation: each root yields a pattern under its parent d
   const parentB = path.dirname(rootB);
   assert.ok(patterns[0].startsWith(parentA), `pattern[0] should start with parent of rootA (${parentA})`);
   assert.ok(patterns[1].startsWith(parentB), `pattern[1] should start with parent of rootB (${parentB})`);
-  assert.ok(patterns[0].endsWith('.jira-context.json'));
-  assert.ok(patterns[1].endsWith('.jira-context.json'));
+  assert.ok(patterns[0].endsWith('.greenlight-context.json'));
+  assert.ok(patterns[1].endsWith('.greenlight-context.json'));
 });
 
 // ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 
 // 테스트의 hook 실행이 사용자의 guard 기록에 섞이지 않게 한다
 const GUARD_LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-log-')), 'guard-log.jsonl');
-process.env.JIRA_GUARD_LOG = GUARD_LOG;
+process.env.GREENLIGHT_GUARD_LOG = GUARD_LOG;
 
 function run(script, input, env = {}) {
   const e = { ...process.env, ...env };
@@ -18,7 +18,7 @@ function run(script, input, env = {}) {
 
 function workdir(role) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-'));
-  if (role) fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ activeRole: role }));
+  if (role) fs.writeFileSync(path.join(d, '.greenlight-context.json'), JSON.stringify({ activeRole: role }));
   return d;
 }
 
@@ -156,7 +156,7 @@ test('T8: 저장소 밖 임시 파일(PR 본문)은 어떤 도구로든 판정�
 });
 
 test('T11: 역할 표시가 없어도 test-write가 끝난 태스크에서는 테스트 파일 쓰기 → deny', () => {
-  const mk = (ctx) => { const d = workdir(); fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify(ctx)); return d; };
+  const mk = (ctx) => { const d = workdir(); fs.writeFileSync(path.join(d, '.greenlight-context.json'), JSON.stringify(ctx)); return d; };
   const d = mk({ taskId: 'K-1', completedSteps: ['start', 'test-write', 'impl'] });
   assert.equal(run('guard-test-files.js', edit(path.join(d, 'src/order.test.ts'), d)), 'deny');
   assert.equal(run('guard-test-files.js', bash('git mv src/a.test.ts src/a.int.test.ts', d)), 'deny');
@@ -171,7 +171,7 @@ test('T11: 역할 표시가 없어도 test-write가 끝난 태스크에서는 �
 
 function taskdir(ctx = { taskId: 'K-1', completedSteps: ['init', 'start'] }) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-task-'));
-  if (ctx) fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify(ctx));
+  if (ctx) fs.writeFileSync(path.join(d, '.greenlight-context.json'), JSON.stringify(ctx));
   return d;
 }
 const cmd = (command, d) => run('guard-task-commands.js', bash(command, d));
@@ -272,7 +272,7 @@ test('C9: verify가 기록된 뒤 work/<KEY>/ 밖 파일을 올리는 커밋 →
   g('add', 'src/a.ts');
   assert.equal(cmd('git commit -m "fix(K-1): x"', d), 'deny');
   // 검증 기록을 지우면 커밋할 수 있다
-  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start', 'test-write', 'impl'] }));
+  fs.writeFileSync(path.join(d, '.greenlight-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start', 'test-write', 'impl'] }));
   assert.equal(cmd('git commit -m "fix(K-1): x"', d), 'allow');
 });
 
@@ -299,7 +299,7 @@ test('C10: test-writer의 테스트 커밋은 test-failure-check.py 판정 기�
   g('add', 'tests/a.test.ts');
   assert.equal(cmd('git commit -m "test(K-1): AC-01"', d), 'deny');
   // test-writer가 아니면 판정하지 않는다
-  fs.writeFileSync(path.join(d, '.jira-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start'] }));
+  fs.writeFileSync(path.join(d, '.greenlight-context.json'), JSON.stringify({ taskId: 'K-1', completedSteps: ['start'] }));
   assert.equal(cmd('git commit -m "test(K-1): AC-01"', d), 'allow');
 });
 
@@ -322,6 +322,16 @@ test('에이전트는 PR에 수정 요청(FIX)을 쓸 수 없다', () => {
   }
   for (const c of ['gh pr comment 7 --body "수정했습니다"', 'git commit -m "FIX 문구"', 'gh pr comment 7 --body "PR에 `FIX <고칠 것>`을 남기세요"', 'gh pr view 7']) {
     assert.equal(run('guard-approval.js', bash(c)), 'allow', c);
+  }
+});
+
+test('HTML 본문에서는 태그 바로 뒤의 답·위임·수정 요청 줄도 거부한다', () => {
+  const put = (notes) => `curl -X PUT https://pm.example.com/issues/1.json -d '{"issue":{"notes":"${notes}"}}'`;
+  for (const n of ['<p>ANSWER Q-01 1</p>', '<p>글<br>ANSWER Q-01 1</p>', '<p><strong>ANSWER Q-01 1</strong></p>', '<li>&nbsp;DELEGATE defaultable</li>', '<p>FIX 문구</p>', '<p>APPROVE plan 3f1b7d5</p>']) {
+    assert.equal(run('guard-approval.js', bash(put(n))), 'deny', n);
+  }
+  for (const n of ['<p>답은 ANSWER Q-01 1처럼 씁니다</p>', '<p>수정했습니다</p>']) {
+    assert.equal(run('guard-approval.js', bash(put(n))), 'allow', n);
   }
 });
 
@@ -406,7 +416,7 @@ test('G4: hooks.json의 스크립트 경로는 따옴표로 감싼다', () => {
 
 test('G5: context가 깨졌으면 쓰기와 커밋을 거부한다', () => {
   const d = workdir();
-  fs.writeFileSync(path.join(d, '.jira-context.json'), '{"taskId": "K-1", "completedSteps": [');
+  fs.writeFileSync(path.join(d, '.greenlight-context.json'), '{"taskId": "K-1", "completedSteps": [');
   assert.equal(run('guard-test-files.js', edit(path.join(d, 'src/a.ts'), d)), 'deny');
   assert.equal(run('guard-test-files.js', bash('echo x > src/a.ts', d)), 'deny');
   assert.equal(run('guard-test-files.js', bash('npm test', d)), 'allow');
@@ -468,10 +478,10 @@ test('L1: 거부마다 규칙 ID·태스크·역할을 한 줄 남기고 명령 
   assert.ok(!fs.readFileSync(GUARD_LOG, 'utf8').includes('secret-xyz'));
 });
 
-test('L2: 허용은 기록하지 않음, JIRA_GUARD_LOG=off면 기록 안 함', () => {
+test('L2: 허용은 기록하지 않음, GREENLIGHT_GUARD_LOG=off면 기록 안 함', () => {
   fs.rmSync(GUARD_LOG, { force: true });
   const d = taskdir();
   assert.equal(cmd('git add src/a.ts', d), 'allow');
-  assert.equal(run('guard-task-commands.js', bash('git add -A', d), { JIRA_GUARD_LOG: 'off' }), 'deny');
+  assert.equal(run('guard-task-commands.js', bash('git add -A', d), { GREENLIGHT_GUARD_LOG: 'off' }), 'deny');
   assert.deepEqual(logLines(), []);
 });

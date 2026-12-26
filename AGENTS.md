@@ -1,6 +1,6 @@
 # AGENTS.md
 
-이 저장소는 Jira 워크플로 플러그인 `jira-integration`이다. Claude Code와 Codex에 같은 원본을 설치한다(설계: `tasks/harness-adapter-design.md`).
+이 저장소는 Jira 워크플로 플러그인 `greenlight`이다. Claude Code와 Codex에 같은 원본을 설치한다(설계: `tasks/harness-adapter-design.md`).
 
 플러그인을 개발·유지보수하는 규칙은 **`CLAUDE.md`가 정본**이다. 작업을 시작하기 전에 `CLAUDE.md`를 읽고 그대로 따른다. 이 파일에 규칙을 복제하지 않는다 — 두 벌로 두면 한쪽이 낡는다.
 

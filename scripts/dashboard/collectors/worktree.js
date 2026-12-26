@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
+const { contextPath, CONTEXT_NAMES } = require('../../names');
 
 const DEFAULT_POLL_INTERVAL_MS = 30_000;
 
@@ -41,7 +42,7 @@ function parseGitWorktreeList(stdout) {
 }
 
 /**
- * Read and parse .jira-context.json from a worktree path.
+ * Read and parse .greenlight-context.json from a worktree path.
  * Returns enriched context object or null (file absent or parse error).
  * Fallback priority for each field: top-level → cachedIssue → default.
  * On parse error, calls logger.warn if logger is provided.
@@ -74,7 +75,7 @@ function _normalizeCachedIssue(ci) {
 }
 
 function readJiraContext(worktreePath, logger = null) {
-  const ctxPath = path.join(worktreePath, '.jira-context.json');
+  const ctxPath = contextPath(worktreePath);
   let raw;
   try {
     raw = fs.readFileSync(ctxPath, 'utf8');
@@ -223,7 +224,7 @@ function startWorktreeCollector(store, opts) {
   }, pollIntervalMs);
   pollTimer.unref && pollTimer.unref();
 
-  // chokidar fs watch for .jira-context.json changes
+  // chokidar fs watch for .greenlight-context.json changes
   let watcher = null;
   let chokidar;
   try {
@@ -234,12 +235,9 @@ function startWorktreeCollector(store, opts) {
   }
 
   if (chokidar) {
-    // Watch .jira-context.json files under the parent dir of each workspace root.
+    // Watch .greenlight-context.json files under the parent dir of each workspace root.
     // Build an array of patterns (one per root) — chokidar accepts an array.
-    const patterns = workspaceRoots.map((root) => {
-      const parentDir = path.dirname(root);
-      return path.join(parentDir, '*', '.jira-context.json');
-    });
+    const patterns = workspaceRoots.flatMap((root) => CONTEXT_NAMES.map((name) => path.join(path.dirname(root), '*', name)));
 
     try {
       watcher = chokidar.watch(patterns, {

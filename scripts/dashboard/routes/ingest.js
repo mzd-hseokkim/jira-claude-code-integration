@@ -108,7 +108,7 @@ const TASK_ID_RE = /\b([A-Z][A-Z0-9]+-\d+)\b/;
 
 /**
  * Agent 도구 spawn prompt에서 TASK-ID를 추출.
- * jira-task-auto의 표준 prompt는 "Jira task <TASK-ID>의 ..." 로 시작하므로
+ * greenlight-auto의 표준 prompt는 "Jira task <TASK-ID>의 ..." 로 시작하므로
  * 첫 매칭 TASK-ID를 그 sub-agent가 다루는 태스크로 본다.
  *
  * @param {unknown} prompt

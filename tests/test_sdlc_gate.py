@@ -189,7 +189,7 @@ class CheckTest(unittest.TestCase):
         git(self.d, "config", "user.email", "t@t")
         git(self.d, "config", "user.name", "t")
         Path(self.d, "AGENTS.md").write_text(AGENTS, encoding="utf-8")
-        Path(self.d, ".jira-context.json").write_text(json.dumps({"branch": "feature/K-1", "level": "L2"}), encoding="utf-8")
+        Path(self.d, ".greenlight-context.json").write_text(json.dumps({"branch": "feature/K-1", "level": "L2"}), encoding="utf-8")
         w = Path(self.d, "work", "K-1")
         w.mkdir(parents=True)
         (w / "spec.md").write_text("spec v1", encoding="utf-8")
@@ -209,7 +209,7 @@ class CheckTest(unittest.TestCase):
             return m.check("K-1", artifact, level, risk)
 
     def set_questions(self, questions):
-        Path(self.d, ".jira-context.json").write_text(
+        Path(self.d, ".greenlight-context.json").write_text(
             json.dumps({"branch": "feature/K-1", "level": "L2", "questions": questions}), encoding="utf-8")
 
     def test_self_approver_passes_without_comment(self):
@@ -240,7 +240,7 @@ class CheckTest(unittest.TestCase):
         url = "https://x.atlassian.net/browse/K-1?focusedCommentId=10"
         self.set_questions([{"id": "Q-01", "text": "?", "options": [{"label": "A"}, {"label": "B"}],
                              "answer": {"choice": "B", "source": "jira", "url": url, "by": "dev-choi"}}])
-        comment = {"author": {"accountId": "acc-me"}, "body": "ANSWER Q-01 2"}
+        comment = {"author": {"ids": ["acc-me"]}, "body": "ANSWER Q-01 2"}
         me = [{"role": "작업 담당자", "login": "dev-choi", "jira": "acc-me"}]
         with mock.patch.object(m, "jira_comment", return_value=comment), mock.patch.object(m, "worker_accounts", return_value=me):
             self.assertEqual(self.run_check([], me="dev-choi")[0], 0)
@@ -264,7 +264,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.run_check([], risk=True, me="dev-choi")[0], 1)
 
     def test_risk_signals_cannot_be_overridden(self):
-        Path(self.d, ".jira-context.json").write_text(
+        Path(self.d, ".greenlight-context.json").write_text(
             json.dumps({"branch": "feature/K-1", "level": "L2", "riskSignals": [1]}), encoding="utf-8")
         self.assertEqual(self.run_check([], risk=False, me="dev-choi")[0], 1)
 
@@ -279,12 +279,18 @@ class CheckTest(unittest.TestCase):
         def code(comment):
             with mock.patch.object(m, "jira_comment", return_value=comment):
                 return self.run_check([], me="dev-choi")[0]
-        po = {"accountId": "acc-po"}
+        po = {"ids": ["acc-po"]}
         self.assertEqual(code({"author": po, "body": "ANSWER Q-01 2"}), 0)
         self.assertEqual(code({"author": po, "body": "ANSWER Q-01 1"}), 1)
         with mock.patch.object(m, "worker_accounts", return_value=[]):
-            self.assertEqual(code({"author": {"accountId": "other"}, "body": "ANSWER Q-01 2"}), 1)
+            self.assertEqual(code({"author": {"ids": ["other"]}, "body": "ANSWER Q-01 2"}), 1)
         self.assertEqual(code(None), 1)
+
+    def test_comment_of_another_site_is_refused(self):
+        cli = m._jira_cli()
+        cli.load_credentials = lambda: {"JIRA_URL": "https://x.atlassian.net", "JIRA_USERNAME": "u", "JIRA_API_TOKEN": "t"}
+        with mock.patch.object(m, "_jira_cli", return_value=cli), self.assertRaises(m.GateError):
+            m.jira_comment("https://y.atlassian.net/browse/K-1?focusedCommentId=10")
 
     def test_self_mode_needs_committed_artifacts(self):
         git(self.d, "rm", "-q", "--cached", "work/K-1/plan.md")
@@ -411,7 +417,7 @@ class CheckTest(unittest.TestCase):
             with self.subTest(name), mock.patch.object(m, "fetch_pr", side_effect=lambda b, s=None: prs.get(b, child)):
                 st = m.pr_state("K-1")
                 self.assertEqual((st["state"], st["mergeCommit"]), want)
-        # jira-auto-loop의 하위작업: baseBranch가 통합 브랜치여도 기본 브랜치에 들어가야 완료다
+        # greenlight-auto-loop의 하위작업: baseBranch가 통합 브랜치여도 기본 브랜치에 들어가야 완료다
         ctx = {"baseBranch": "feature/K-0", "landingBranch": "main"}
         prs = {"feature/K-0": pr([])}
         with mock.patch.object(m, "load_context", return_value=ctx), \
@@ -445,7 +451,7 @@ class SelectPrTest(unittest.TestCase):
         # loop sync가 옛 머지 PR을 보고 done을 다시 부르지 않는다
         with tempfile.TemporaryDirectory() as d:
             git(d, "init", "-q", "-b", "main")
-            Path(d, ".jira-context.json").write_text(
+            Path(d, ".greenlight-context.json").write_text(
                 json.dumps({"branch": "feature/K-1", "supersededPrs": [576]}), encoding="utf-8")
             cwd = os.getcwd()
             os.chdir(d)
@@ -502,17 +508,17 @@ class LintSpecTest(unittest.TestCase):
                 .replace("https://github.com/o/r/pull/1#issuecomment-2, 2026-12-04)", jira + ", 2026-12-04) — 위임"))
         self.assertEqual(m.lint_spec("spec.md", spec, "Bug", INTENT_OPEN), [])
         agents = "## 승인자\n\n| 역할 | 담당 |\n|---|---|\n| 제품 책임자 | @po-kim (jira: acc-po) |\n"
-        comment = {"author": {"accountId": "acc-po"}, "body": "ANSWER Q-01 1"}
+        comment = {"author": {"ids": ["acc-po"]}, "body": "ANSWER Q-01 1"}
         with mock.patch.object(m, "jira_comment", return_value=comment):
             self.assertEqual(m.decision_errors(spec, {"number": 1, "comments": []}, agents), ([], []))
             self.assertEqual(len(m.decision_errors(spec.replace("@po-kim", "@other"), {"number": 1}, agents)[0]), 2)
         with mock.patch.object(m, "jira_comment", return_value=None):
-            self.assertIn("Jira에 없다", m.decision_errors(spec, {"number": 1}, agents)[0][0])
+            self.assertIn("이슈에 없다", m.decision_errors(spec, {"number": 1}, agents)[0][0])
 
     def test_cli_key_reads_issuetype_and_intent(self):
         with tempfile.TemporaryDirectory() as d:
             git(d, "init", "-q", "-b", "main")
-            Path(d, ".jira-context.json").write_text(json.dumps({"cachedIssue": {"issuetype": "버그"}}), encoding="utf-8")
+            Path(d, ".greenlight-context.json").write_text(json.dumps({"cachedIssue": {"issuetype": "버그"}}), encoding="utf-8")
             w = Path(d, "work", "K-1")
             w.mkdir(parents=True)
             (w / "intent.md").write_text(INTENT_OPEN, encoding="utf-8")
@@ -524,7 +530,7 @@ class LintSpecTest(unittest.TestCase):
                     self.assertEqual(m.main(["lint", "--key", "K-1", "work/K-1/spec.md"]), 1)
                     self.assertEqual(m.main(["lint", "work/K-1/spec.md"]), 0)  # --key 없으면 코드 블록만
                 # cachedIssue가 없으면 건너뛰지 않고 막는다
-                Path(d, ".jira-context.json").write_text("{}", encoding="utf-8")
+                Path(d, ".greenlight-context.json").write_text("{}", encoding="utf-8")
                 code, out = m.lint(["work/K-1/spec.md"], "K-1")
                 self.assertEqual(code, 1)
                 self.assertIn("no-issue-cache", [f.get("rule") for f in out["findings"]])

@@ -9,7 +9,10 @@
 
 if [ -z "${DASHBOARD_INGEST_URL:-}" ]; then
   _dash_pid=""
-  _dash_pid_file="${HOME}/.claude/jira-integration/dashboard.pid"
+  _dash_home="${HOME}/.claude/greenlight"
+  # 옛 폴더가 있으면 계속 쓴다 (scripts/names.js homeDir과 같은 규칙)
+  [ ! -d "${_dash_home}" ] && [ -d "${HOME}/.claude/jira-integration" ] && _dash_home="${HOME}/.claude/jira-integration"
+  _dash_pid_file="${_dash_home}/dashboard.pid"
   if [ -f "${_dash_pid_file}" ]; then
     while IFS='=' read -r _k _v; do
       [ "${_k}" = "PID" ] && _dash_pid="${_v}"

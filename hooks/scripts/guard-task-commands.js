@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * PreToolUse Hook: jira-task 작업 중에 에이전트가 실행하면 안 되는 명령을 거부한다.
+ * PreToolUse Hook: greenlight 작업 중에 에이전트가 실행하면 안 되는 명령을 거부한다.
  *
  * Why: 아래 규칙은 스킬 본문에 문장으로만 있었고 에이전트가 건너뛸 수 있었다.
  *   - 커밋은 단계가 만든 파일만 명시적으로 add한다 → `git add -A|--all|-u|.`, `git commit -a` 거부
@@ -17,7 +17,7 @@
  *     올리는 `git commit` 거부. 셸로 고친 테스트(`git checkout <rev> -- tests/…` 등)를 여기서 잡는다
  *   - context 파일이 깨져 있으면 커밋을 거부한다 — 위 판정을 할 수 없는 상태다
  *
- * 적용 범위: cwd(또는 상위)의 `.jira-context.json`이 진행 중인 태스크의 context일 때만
+ * 적용 범위: cwd(또는 상위)의 `.greenlight-context.json`이 진행 중인 태스크의 context일 때만
  * (`taskId`가 있고 `done`이 기록되지 않음). 플러그인을 설치만 한 저장소의 일반 작업과
  * 메인 레포의 aggregate(`tasks[]`)는 판정하지 않는다.
  *
@@ -33,6 +33,7 @@ const { spawnSync } = require('child_process');
 const { isTestFile } = require('./guard-test-files');
 const { findContext } = require('./read-context');
 const { record } = require('./deny-log');
+const { contextPath } = require('../../scripts/names');
 
 const ADD_ALL = new Set(['.', './', ':/', '*', '--all', '--update']);
 const GIT_GLOBAL_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree']);
@@ -41,7 +42,7 @@ const GH_WITH_VALUE = new Set(['-R', '--repo', '--hostname']);
 function activeTask(cwd) {
   const found = findContext(cwd);
   if (!found) return null;
-  if (found.broken) return { broken: path.join(found.dir, '.jira-context.json') };
+  if (found.broken) return { broken: contextPath(found.dir) };
   const c = found.ctx;
   const steps = Array.isArray(c.completedSteps) ? c.completedSteps : [];
   if (typeof c.taskId !== 'string' || steps.includes('done')) return null;
@@ -176,8 +177,8 @@ function afterVerify(segs, cwd, taskId) {
   const outside = files.filter((f) => !f.startsWith(`work/${taskId}/`));
   if (!outside.length) return null;
   return `검증(verify)이 끝난 뒤에 코드를 바꾸는 커밋이다: ${outside.slice(0, 5).join(', ')}. 이대로 올리면 검증 결과가 실제 코드와 달라진다. ` +
-    `먼저 검증 기록을 지운다 — \`jira-context-update.py ${taskId} - - <worktree ctx> <aggregate ctx> --remove-step verify\`. ` +
-    `수정은 구현 단계(\`/jira-task impl ${taskId}\`, auto는 fixItems)에 맡기고, 끝나면 \`/jira-task verify ${taskId}\`로 다시 검증한다.`;
+    `먼저 검증 기록을 지운다 — \`context-update.py ${taskId} - - <worktree ctx> <aggregate ctx> --remove-step verify\`. ` +
+    `수정은 구현 단계(\`/greenlight impl ${taskId}\`, auto는 fixItems)에 맡기고, 끝나면 \`/greenlight verify ${taskId}\`로 다시 검증한다.`;
 }
 
 // test-write가 끝난 뒤에는 test-writer만 테스트 파일을 커밋한다. 편집 도구와 리다이렉트는

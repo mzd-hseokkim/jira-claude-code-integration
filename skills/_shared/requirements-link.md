@@ -1,6 +1,6 @@
 # 요구사항 문서 ↔ 티켓 연결 규약
 
-요구사항 문서(`docs/requirements/<slug>.requirements.md`)가 내용의 **정본**이다. 티켓과 approach는 문서를 복제하지 않고 아래 두 표기로 가리킨다. `jira-task-create`(import 모드)가 쓰고 `jira-task-approach`가 읽는다.
+요구사항 문서(`docs/requirements/<slug>.requirements.md`)가 내용의 **정본**이다. 티켓과 approach는 문서를 복제하지 않고 아래 두 표기로 가리킨다. `greenlight-create`(import 모드)가 쓰고 `greenlight-approach`가 읽는다.
 
 ## 출처 줄 (티켓 → 문서)
 

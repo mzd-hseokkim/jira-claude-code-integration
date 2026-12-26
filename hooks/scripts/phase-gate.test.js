@@ -19,24 +19,24 @@ test('U1: env 미설정, context 정상 → null', () => {
 });
 
 test('U2: env="1" → "env"', () => {
-  assert.equal(isBypassed({ JIRA_PHASE_GATE_BYPASS: '1' }, {}), 'env');
+  assert.equal(isBypassed({ GREENLIGHT_GATE_BYPASS: '1' }, {}), 'env');
 });
 
 test('U3: env="" (빈 문자열) → null', () => {
-  assert.equal(isBypassed({ JIRA_PHASE_GATE_BYPASS: '' }, {}), null);
+  assert.equal(isBypassed({ GREENLIGHT_GATE_BYPASS: '' }, {}), null);
 });
 
 test('U4: env="0" → null', () => {
-  assert.equal(isBypassed({ JIRA_PHASE_GATE_BYPASS: '0' }, {}), null);
+  assert.equal(isBypassed({ GREENLIGHT_GATE_BYPASS: '0' }, {}), null);
 });
 
 test('U5: env="FALSE" (case-insensitive) → null', () => {
-  assert.equal(isBypassed({ JIRA_PHASE_GATE_BYPASS: 'FALSE' }, {}), null);
-  assert.equal(isBypassed({ JIRA_PHASE_GATE_BYPASS: 'false' }, {}), null);
+  assert.equal(isBypassed({ GREENLIGHT_GATE_BYPASS: 'FALSE' }, {}), null);
+  assert.equal(isBypassed({ GREENLIGHT_GATE_BYPASS: 'false' }, {}), null);
 });
 
 test('U6: env=공백 문자열 "  " → null', () => {
-  assert.equal(isBypassed({ JIRA_PHASE_GATE_BYPASS: '  ' }, {}), null);
+  assert.equal(isBypassed({ GREENLIGHT_GATE_BYPASS: '  ' }, {}), null);
 });
 
 test('U7: context.bypassGate === true → "context"', () => {
@@ -53,13 +53,13 @@ test('U9: context.bypassGate === "true" (문자열) → null', () => {
 
 test('U10: 양쪽 활성 — env 우선', () => {
   assert.equal(
-    isBypassed({ JIRA_PHASE_GATE_BYPASS: '1' }, { bypassGate: true }),
+    isBypassed({ GREENLIGHT_GATE_BYPASS: '1' }, { bypassGate: true }),
     'env'
   );
 });
 
 test('U11: env="yes" (임의 truthy) → "env"', () => {
-  assert.equal(isBypassed({ JIRA_PHASE_GATE_BYPASS: 'yes' }, {}), 'env');
+  assert.equal(isBypassed({ GREENLIGHT_GATE_BYPASS: 'yes' }, {}), 'env');
 });
 
 test('isEnvTruthy: non-string → false', () => {
@@ -223,7 +223,7 @@ test('M1: 메시지에 새 우회 안내 두 줄 포함', () => {
     requiredPhases: ['start'],
     taskId: 'T-1',
   });
-  assert.match(msg, /JIRA_PHASE_GATE_BYPASS=1/);
+  assert.match(msg, /GREENLIGHT_GATE_BYPASS=1/);
   assert.match(msg, /"bypassGate": true/);
 });
 
@@ -238,9 +238,9 @@ test('M2: 옛 placeholder("MAE-124에서 도입 예정") 부재', () => {
 
 // ─── extractPhase (sanity) ───────────────────────────────────────────────
 
-test('extractPhase: jira-integration:jira-task-design → "design"', () => {
+test('extractPhase: greenlight:greenlight-design → "design"', () => {
   assert.equal(
-    extractPhase('Skill', { skill: 'jira-integration:jira-task-design' }),
+    extractPhase('Skill', { skill: 'greenlight:greenlight-design' }),
     'design'
   );
 });

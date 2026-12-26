@@ -1,0 +1,74 @@
+---
+name: greenlight-report
+description: "Generate a status report of assigned Jira issues — breakdown by status, blockers, Scrum/Kanban support. Triggers: greenlight report, status report; 현황 리포트, 진행 상황."
+user-invocable: false
+allowed-tools:
+  - Read
+  - Write
+  - Bash
+---
+
+# greenlight-report: Status Report
+
+**공용 규약**: `skills/_shared/conventions.md`를 먼저 Read한다 — 언어, TASK-ID 감지, harness 차이 (한국어 출력, Jira 코멘트 제목은 영어).
+
+## Workflow
+
+### Step 1: Fetch My Assigned Issues
+
+Jira 호출은 `scripts/pms-cli.py` (규약: `Read skills/_shared/pms-cli.md`). 호출 prompt가 `<scripts>/` 절대 경로를 줬으면 그대로, 없으면 `skills/_shared/script-lookup.md`로 `SCRIPT_NAME="pms-cli.py"` 1회 해석.
+
+먼저 `python3 "<scripts>/pms-cli.py" active-sprints`로 활성 스프린트를 확인하고 이슈를 검색:
+
+**Context optimization (모든 find 호출 공통):**
+- 압축 출력(key/summary/status/issuetype/priority/assignee)만 쓴다 — description 불필요, 리포트는 카드 단위 요약만 필요
+- `--limit 50`
+
+**스프린트가 있는 경우 (Scrum)**:
+```bash
+python3 "<scripts>/pms-cli.py" find --mine --sprint <sprint-id> --sort status --limit 50
+```
+
+**스프린트가 없는 경우 (Kanban / 기타)**:
+```bash
+python3 "<scripts>/pms-cli.py" find --mine --open --limit 50
+```
+
+### Step 2: Categorize Issues
+
+Group issues by status:
+- **To Do**: Not started
+- **In Progress**: Being worked on
+- **In Review**: Awaiting review
+- **Done**: Completed (최근 7일 이내)
+
+Calculate:
+- Total issues
+- Completion percentage
+- Per-status count
+
+### Step 3: Generate Report
+
+Read `templates/report.template.md` for structure.
+
+Create a markdown report with:
+- Report scope (스프린트 이름 or 프로젝트 이름)
+- Progress percentage
+- Issue breakdown table (status별)
+- Blockers/risks (Blocker priority or "blocked" label)
+
+Save to `docs/reports/status-<YYYY-MM-DD>.report.md`
+
+### Step 4: Completion Summary
+
+리포트를 인라인으로 표시한 뒤 완료 요약 출력:
+
+```
+---
+✅ **Report Generated**
+
+- 리포트 저장: `docs/reports/status-<YYYY-MM-DD>.report.md`
+- 전체 이슈: <N>개 (완료: <N>개, 진행중: <N>개, 대기: <N>개)
+- 완료율: <N>%
+---
+```

@@ -93,12 +93,12 @@ class AutoRunTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name).resolve()
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        self.ctx_file = self.root / ".jira-context.json"
+        self.ctx_file = self.root / ".greenlight-context.json"
         self.write()
         self.cli = FakeCli()
         real = m._load
-        env = {k: v for k, v in os.environ.items() if k not in ("JIRA_TASK_HEADLESS", "CLAUDE_PID")}
-        for p in (mock.patch.object(m, "_load", lambda n: {"sdlc-gate.py": FakeGate, "jira-cli.py": self.cli}.get(n) or real(n)),
+        env = {k: v for k, v in os.environ.items() if k not in ("GREENLIGHT_HEADLESS", "CLAUDE_PID")}
+        for p in (mock.patch.object(m, "_load", lambda n: {"sdlc-gate.py": FakeGate, "pms-cli.py": self.cli}.get(n) or real(n)),
                   mock.patch.dict(os.environ, env, clear=True)):
             p.start()
             self.addCleanup(p.stop)
@@ -190,7 +190,7 @@ class AutoRunTest(unittest.TestCase):
 
     def test_headless_posts_every_question(self):
         self.write(questions=[self.question()])
-        with mock.patch.dict(os.environ, {"JIRA_TASK_HEADLESS": "1"}):
+        with mock.patch.dict(os.environ, {"GREENLIGHT_HEADLESS": "1"}):
             out = self.begin()
         self.assertEqual(out["open"][0]["commentUrl"], "https://j/c1")
         self.assertEqual(self.cli.calls, [("ask", True)])
@@ -267,7 +267,7 @@ class AutoRunTest(unittest.TestCase):
             self.end(token, status="completed")
 
     def test_dispute_is_posted_to_jira_when_headless(self):
-        with mock.patch.dict(os.environ, {"JIRA_TASK_HEADLESS": "1"}):
+        with mock.patch.dict(os.environ, {"GREENLIGHT_HEADLESS": "1"}):
             out = self.end(self.begin()["token"], status="test_dispute", stage="impl", testDispute="x")
         self.assertEqual(out["open"][0]["commentUrl"], "https://j/c1")
 
@@ -327,7 +327,7 @@ class AutoRunTest(unittest.TestCase):
 
     def test_warnings_are_asked_in_jira_and_fixed_after_the_answer(self):
         self.warned()
-        with mock.patch.dict(os.environ, {"JIRA_TASK_HEADLESS": "1"}):
+        with mock.patch.dict(os.environ, {"GREENLIGHT_HEADLESS": "1"}):
             out = self.finish(prUrl="https://gh/pr/7")
             q = out["open"][0]
             self.assertEqual((out["result"]["status"], q["artifact"], q["commentUrl"]), ("awaiting_answers", "verify-warnings", "https://j/c1"))
@@ -359,7 +359,7 @@ class AutoRunTest(unittest.TestCase):
             self.assertRegex(items[-1], r"^작업 담당자 지시 .*: W2만$")
 
     def test_warning_list_sits_under_the_question_in_jira(self):
-        spec = importlib.util.spec_from_file_location("jira_cli", SCRIPT.with_name("jira-cli.py"))
+        spec = importlib.util.spec_from_file_location("jira_cli", SCRIPT.with_name("pms-cli.py"))
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
         self.warned()
@@ -432,7 +432,7 @@ class AutoRunTest(unittest.TestCase):
 
     def test_pr_request_is_fixed_once_and_answered(self):
         self.pr_fix("c1")
-        with mock.patch.dict(os.environ, {"JIRA_TASK_HEADLESS": "1"}):
+        with mock.patch.dict(os.environ, {"GREENLIGHT_HEADLESS": "1"}):
             out = self.begin()
             self.assertEqual((out["args"]["fixItems"], out["args"]["fixAttempts"]), (["a.ts:1 — c1 (요청: https://gh/c1)"], 0))
             self.git_commit("fix(K-1): 검증 지적 수정")
@@ -453,7 +453,7 @@ class AutoRunTest(unittest.TestCase):
         self.end(out["token"], status="completed")
         self.assertEqual([u for u, _ in self.cli.fix_replies], ["https://j/9"])
         self.assertRegex(self.cli.fix_replies[0][1], r"^수정했습니다: [0-9a-f]+\. 재검증을 통과")
-        self.assertRegex(FakeGate.replies[0][1], r"^Jira에서 받은 수정 요청입니다\. 수정했습니다")
+        self.assertRegex(FakeGate.replies[0][1], r"^이슈에서 받은 수정 요청입니다\. 수정했습니다")
         self.assertEqual((self.begin()["args"]["fixItems"], len(self.cli.fix_replies)), ([], 1))
 
     def test_jira_request_works_without_a_pr(self):
@@ -548,7 +548,7 @@ class SyncBaseTest(unittest.TestCase):
             self.git(where, "push", "-q", "origin", f"HEAD:refs/heads/{push}")
 
     def ctx(self, **extra):
-        self.ctx_file = self.wt / ".jira-context.json"
+        self.ctx_file = self.wt / ".greenlight-context.json"
         self.ctx_file.write_text(json.dumps({"taskId": "K-1", "repoRoot": str(self.wt), "completedSteps": ["start", "approach"], **extra}), encoding="utf-8")
 
     def sync(self, stack_on=None):

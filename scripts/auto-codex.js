@@ -17,6 +17,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { spawn, spawnSync } = require('child_process')
+const { contextPath } = require('./names')
 
 // Claude 모델 등급 → Codex 추론 강도. 모델 자체는 사용자 Codex 설정(또는 --model)을 따른다.
 const EFFORT = { haiku: 'low', sonnet: 'medium', opus: 'high' }
@@ -165,26 +166,26 @@ function render(taskId, r, open = [], approveLine = null) {
   const m = r.metrics || {}
   switch (r.status) {
     case 'completed':
-      return `✅ 리뷰 요청 준비됨 — ${taskId}\n${m.issueResolved === 'unverified' ? '- ⚠ 이슈 재현은 사람이 확인해야 합니다 — verification.md "직접 확인할 것" 첫 줄\n' : ''}- 수용 조건: ${m.acMet}/${m.acTotal} 충족 (미확인 ${m.acUnverified})\n- fix loop: ${r.fixAttempts}회\n- PR: ${pr} (draft)\n\ndiff와 검증 결과를 직접 확인한 뒤 \`gh pr ready <번호>\`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.\n머지 뒤: \`$jira-task-done ${taskId}\``
+      return `✅ 리뷰 요청 준비됨 — ${taskId}\n${m.issueResolved === 'unverified' ? '- ⚠ 이슈 재현은 사람이 확인해야 합니다 — verification.md "직접 확인할 것" 첫 줄\n' : ''}- 수용 조건: ${m.acMet}/${m.acTotal} 충족 (미확인 ${m.acUnverified})\n- fix loop: ${r.fixAttempts}회\n- PR: ${pr} (draft)\n\ndiff와 검증 결과를 직접 확인한 뒤 \`gh pr ready <번호>\`로 리뷰를 요청하세요. 머지는 코드 오너가 합니다.\n머지 뒤: \`$greenlight-done ${taskId}\``
     case 'awaiting_approval':
       return `⏸ 승인 대기 — ${taskId} (${r.artifact})\n- PR: ${pr} (draft)${r.gateDetail ? `\n- 승인 확인 결과 — ${r.gateDetail}` : ''}\n\n승인자가 PR에 아래 한 줄을 코멘트로 남기면 runner를 다시 실행해 이어서 진행합니다.\n\n    ${approveLine}`
     case 'awaiting_answers': {
       const inJira = open.filter((q) => q.commentUrl)
       const qs = open.map((q) => `- ${q.id}. ${q.text}\n${(q.options || []).map((o, i) => `    ${i + 1}. ${o.label}${o.effect ? ` — ${o.effect}` : ''}${i === 0 ? ' (제안)' : ''}`).join('\n')}`).join('\n')
-      return `⏸ 답변 대기 — ${taskId} (${r.stage} 단계)\n${qs || '- (질문 기록 없음 — .jira-context.json questions 확인)'}\n- PR: ${pr} (draft)\n\n${inJira.length ? `Jira 코멘트에 답하면 runner를 다시 실행할 때 반영합니다: ${inJira[0].commentUrl}` : `답마다 아래처럼 기록한 뒤 runner를 다시 실행하면 ${r.stage} 단계부터 이어 갑니다.\n    python3 "${__dirname.replace(/\\/g, '/')}/jira-context-update.py" ${taskId} - - .jira-context.json --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":""}}'`}`
+      return `⏸ 답변 대기 — ${taskId} (${r.stage} 단계)\n${qs || '- (질문 기록 없음 — .greenlight-context.json questions 확인)'}\n- PR: ${pr} (draft)\n\n${inJira.length ? `이슈 코멘트에 답하면 runner를 다시 실행할 때 반영합니다: ${inJira[0].commentUrl}` : `답마다 아래처럼 기록한 뒤 runner를 다시 실행하면 ${r.stage} 단계부터 이어 갑니다.\n    python3 "${__dirname.replace(/\\/g, '/')}/context-update.py" ${taskId} - - .greenlight-context.json --questions '{"id":"<Q-NN>","answer":{"choice":"<고른 선택지>","note":""}}'`}`
     }
     case 'already_running':
       return `⏸ 이미 실행 중 — ${taskId}\n${r.reason}. 그 실행이 끝난 뒤 다시 실행하세요. 끝난 실행이 확실하면 --force를 붙입니다.`
     case 'level_unconfirmed':
-      return `⏸ 등급이 확정되지 않아 멈췄습니다. Codex 세션에서 \`$jira-task-start ${taskId}\`로 등급을 확정하세요.`
+      return `⏸ 등급이 확정되지 않아 멈췄습니다. Codex 세션에서 \`$greenlight-start ${taskId}\`로 등급을 확정하세요.`
     case 'aborted':
-      return `❌ Auto 모드 중단${r.failedStage ? `: ${r.failedStage} 단계 실패` : ''}\n원인: ${r.reason}${r.retryable ? '\n일시적인 오류로 보입니다. 잠시 뒤 그대로 다시 실행해도 됩니다.' : ''}\n현재 진행: ${steps}\n해결 후 runner를 다시 실행하세요${r.failedStage ? `. 해당 단계만 직접 실행하려면 \`$jira-task-${r.failedStage === 'verify-fix' ? 'impl' : r.failedStage} ${taskId}\`` : ''}`
+      return `❌ Auto 모드 중단${r.failedStage ? `: ${r.failedStage} 단계 실패` : ''}\n원인: ${r.reason}${r.retryable ? '\n일시적인 오류로 보입니다. 잠시 뒤 그대로 다시 실행해도 됩니다.' : ''}\n현재 진행: ${steps}\n해결 후 runner를 다시 실행하세요${r.failedStage ? `. 해당 단계만 직접 실행하려면 \`$greenlight-${r.failedStage === 'verify-fix' ? 'impl' : r.failedStage} ${taskId}\`` : ''}`
     case 'handed_over':
       return `⏹ 작업 담당자가 직접 보기로 했습니다 — ${taskId}\n직접 고쳐 커밋한 뒤 runner를 다시 실행하면 처음부터 검증합니다.`
     case 'scope_shortfall':
-      return `❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 ${m.acUnmet}/${m.acTotal}, Critical ${m.criticalCount}건${m.issueResolved === 'unresolved' ? ', 이슈 미해결' : ''} (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)\n${unmet}\n단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. plan.md·spec.md를 고쳐 재승인받거나, 직접 보완한 뒤 \`$jira-task-verify ${taskId}\`, 또는 미충족 범위를 새 이슈로 나누세요.`
+      return `❌ Auto 모드 중단 (scope shortfall): 미충족 수용 조건 ${m.acUnmet}/${m.acTotal}, Critical ${m.criticalCount}건${m.issueResolved === 'unresolved' ? ', 이슈 미해결' : ''} (기준: 미충족 2건 이상이면서 30% 초과, Critical 3건 이상, 또는 이슈 미해결)\n${unmet}\n단일 수정으로 메우기 어려운 누락으로 보여 자동 수정을 건너뜁니다. plan.md·spec.md를 고쳐 재승인받거나, 직접 보완한 뒤 \`$greenlight-verify ${taskId}\`, 또는 미충족 범위를 새 이슈로 나누세요.`
     case 'fix_unconverged':
-      return `❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트(직전 검증이 검사 실패면 검사 명령까지)로 수렴하지 않았습니다 (inner loop ${r.innerLoopIterations}회)\n마지막 센서 출력: ${r.sensorSummary || '-'}\nworktree에서 직접 고친 뒤: \`$jira-task-verify ${taskId}\``
+      return `❌ Auto 모드 중단: 수정이 lint/typecheck/이 작업의 테스트(직전 검증이 검사 실패면 검사 명령까지)로 수렴하지 않았습니다 (inner loop ${r.innerLoopIterations}회)\n마지막 센서 출력: ${r.sensorSummary || '-'}\nworktree에서 직접 고친 뒤: \`$greenlight-verify ${taskId}\``
     case 'fix_exhausted':
       return `❌ Auto 모드 중단: 검증을 2회 수정 후에도 통과하지 못했습니다.\n미해결:\n${unmet}\n검증 결과: work/${taskId}/evidence/verification.md (L1은 PR 본문)`
     default:
@@ -196,9 +197,9 @@ async function main() {
   let opts
   try { opts = parseArgs(process.argv.slice(2)) } catch (e) { console.error(`❌ ${e.message}`); return 2 }
   const cwd = process.cwd()
-  const ctxFile = path.join(cwd, '.jira-context.json')
+  const ctxFile = contextPath(cwd)
   const ctx = readJson(ctxFile)
-  if (!ctx) { console.error('❌ 이 디렉터리에 .jira-context.json이 없습니다. 작업 worktree에서 실행하세요.'); return 2 }
+  if (!ctx) { console.error('❌ 이 디렉터리에 .greenlight-context.json이 없습니다. 작업 worktree에서 실행하세요.'); return 2 }
   const taskId = opts.taskId || ctx.taskId
   if (!taskId) { console.error('❌ TASK-ID를 찾지 못했습니다. 인자로 넘기세요.'); return 2 }
 
@@ -215,7 +216,7 @@ async function main() {
   const args = { ...start.args, harness: 'codex' }
   const level = args.level
 
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `jira-auto-${taskId}-`))
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `greenlight-auto-${taskId}-`))
   console.log(`🚀 Auto 모드 (Codex): ${taskId} (${level})\n완료된 단계: ${args.completedSteps.join(', ') || '없음'}\n다음 사람 게이트까지 진행합니다. 단계 로그: ${runDir}`)
 
   // auto.workflow.js는 Workflow 도구용 스크립트(최상위 await·return)라 함수 본문으로 감싸 실행한다

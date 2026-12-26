@@ -46,6 +46,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import greenlight_names as gln  # noqa: E402
+
 TAIL_LINES = 80
 DEFAULT_TIMEOUT = 540
 CACHE_NAME = "verify-checks-cache.json"
@@ -129,7 +132,7 @@ def uncommitted(root: Path) -> list[str] | None:
     if changed is None or new is None:
         return None
     files = sorted({*changed.splitlines(), *new.splitlines()})
-    return [f for f in files if f != ".jira-context.json" and not f.startswith(LOG_DIRS)]
+    return [f for f in files if f not in gln.CONTEXT_NAMES and not f.startswith(LOG_DIRS)]
 
 
 def _read_cache(path: Path) -> dict:
@@ -147,7 +150,7 @@ def _write_cache(path: Path, **fields) -> None:
         pass
 
 
-RAN = ("테스트 실행", "명령 출력", "화면", "값 비교")   # 실행해서 얻은 근거 (agents/jira-reviewer.md의 확인 방법)
+RAN = ("테스트 실행", "명령 출력", "화면", "값 비교")   # 실행해서 얻은 근거 (agents/greenlight-reviewer.md의 확인 방법)
 
 
 def read_only_met(text: str) -> list[str]:
@@ -162,7 +165,7 @@ def read_only_met(text: str) -> list[str]:
 
 
 def verify_record_errors(root: Path, key: str) -> list[str]:
-    """verify를 기록해도 되는 저장소 상태인지 본다 → 어긋난 이유 목록 (jira-context-update.py가 부른다)."""
+    """verify를 기록해도 되는 저장소 상태인지 본다 → 어긋난 이유 목록 (context-update.py가 부른다)."""
     dirty = uncommitted(root)
     if dirty is None:
         return [f"git 상태를 확인할 수 없다: {root}"]
@@ -194,7 +197,7 @@ def verify_record_errors(root: Path, key: str) -> list[str]:
 def base_command(root: Path, command: str) -> dict:
     """작업 브랜치가 검사 명령을 바꿨으면 {"baseCommand": 원래 명령 | None}. 같거나 base를 모르면 {}."""
     try:
-        base = json.loads((root / ".jira-context.json").read_text(encoding="utf-8")).get("baseBranch") or "main"
+        base = json.loads(gln.ctx(root).read_text(encoding="utf-8")).get("baseBranch") or "main"
     except (OSError, ValueError):
         return {}
     for ref in (f"origin/{base}", base):
@@ -307,7 +310,7 @@ def find_quick(agents_md: str) -> str | None:
 def changed_files(root: Path) -> list[str]:
     """base 이후 바뀐 파일(커밋·작업 트리·새 파일) 중 지금 있는 것."""
     try:
-        base = json.loads((root / ".jira-context.json").read_text(encoding="utf-8")).get("baseBranch") or "main"
+        base = json.loads(gln.ctx(root).read_text(encoding="utf-8")).get("baseBranch") or "main"
     except (OSError, ValueError):
         base = "main"
     fork = next((m for ref in (f"origin/{base}", base) if (m := _git(root, "merge-base", ref, "HEAD"))), None)
@@ -315,7 +318,7 @@ def changed_files(root: Path) -> list[str]:
         return []
     names = (_git(root, "-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", fork) or "").splitlines()
     names += (_git(root, "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard") or "").splitlines()
-    return sorted({f for f in names if (root / f).is_file() and f != ".jira-context.json"})
+    return sorted({f for f in names if (root / f).is_file() and f not in gln.CONTEXT_NAMES})
 
 
 def quick_commands(root: Path, bash: str) -> list[str]:

@@ -16,7 +16,7 @@ async function run(args, handler) {
     return handler(step, prompt, calls.filter((c) => c.step === step).length)
   }
   const fn = new AsyncFunction('args', 'agent', 'log', 'phase', SRC)
-  const result = await fn({ taskId: 'K-1', worktreePath: '/w', ctxFiles: ['/w/.jira-context.json'], scriptsDir: '/s', ...args }, agent, () => {}, () => {})
+  const result = await fn({ taskId: 'K-1', worktreePath: '/w', ctxFiles: ['/w/.greenlight-context.json'], scriptsDir: '/s', ...args }, agent, () => {}, () => {})
   return { result, steps: calls.map((c) => c.step), calls }
 }
 

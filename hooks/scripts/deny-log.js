@@ -6,7 +6,7 @@
  * Why: 스킬 문장 중 어느 것이 자주 깨지는지 데이터가 있어야 문장을 코드로 옮기거나 지울 후보를
  * 고를 수 있다. 명령 본문은 남기지 않는다 (토큰·비밀이 섞일 수 있다) — 규칙 ID와 대상 파일만.
  *
- * 위치: ~/.claude/jira-integration/guard-log.jsonl (JIRA_GUARD_LOG로 바꾼다, 'off'면 기록 안 함).
+ * 위치: ~/.claude/greenlight/guard-log.jsonl (GREENLIGHT_GUARD_LOG로 바꾼다, 'off'면 기록 안 함).
  * 기록 실패는 무시한다 — 판정에 영향을 주지 않는다.
  *
  * 직접 실행하면 규칙별 건수를 출력한다: node deny-log.js [--since YYYY-MM-DD]
@@ -15,18 +15,19 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { contextPath, homeDir, env } = require('../../scripts/names');
 
 const MAX_UPWARD_LEVELS = 6;
 
 function logPath() {
-  return process.env.JIRA_GUARD_LOG || path.join(os.homedir(), '.claude', 'jira-integration', 'guard-log.jsonl');
+  return env('GREENLIGHT_GUARD_LOG', 'JIRA_GUARD_LOG') || path.join(homeDir(), 'guard-log.jsonl');
 }
 
 function taskOf(cwd) {
   let dir = cwd;
   for (let i = 0; i <= MAX_UPWARD_LEVELS; i++) {
     try {
-      const c = JSON.parse(fs.readFileSync(path.join(dir, '.jira-context.json'), 'utf8'));
+      const c = JSON.parse(fs.readFileSync(contextPath(dir), 'utf8'));
       const steps = Array.isArray(c.completedSteps) ? c.completedSteps : [];
       return {
         taskId: typeof c.taskId === 'string' ? c.taskId : null,

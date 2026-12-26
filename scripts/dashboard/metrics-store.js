@@ -8,7 +8,7 @@ const os = require('node:os');
 // Constants
 // ---------------------------------------------------------------------------
 
-const DEFAULT_DB_DIR = path.join(os.homedir(), '.claude', 'jira-integration');
+const DEFAULT_DB_DIR = require('../names').homeDir();
 const DEFAULT_DB_FILE = path.join(DEFAULT_DB_DIR, 'metrics.db');
 const DEFAULT_JSON_FILE = path.join(DEFAULT_DB_DIR, 'metrics.json');
 

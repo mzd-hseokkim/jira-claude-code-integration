@@ -8,7 +8,7 @@
  * usually runs `gh` under the same account as the developer, so it could post that
  * line itself. Agents must not approve (SD-COM-ROL-002), so:
  *   - `gh pr review --approve` is denied
- *   - gh / curl / jira-cli calls whose command text or body file carries the token are denied
+ *   - gh / curl / pms-cli calls whose command text or body file carries the token are denied
  *     (SHA 자리에 `$변수`를 넣은 줄도 같다)
  *   - 질문의 답(`ANSWER Q-NN <번호>`), 사전 위임(`DELEGATE defaultable`), 수정 요청(`FIX <고칠 것>`)
  *     줄이 든 글을 PR·이슈에 쓰는 호출도 거부한다
@@ -26,13 +26,14 @@ const { nativePath } = require('./read-context');
 const { record } = require('./deny-log');
 
 const TOKEN = /\bAPPROVE\s+(intent|spec|plan)\s+(?:[0-9a-f]{7,40}\b|\$[\w{(])/i;
-const CHANNEL = /\b(gh|curl|jira-cli\.py|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b/i;
+const CHANNEL = /\b(gh|curl|pms-cli\.py|jira-cli\.py|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b/i;
 const GH_OPTS = '(?:-\\S+(?:[ \\t]+[^-\\s]\\S*)?\\s+)*';
 const GH_APPROVE = new RegExp(`\\bgh\\s+${GH_OPTS}pr\\s+${GH_OPTS}review\\b[^\\n;&|]*(--approve\\b|\\s-a\\b)`);
-const LINE_HEAD = '(?:^|\\n|\\\\n|["\'=])[ \\t]*(?:[-*+>][ \\t]+)?[*_`]*(?:\\[~[^\\]\\n]*\\][ \\t,:]*)*[ \\t*_`{]*';   // 사람 언급 뒤에 이어 쓴 줄도 본다
+const TAG = '<[a-zA-Z/][^<>\\n]*>(?:&nbsp;)*';   // HTML 본문(Easy Redmine)에서는 태그 바로 뒤도 줄의 시작이다
+const LINE_HEAD = '(?:^|\\n|\\\\n|["\'=]|' + TAG + ')[ \\t]*(?:[-*+>][ \\t]+)?[*_`]*(?:\\[~[^\\]\\n]*\\][ \\t,:]*)*[ \\t*_`{]*';   // 사람 언급 뒤에 이어 쓴 줄도 본다
 // 수정 요청도 사람만 쓴다 — sdlc-gate.py가 `FIX <고칠 것>`으로 시작하는 줄을 사람의 요청으로 읽는다
-const FIX_LINE = /(?:^|\n|\\n|["'=])[ \t]*(?:[-*+][ \t]+)?\**FIX\**(?:[ \t]*:|[ \t])[ \t]*\S/;
-// 질문의 답과 사전 위임 — jira-cli.py가 사람의 코멘트에서 읽는 줄
+const FIX_LINE = /(?:^|\n|\\n|["'=]|<[a-zA-Z/][^<>\n]*>(?:&nbsp;)*)[ \t]*(?:[-*+][ \t]+)?\**FIX\**(?:[ \t]*:|[ \t])[ \t]*\S/;
+// 질문의 답과 사전 위임 — pms-cli.py가 사람의 코멘트에서 읽는 줄
 const HUMAN_LINE = new RegExp(`${LINE_HEAD}(?:ANSWER[ \\t:]+Q-?\\d|DELEGATE[ \\t]+defaultable\\b)`, 'i');
 const PR_WRITE = /\bgh\s+(?:-\S+\s+\S+\s+)*(?:pr\s+(?:comment|review)|issue\s+comment|api)\b|\b(?:curl|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b/i;
 const BODY_FILES = [

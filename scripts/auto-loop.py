@@ -9,7 +9,7 @@ Usage (메인 레포나 worktree에서):
     --wait-hours    신호를 기다리는 최대 시간(기본 12)
     --budget        claude 실행 한 번의 비용 상한(기본 20)
     --total-budget  이번 명령 전체의 상한. 닿으면 새 실행을 시작하지 않는다. 실행 중인 것은 끊지 않으므로 --budget만큼 넘을 수 있다
-    --json          stdout에는 JSON 이벤트만 쓴다. 형식은 docs/run-log/README.md "jira-auto-loop --json"
+    --json          stdout에는 JSON 이벤트만 쓴다. 형식은 docs/run-log/README.md "greenlight-auto-loop --json"
 
 통합 브랜치 feature/<부모 KEY>를 기본 브랜치에서 만든다. 하위작업은 여기서 시작하고, 검증을 통과하면 fast-forward로 합쳐진다.
 그사이 다른 작업이 먼저 합쳐졌으면 rebase하고 다시 검증한다. 모두 합쳐지면 기본 브랜치로 가는 draft PR을 만든다.
@@ -41,6 +41,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import greenlight_names as gln  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 RUNNER = HERE / "auto-claude.js"
 MAX_RETRY = 3       # 진행 없이 비용만 든 재시도, 수정 요청 재실행의 상한
@@ -56,7 +59,7 @@ def _load(name: str):
     return mod
 
 
-run, gate, cli, checks = _load("auto-run.py"), _load("sdlc-gate.py"), _load("jira-cli.py"), _load("verify-checks.py")
+run, gate, cli, checks = _load("auto-run.py"), _load("sdlc-gate.py"), _load("pms-cli.py"), _load("verify-checks.py")
 upd = run.upd
 
 
@@ -70,20 +73,11 @@ class Stop(Exception):
 
 # ---------------------------------------------------------------- 순서
 
-def parse_issue(raw: dict) -> dict:
-    f = raw.get("fields") or {}
-
-    def is_done(x: dict) -> bool:
-        return (((x.get("fields") or {}).get("status") or {}).get("statusCategory") or {}).get("key") == "done"
-
-    blockers = {}
-    for link in f.get("issuelinks") or []:
-        t, other = link.get("type") or {}, link.get("inwardIssue")
-        if other and (t.get("name") == "Blocks" or t.get("inward") == "is blocked by"):
-            blockers[other["key"]] = is_done(other)
-    level = next((x[5:] for x in f.get("labels") or [] if x in ("sdlc-L1", "sdlc-L2", "sdlc-L3")), None)
-    return {"key": raw["key"], "summary": f.get("summary") or "", "done": is_done(raw), "level": level,
-            "blockers": blockers, "nested": [s["key"] for s in f.get("subtasks") or [] if not is_done(s)]}
+def parse_issue(child: dict) -> dict:
+    """pms-cli.py `children`의 한 건 → 순서 계산에 쓰는 형식."""
+    level = next((x[5:] for x in child["labels"] if x in ("sdlc-L1", "sdlc-L2", "sdlc-L3")), None)
+    return {"key": child["key"], "summary": child["summary"], "done": child["done"], "level": level,
+            "blockers": {b["key"]: b["done"] for b in child["blockers"]}, "nested": [s["key"] for s in child["children"] if not s["done"]]}
 
 
 def plan(issues: list[dict]) -> tuple[list[dict], list[str]]:
@@ -96,7 +90,7 @@ def plan(issues: list[dict]) -> tuple[list[dict], list[str]]:
         if outside:
             errors.append(f"{i['key']}: 이 부모 밖의 끝나지 않은 작업에 막혀 있다 ({', '.join(outside)})")
         if not i["level"]:
-            errors.append(f"{i['key']}: 등급이 확정되지 않았다. 대화 세션에서 /jira-task start {i['key']}로 확정한다")
+            errors.append(f"{i['key']}: 등급이 확정되지 않았다. 대화 세션에서 /greenlight start {i['key']}로 확정한다")
         if i["nested"]:
             errors.append(f"{i['key']}: 끝나지 않은 하위작업이 있다 ({', '.join(i['nested'])}). 그 작업을 부모로 따로 실행한다")
     order, placed = [], set()
@@ -173,7 +167,7 @@ class Loop:
         self.root = Path(common).parent
         os.chdir(self.root)
         try:
-            agg = json.loads(upd.read_text(".jira-context.json"))
+            agg = json.loads(upd.read_text(str(gln.ctx("."))))
         except (OSError, ValueError):
             agg = {}
         self.known = {t.get("taskId"): t.get("worktreePath") for t in agg.get("tasks") or []}
@@ -205,19 +199,16 @@ class Loop:
         return self.sha(f"origin/{self.branch}")
 
     def load_issues(self) -> list[dict]:
-        fields = "summary,labels,issuelinks,subtasks"
-        found = cli.cmd_search(self.jira, [f"parent = {self.parent} ORDER BY priority DESC, created ASC"],
-                               {"limit": 200, "fields": fields, "raw": True})
-        return [parse_issue(i) for i in found]
+        return [parse_issue(i) for i in cli.cmd_children(self.jira, [self.parent], {})]
 
     def worktree(self, key: str, start: str, ctx: dict) -> Path:
         """worktree와 context를 만든다. 있으면 그대로 쓴다."""
         path = Path(self.known.get(key) or self.wt_base / key)
-        if (path / ".jira-context.json").is_file():
+        if gln.ctx(path).is_file():
             return path
         branch = f"feature/{key}"
         if path.exists():
-            raise Stop(f"{path}가 있지만 작업 기록(.jira-context.json)이 없다. 확인하고 정리한 뒤 다시 실행한다", 2, "error", "worktree_conflict")
+            raise Stop(f"{path}가 있지만 작업 기록(.greenlight-context.json)이 없다. 확인하고 정리한 뒤 다시 실행한다", 2, "error", "worktree_conflict")
         if self.sha(f"refs/heads/{branch}"):
             args = [path.as_posix(), branch]
         elif self.on_remote(branch):
@@ -229,7 +220,7 @@ class Loop:
         if p.returncode:
             raise Stop(f"{key}의 worktree를 만들지 못했다: {p.stderr.strip()[-300:]}")
         self.ignore(path)
-        file = str(path / ".jira-context.json")
+        file = str(gln.ctx(path))
         with upd.file_lock(upd.lock_file(file)):
             upd.write_ctx(file, {"taskId": key, "branch": branch, "worktreePath": path.as_posix(), "repoRoot": self.root.as_posix(),
                                  "completedSteps": [], "initializedAt": upd._now_utc_iso(), **ctx})
@@ -237,30 +228,25 @@ class Loop:
 
     def ignore(self, path: Path) -> None:
         """context가 커밋되지 않게 한다. 저장소의 .gitignore는 고치지 않는다."""
-        if run._gitp(path, "check-ignore", "-q", ".jira-context.json").returncode == 0:
-            return
-        exclude = Path(run._git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"))
-        exclude.parent.mkdir(parents=True, exist_ok=True)
-        with exclude.open("a", encoding="utf-8") as f:
-            f.write("\n.jira-context.json\n")
+        gln.keep_untracked(str(gln.ctx(path)))
 
     def ctx(self, key: str) -> dict:
-        return run.read_ctx(self.wt[key] / ".jira-context.json")
+        return run.read_ctx(gln.ctx(self.wt[key]))
 
     def merging(self, key: str) -> bool:
-        file = Path(self.known.get(key) or self.wt_base / key) / ".jira-context.json"
+        file = gln.ctx(Path(self.known.get(key) or self.wt_base / key))
         ctx = run.read_ctx(file) if file.is_file() else {}
         return bool(ctx.get("integrated")) and "done" not in ctx["completedSteps"]
 
     def patch(self, key: str, patch: dict, step: str = "-", status: str = "-", remove: list[str] | None = None) -> None:
-        file = self.wt[key] / ".jira-context.json"
+        file = gln.ctx(self.wt[key])
         for f in run.ctx_files(self.wt[key], self.ctx(key), file):
             upd.update_context(f, key, step, status, upd._now_utc_iso(), patch, remove)
 
     def prepare_parent(self) -> None:
         path = Path(self.known.get(self.parent) or self.wt_base / self.parent)
-        existed = (path / ".jira-context.json").is_file()
-        if existed and not run.read_ctx(path / ".jira-context.json").get("integration"):
+        existed = gln.ctx(path).is_file()
+        if existed and not run.read_ctx(gln.ctx(path)).get("integration"):
             raise Stop(f"{self.parent}는 이미 단일 작업으로 시작했다({path}). 하위작업 실행과 같이 쓸 수 없다", 2, "error", "worktree_conflict")
         if not existed and self.sha(f"refs/heads/{self.branch}"):
             raise Stop(f"{self.branch} 브랜치가 이미 있다. 통합 브랜치로 쓸 수 있는지 확인하고 정리한 뒤 다시 실행한다", 2, "error", "worktree_conflict")
@@ -287,9 +273,9 @@ class Loop:
         ctx = self.ctx(key)
         patch = {k: v for k, v in (("baseBranch", self.branch), ("landingBranch", self.base)) if ctx.get(k) != v}
         if not ctx.get("level"):
-            risks = risk_signals(cli._all_comments(self.jira, key))
+            risks = risk_signals(self.jira.pms.comments(self.jira, key))
             if risks is None:
-                raise Stop(f"{key}: 등급 라벨은 있는데 위험 신호를 적은 코멘트가 없다. Jira에 `## SDLC Level` 제목과 "
+                raise Stop(f"{key}: 등급 라벨은 있는데 위험 신호를 적은 코멘트가 없다. 이슈에 `## SDLC Level` 제목과 "
                            "`- 위험 신호: 없음`(있으면 번호) 줄이 든 코멘트를 남긴 뒤 다시 실행한다", 2, "error", "level_unconfirmed")
             patch.update(level=t["level"], riskSignals=risks)
         if patch:
@@ -303,9 +289,9 @@ class Loop:
         self.say(f"\n▶ {t['key']} 질문 모으기")
         exe = os.environ.get("CLAUDE_BIN") or "claude"
         cmd = [os.environ.get("NODE_BIN") or "node", exe] if exe.endswith(".js") else [shutil.which(exe) or exe]
-        cmd += ["-p", f"/jira-task refine {t['key']}", "--permission-mode", self.opt["permission_mode"], "--allowedTools", "Skill,Agent,Bash",
+        cmd += ["-p", f"/greenlight refine {t['key']}", "--permission-mode", self.opt["permission_mode"], "--allowedTools", "Skill,Agent,Bash",
                 "--output-format", "json", "--max-budget-usd", str(self.opt["budget"])]
-        env = {**os.environ, "JIRA_TASK_HEADLESS": "1", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
+        env = {**os.environ, **gln.HEADLESS_ENV, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
         self.child = subprocess.Popen(cmd, cwd=self.wt[t["key"]], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         out = self.child.communicate()[0]
         self.child = None
@@ -317,7 +303,7 @@ class Loop:
         if not self.ctx(t["key"]).get("refinedAt"):
             self.say("  ⚠ 질문을 모으지 못했다. 계획 단계에서 다시 묻는다")
         elif n:
-            self.say(f"  질문 {n}건을 Jira에 올렸다")
+            self.say(f"  질문 {n}건을 이슈에 올렸다")
 
     def begin_task(self, t: dict) -> None:
         """Jira 담당자·상태와 시작 기록. 등급은 이미 확정돼 있어 LLM이 필요 없다."""
@@ -325,7 +311,7 @@ class Loop:
         if "start" in self.ctx(key)["completedSteps"]:
             return
         if gate.prior_prs(key)["reopened"]:
-            raise TaskFailed("start", f"재오픈된 이슈다. 대화 세션에서 /jira-task start {key}로 원인을 기록한 뒤 다시 실행한다")
+            raise TaskFailed("start", f"재오픈된 이슈다. 대화 세션에서 /greenlight start {key}로 원인을 기록한 뒤 다시 실행한다")
         status = "-"
         try:
             cli.cmd_assign(self.jira, [key], {})
@@ -381,7 +367,7 @@ class Loop:
             raise Stop(f"전체 비용 상한(${self.opt['total_budget']})에 닿아 새 실행을 시작하지 않는다", 0, "waiting", "total_budget")
         self.say(f"\n━━ {key} {t['summary']} ({ctx['level']})")
         self.begin_task(t)
-        s = run.sync_base(key, root / ".jira-context.json", self.branch, None)
+        s = run.sync_base(key, gln.ctx(root), self.branch, None)
         if s["status"] == "already_running":
             self.wait(t, "time", s["reason"])
             return
@@ -523,7 +509,7 @@ class Loop:
     def answered(self, t: dict) -> bool:
         key = t["key"]
         try:
-            out = cli.cmd_answers(self.jira, ["pull", key], {"ctx": str(self.wt[key] / ".jira-context.json")})
+            out = cli.cmd_answers(self.jira, ["pull", key], {"ctx": str(gln.ctx(self.wt[key]))})
         except (cli.JiraError, SystemExit) as e:
             self.say(f"  ⚠ {key}의 답을 읽지 못했다: {e}")
             return False
@@ -612,7 +598,7 @@ class Loop:
         if command and checks.base_command(self.wt[self.parent], command[0]):
             todo.insert(0, f"- 이 PR이 AGENTS.md의 검사 명령을 바꾼다: `{command[0]}`")
         return "\n".join([
-            "## 작업", "", f"- 이슈: [{self.parent}]({self.jira.base}/browse/{self.parent})", f"- 하위작업 {len(tasks)}건을 의존 순서대로 합쳤다. 사람의 리뷰는 아직 받지 않았다.", "",
+            "## 작업", "", f"- 이슈: [{self.parent}]({self.jira.issue_url(self.parent)})", f"- 하위작업 {len(tasks)}건을 의존 순서대로 합쳤다. 사람의 리뷰는 아직 받지 않았다.", "",
             "## 변경 내용", "", "아래 PR을 순서대로 읽으면 작업 단위로 나눠 볼 수 있다.", "", *rows, "",
             "## 검증", "", f"- 통합 브랜치 전체 검사: {result}", "",
             "직접 확인할 것:", "", *(todo or ["- 없음"]), ""])
@@ -659,7 +645,7 @@ class Loop:
         self.summary = issue["summary"]
         issues = self.load_issues()
         if not issues:
-            raise Stop(f"{self.parent}에 하위작업이 없다. 단일 작업이면 jira-auto를 쓴다", 2, "error", "no_subtasks")
+            raise Stop(f"{self.parent}에 하위작업이 없다. 단일 작업이면 greenlight-auto를 쓴다", 2, "error", "no_subtasks")
         order, errors = plan(issues)
         if errors:
             raise Stop("시작할 수 없다:\n" + "\n".join(f"- {e}" for e in errors), 2, "error", "not_ready")
@@ -776,14 +762,14 @@ class Loop:
         left, ok = [], True
         for t in tasks:
             path = Path(self.known.get(t["key"]) or self.wt_base / t["key"])
-            i = run.read_ctx(path / ".jira-context.json").get("integrated") if (path / ".jira-context.json").is_file() else None
+            i = run.read_ctx(gln.ctx(path)).get("integrated") if gln.ctx(path).is_file() else None
             if not i or i["at"] > (pr.get("mergedAt") or ""):
                 left.append(t["key"])
                 continue
             self.wt[t["key"]] = path
             ok = self.complete(t, pr) and ok
         if left:
-            raise Stop(f"최종 PR이 이미 머지돼 통합 브랜치에 더 합칠 수 없다: {pr['url']}\n남은 하위작업은 jira-auto로 따로 실행한다: {', '.join(left)}", 1)
+            raise Stop(f"최종 PR이 이미 머지돼 통합 브랜치에 더 합칠 수 없다: {pr['url']}\n남은 하위작업은 greenlight-auto로 따로 실행한다: {', '.join(left)}", 1)
         return {"outcome": "done" if ok else "needs_human", "exitCode": 0 if ok else 1, "tasks": [], "prUrl": pr["url"]}
 
 
@@ -829,7 +815,7 @@ def main(argv: list[str]) -> int:
             s.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    os.environ["JIRA_TASK_HEADLESS"] = "1"
+    os.environ.update(gln.HEADLESS_ENV)
     loop = Loop("", {"json": "--json" in argv})
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:

@@ -4,7 +4,90 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-26
+
+### Fixed
+- Jira에서 `link Blocks A B`가 "A가 B를 막는다"가 아니라 반대로 저장됐다(0.59.0부터). `/greenlight create`가 만든 선후 관계도 뒤집혔을 수 있으니, 이미 만든 `Blocks` 링크는 Jira 화면에서 확인한다. Easy Redmine은 해당하지 않는다.
+- Easy Redmine을 쓰는데도 무인 실행의 안내가 "Jira 코멘트에 답합니다"라고 나왔다. 실행 결과와 오류 안내를 "이슈"로 바꿨다.
+- `init`이 worktree의 `.gitignore`를 고치고 커밋하지 않아, 첫 검증이 "커밋하지 않은 파일"로 실패하고 수정이 한 번 더 돌 수 있었다. 이제 이 컴퓨터의 `info/exclude`에 적는다.
+
 ### Changed
+- README의 준비물, 연결, 이슈 연계 설명을 Jira와 Easy Redmine에 모두 맞게 고쳤다. 사용자 매뉴얼과 자동 실행 가이드에도 새 이름, Easy Redmine 연결, API 키 저장 위치를 적었다.
+
+## [1.1.0] - 2026-12-24
+
+### Changed
+- API 키를 메인 레포의 `.greenlight-credentials.json`에 따로 저장한다(본인만 읽는 권한, git 제외). 에이전트가 작업 목록을 읽다가 키를 세션 기록에 남기는 일을 막기 위해서다. 주소·계정·프로젝트는 그대로 context 파일에 있다.
+- 예전 설정처럼 context 파일에 든 키도 계속 읽는다. `/greenlight init`·`loop`·`setup`과 `config set`이 키 파일로 옮기고, `pms-cli.py config split-key`로 바로 옮길 수 있다. 옮긴 뒤 1.1.0보다 낮은 버전으로 되돌리면 그 버전에서 키를 다시 등록해야 한다.
+
+## [1.0.1] - 2026-12-24
+
+### Changed
+- 플러그인을 옛 이름 `jira-integration`으로도 계속 업데이트하고 설치할 수 있다. 마켓플레이스에 `greenlight`와 `jira-integration`을 함께 올렸고 내용은 같다. 1.0.0의 `renames` 방식은 옛 이름으로 업데이트하면 "not found"로 실패해 뺐다. 둘 중 하나만 설치한다.
+- 셸 함수 `jira-auto`·`jira-auto-loop`는 옛 이름으로 설치했으면 바꾸지 않아도 된다.
+
+### Fixed
+- 설치 폴더에서 스크립트를 찾을 때 `greenlight`와 `jira-integration`을 모두 보고, 폴더 이름이 아니라 버전으로 최신을 고른다.
+
+## [1.0.0] - 2026-12-24
+
+### Changed
+- 플러그인 이름을 `jira-integration`에서 **greenlight**로 바꿨다. Jira만 다루지 않고, 에이전트가 이슈를 끝까지 진행하되 사람이 허락해야 다음으로 넘어간다는 뜻이다. 설치된 플러그인은 마켓플레이스를 업데이트하면 새 이름으로 바뀐다(`renames`, Claude Code 2.1.193 이상. 실제 설치본에서 바뀌는 것은 아직 확인하지 않았다). **1.0.1에서 바뀜**: `renames`를 빼고 옛 이름으로도 업데이트한다. 마켓플레이스와 저장소 이름은 그대로다.
+- 명령은 `/greenlight` 하나로 모았다(`setup`과 `dashboard` 포함). 새 이름: 스킬 `greenlight-*`, 파일 `.greenlight-context.json`·`.greenlight-epic.json`, 스크립트 `pms-cli.py`·`context-update.py`·`pms-attach.sh`, 환경 변수 `GREENLIGHT_HEADLESS`·`GREENLIGHT_GATE_BYPASS`·`GREENLIGHT_GUARD_LOG`.
+- 옛 이름은 모두 계속 동작한다: `/jira`, `/jira-task`, `$jira-task-*`, `.jira-context.json`, `.jira-epic.json`, `jira-cli.py`, `jira-context-update.py`, `jira-attach.sh`, `JIRA_TASK_HEADLESS`, `JIRA_PHASE_GATE_BYPASS`, `JIRA_GUARD_LOG`, `~/.claude/jira-integration/`. 옛 이름의 파일이 있으면 옮기지 않고 그 파일을 계속 쓴다. 승인 차단과 단계 검사는 옛 이름과 새 이름을 모두 본다.
+- 셸 함수 `jira-auto`·`jira-auto-loop`는 옛 설치 경로를 가리키므로 README의 새 함수로 바꿔야 한다(**1.0.1에서 바뀜**: 옛 이름으로 설치했으면 그대로 쓴다). 옛 명령 이름을 계속 쓰는 방법도 README에 있다.
+
+### Added
+- 옛 이름의 context 파일이 있는 폴더에 새 이름으로 또 만들려 하면 훅이 막는다. 새 context 파일이 무시 목록에 없으면 이 컴퓨터의 `info/exclude`에 적어 자격증명이 커밋되지 않게 한다.
+- `context-update.py --show <파일>`: 접속 정보를 뺀 context를 출력한다. `status`와 `loop`가 메인 레포의 context를 통째로 읽어 API 키가 세션 기록에 남을 수 있었다. `init`과 `loop`가 큐를 직접 고칠 때는 아직 파일을 읽는다.
+
+## [0.106.0] - 2026-12-24
+
+### Added
+- (experimental) `/jira-task` 스킬을 Easy Redmine 이슈에도 쓸 수 있다. `/jira setup`에서 Easy Redmine을 고르면 연결, 기본 프로젝트, 유형·우선순위·상태 이름 대응까지 정한다. L1 일감 한 건을 start부터 무인 실행, PR 머지, done까지 끝냈다. L2·L3 일감과 `create`·`init`·`report`·`pr` 스킬은 아직 실행해 보지 않았다. 대시보드는 Jira만 지원한다.
+- `jira-cli.py transition <KEY> @progress|@review|@done`: 상태 이름을 몰라도 역할로 옮긴다. 이미 그 상태면 그대로 둔다.
+- `jira-cli.py url <KEY>`, `find`·`active-sprints`의 `--project`, Easy Redmine용 `config project|options|map`.
+
+### Changed
+- 스킬이 JQL 대신 `find`·`children`·`active-sprints`를 쓴다. "미완료"는 상태 이름(Done, Closed)이 아니라 완료 분류로 판단한다.
+- 태그를 저장하지 않는 Easy Redmine에서는 마지막 `## SDLC Level` 코멘트의 등급을 라벨로 읽는다.
+- Easy Redmine으로 정한 레포에서는 대시보드가 남아 있는 Jira 자격증명이나 환경 변수를 쓰지 않는다.
+
+## [0.105.0] - 2026-12-24
+
+### Added
+- (experimental) `jira-cli.py`로 Easy Redmine에 쓸 수 있다: `create`·`update`·`comment`·`transition`·`assign`·`link`·`epic-link`·`attach`. 서버가 저장하지 않은 필드도 성공으로 답하는 일이 있어, 쓴 뒤 다시 읽어 다르면 오류나 `warnings`로 알린다. 태그를 저장하지 않는 인스턴스에서는 라벨을 기록하지 못한다. 유형과 우선순위 이름은 `easyredmine` 블록의 `trackers`·`priorities`로 바꿔 쓸 수 있다. `/jira-task` 스킬은 아직 Jira 기준이다.
+
+### Changed
+- `epicTracker` 설정 대신 `trackers`(예: `{"Epic": "일감"}`)를 쓴다.
+
+### Fixed
+- `guard-approval.js`가 HTML 본문의 `<p>` 등 태그 바로 뒤에 쓴 답·위임·수정 요청 줄을 막지 못했다.
+
+## [0.104.1] - 2026-12-23
+
+### Fixed
+- Easy Redmine 조회를 실제 인스턴스에서 확인하고 다른 점을 고쳤다. 줄을 나누는 태그 없이 링크만 든 코멘트에서도 줄을 구분하고, 서버가 `http://`로 준 이슈·첨부 주소를 설정한 `https://` 주소로 읽는다.
+- Easy Redmine에서 볼 권한이 없는 하위작업이 있으면 `children`이 이유 없이 403으로 끝났다. 이제 어느 이슈인지 알린다.
+- 기간이 지났는데 닫지 않은 신형 스프린트는 안내하지 않는다.
+
+## [0.104.0] - 2026-12-23
+
+### Added
+- (experimental) `jira-cli.py`가 Easy Redmine을 조회할 수 있다. `config set --pms easyredmine <url> <apiKey|-|@파일> [project]`로 연결하면 `get`·`find`·`children`·`transitions`·`whoami`·`projects`·`download`와 답·수정 요청 읽기가 `RM-1234` 키로 동작한다. 코멘트 쓰기와 상태 변경 등은 아직 지원하지 않고 오류로 끝난다. 스킬도 아직 Jira 기준이다. API 문서를 본뜬 가짜 응답으로만 확인했고 실제 Easy Redmine에 요청한 기록은 없다.
+- `jira-cli.py active-sprints`: 보드를 고르지 않고 기본 프로젝트의 진행 중인 스프린트를 찾는다.
+- `AGENTS.md` 승인자 표에 `(easyredmine: <사용자 ID>)`를 적을 수 있다.
+
+### Fixed
+- 서버가 JSON이 아닌 응답(로그인 화면 등)을 주면 `jira-cli.py`가 Python 오류를 그대로 출력했다. 이제 주소를 확인하라고 알린다.
+
+## [0.103.0] - 2026-12-23
+
+### Added
+- `jira-cli.py`에 `find`(JQL 없이 `--mine --open --parent --type --text --sprint` 조건으로 검색)와 `children`(하위작업의 완료 여부·선행 작업·라벨)을 더했다.
+
+### Changed
+- Easy Redmine 등 다른 PMS를 붙일 수 있게 Jira 전용 코드(REST 경로, 응답 해석, 본문 변환)를 `scripts/pms/jira.py`로 나눴다. 아직 Jira만 지원하고, 기존 명령의 사용법과 출력은 그대로다.
 - README와 매뉴얼의 준비물에 `python3` 명령이 필요하다고 적고, Windows용 `jira-auto-loop` 함수도 `python3`를 부르게 맞췄다. 전에는 `python --version`만 확인해 `python3`가 없는 PC를 걸러내지 못했다.
 - README와 매뉴얼에 `jira-auto`·`jira-auto-loop`의 기본 출력이 텍스트라는 것과, `--json`에서 JSON만 보거나 파일로 저장하는 명령을 적었다.
 

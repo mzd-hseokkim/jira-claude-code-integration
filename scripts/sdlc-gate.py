@@ -14,7 +14,7 @@ Usage (작업 worktree에서 실행):
                                                 intent 미결 질문마다 spec "결정 사항"의 결정 기록도 본다
 
 수정 요청 형식 (PR 코멘트, 리뷰 본문, 코드 줄에 단 코멘트):
-    FIX <고칠 것>          Jira 이슈 코멘트에 남긴 것도 같이 센다(jira-cli.py `fixes pull`). 빈 줄이나 다음 FIX 전까지가 한 건이다. 작업 담당자(지금 gh 계정·PR 작성자), 승인자 표, CODEOWNERS의 계정만 인정한다.
+    FIX <고칠 것>          Jira 이슈 코멘트에 남긴 것도 같이 센다(pms-cli.py `fixes pull`). 빈 줄이나 다음 FIX 전까지가 한 건이다. 작업 담당자(지금 gh 계정·PR 작성자), 승인자 표, CODEOWNERS의 계정만 인정한다.
                            auto-run.py가 구현이 끝난 작업에서 읽어 수정 단계로 넘기고 답글을 단다
 
 승인 코멘트 형식 (PR 코멘트나 리뷰 본문의 한 줄):
@@ -49,7 +49,7 @@ check 판정 — 아래를 모두 만족하는 코멘트가 하나라도 있으�
     작성자와 고른 선택지를 대조한다. spec "결정 사항"의 Jira 코멘트 URL도 있는지와 작성자를 본다. 어긋나면 exit 1.
 
 --risk는 위험 신호를 더할 때만 쓴다. context에 riskSignals가 있으면 항상 위험 신호가 있는 것으로 본다.
---level / --risk를 생략하면 worktree-local .jira-context.json의 level / riskSignals를 쓴다.
+--level / --risk를 생략하면 worktree-local .greenlight-context.json의 level / riskSignals를 쓴다.
 
 PR 선택 (check·pr-state): 브랜치의 PR 중 context `supersededPrs`(재오픈 전 PR 번호)를 빼고
 열린 PR, 없으면 가장 최근 PR. 재오픈된 이슈가 머지된 옛 PR의 승인·머지 상태를 물려받지 않게 한다.
@@ -65,15 +65,19 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import greenlight_names as gln  # noqa: E402
+
 ARTIFACTS = ("intent", "spec", "plan")
 
-# 코멘트 작성 경로(jira-cli.py comment, hooks/scripts/guard-approval.js)도 같은 패턴으로 막는다.
+# 코멘트 작성 경로(pms-cli.py comment, hooks/scripts/guard-approval.js)도 같은 패턴으로 막는다.
 # SHA가 붙어야 유효한 승인이라, 승인 요청 코멘트의 "APPROVE plan <SHA>" 안내는 걸리지 않는다.
 APPROVAL_RE = re.compile(r"^[ \t>*_`]*APPROVE[ \t]+(intent|spec|plan)[ \t]+([0-9a-fA-F]{7,40})\b", re.I | re.M)
 
@@ -147,7 +151,7 @@ def _repo_root() -> Path:
 # ---------------------------------------------------------------- 입력 읽기
 
 def load_context(root: Path) -> dict:
-    f = root / ".jira-context.json"
+    f = gln.ctx(root)
     try:
         return json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -155,7 +159,7 @@ def load_context(root: Path) -> dict:
 
 
 def landing_branch(ctx: dict) -> str:
-    """승인자를 읽고 머지를 판정하는 브랜치. jira-auto-loop의 하위작업은 baseBranch가 통합 브랜치라 기본 브랜치를 따로 적는다."""
+    """승인자를 읽고 머지를 판정하는 브랜치. greenlight-auto-loop의 하위작업은 baseBranch가 통합 브랜치라 기본 브랜치를 따로 적는다."""
     return ctx.get("landingBranch") or ctx.get("baseBranch") or "main"
 
 
@@ -187,9 +191,9 @@ def parse_approver_table(agents_md: str) -> dict[str, list[str]]:
     return table
 
 
-# 승인자 표 칸의 Jira 계정 병기: `@gh-login (jira: <accountId 또는 email>)` (v0.92.0)
-JIRA_ID_RE = re.compile(r"\(\s*jira:\s*([^\s)]+)\s*\)", re.I)
-_LOGIN_JIRA_RE = re.compile(r"@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\s*\(\s*jira:\s*([^\s)]+)\s*\)", re.I)
+# 승인자 표 칸의 Jira 계정 병기: `@gh-login (jira: <accountId 또는 email>)` (v0.92.0). Easy Redmine은 `(easyredmine: <사용자 ID>)`
+JIRA_ID_RE = re.compile(r"\(\s*(?:jira|easyredmine):\s*([^\s)]+)\s*\)", re.I)
+_LOGIN_JIRA_RE = re.compile(r"@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\s*\(\s*(?:jira|easyredmine):\s*([^\s)]+)\s*\)", re.I)
 
 
 def parse_approver_jira(agents_md: str) -> list[dict]:
@@ -263,33 +267,26 @@ def fetch_pr(branch: str, superseded: list[int] | None = None) -> dict | None:
 
 # ---------------------------------------------------------------- Jira 코멘트 (답의 출처 확인)
 
-JIRA_COMMENT_RE = re.compile(r"^(https?://[^/\s]+(?:/[^?\s]*)?)/browse/([A-Z][A-Z0-9_]*-\d+)\?(?:[^#\s]*&)?focusedCommentId=(\d+)")
-
-
 def _jira_cli():
-    spec = importlib.util.spec_from_file_location("jira_cli", Path(__file__).resolve().parent / "jira-cli.py")
+    spec = importlib.util.spec_from_file_location("jira_cli", Path(__file__).resolve().parent / "pms-cli.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 def jira_comment(url: str) -> dict | None:
-    """Jira 코멘트 URL → 코멘트. 없으면 None. 이 프로젝트의 Jira가 아니거나 읽지 못하면 GateError."""
-    m = JIRA_COMMENT_RE.match(url)
-    if not m:
-        raise GateError(f"Jira 코멘트 URL이 아니다: {url}")
+    """Jira 코멘트 URL → 코멘트(형식은 pms/jira.py). 없으면 None. 이 프로젝트의 Jira가 아니거나 읽지 못하면 GateError."""
     cli = _jira_cli()
     try:
-        client = cli.Client(cli.load_credentials())
-        if client.base != m.group(1):
-            raise GateError(f"{url}은 설정된 Jira({client.base})의 주소가 아니다")
-        return client.request("GET", f"/rest/api/2/issue/{m.group(2)}/comment/{m.group(3)}")
+        return cli.comment_by_url(cli.Client(cli.load_credentials()), url)
+    except ValueError as e:
+        raise GateError(str(e))
     except cli.JiraError as e:
         if e.code == 404:
             return None
-        raise GateError(f"Jira 코멘트를 읽지 못했다: {url} ({e})")
+        raise GateError(f"이슈 코멘트를 읽지 못했다: {url} ({e})")
     except SystemExit as e:
-        raise GateError(f"Jira 코멘트를 읽지 못했다: {url} ({e})")
+        raise GateError(f"이슈 코멘트를 읽지 못했다: {url} ({e})")
 
 
 def worker_accounts() -> list[dict]:
@@ -298,13 +295,12 @@ def worker_accounts() -> list[dict]:
     try:
         return cli.worker_accounts(cli.Client(cli.load_credentials()), current_login())
     except (cli.JiraError, SystemExit) as e:
-        raise GateError(f"Jira 계정을 확인하지 못했다 ({e})")
+        raise GateError(f"이슈 트래커 계정을 확인하지 못했다 ({e})")
 
 
 def jira_login(comment: dict, agents_md: str) -> str | None:
     """코멘트 작성자의 gh login. 승인자 표에서 찾고, 없으면 작업 담당자 본인인지 본다."""
-    author = comment.get("author") or {}
-    ids = {str(author.get(k) or "").lower() for k in ("accountId", "emailAddress")} - {""}
+    ids = comment["author"]["ids"]
     found = next((x["login"] for x in parse_approver_jira(agents_md) if x["jira"] in ids), None)
     return found or next((x["login"] for x in worker_accounts() if x["jira"] in ids), None)
 
@@ -317,15 +313,15 @@ def answer_errors(ctx: dict, agents_md: str) -> list[str]:
         if a.get("source") not in ("jira", "delegated"):
             continue
         qid, url = q.get("id"), str(a.get("url") or "")
-        comment = jira_comment(url) if JIRA_COMMENT_RE.match(url) else None
+        comment = jira_comment(url) if _jira_cli().is_comment_url(url) else None
         if comment is None:
-            errors.append(f"{qid}의 답 코멘트가 Jira에 없다: {url or '(URL 없음)'}")
+            errors.append(f"{qid}의 답 코멘트가 이슈에 없다: {url or '(URL 없음)'}")
             continue
         login = jira_login(comment, agents_md)
         if login is None or login != a.get("by"):
             errors.append(f"{qid}의 답 {url}의 작성자가 @{a.get('by')}이 아니다")
             continue
-        answers, delegated, _ = _jira_cli().parse_answers(comment.get("body") or "")
+        answers, delegated, _ = _jira_cli().parse_answers(comment["body"])
         labels = [o.get("label") for o in q.get("options") or []]
         if a["source"] == "delegated":
             same = delegated and labels[:1] == [a.get("choice")] and q.get("class") == "defaultable"
@@ -406,7 +402,7 @@ def _entries(pr: dict) -> list[dict]:
 
 
 FIX_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?\**FIX\**(?:[ \t]*:|[ \t])[ \t]*(\S.*)$")
-FIX_DONE = "<!-- jira-task:fix-done -->"
+FIX_DONE = "<!-- greenlight:fix-done -->"
 
 
 def parse_fixes(body: str) -> list[str]:
@@ -495,13 +491,13 @@ def decision_errors(spec_text: str, pr: dict, agents_md: str = "") -> tuple[list
         if not d:
             continue
         login, url = d.group(1).lower(), d.group(2)
-        if JIRA_COMMENT_RE.match(url):
+        if _jira_cli().is_comment_url(url):
             comment = jira_comment(url)
             author = jira_login(comment, agents_md) if comment else None
             if comment is None:
-                errors.append(f"결정 기록 {url}이 Jira에 없다")
+                errors.append(f"결정 기록 {url}이 이슈에 없다")
             elif author is None:
-                errors.append(f"결정 기록 {url}의 작성자가 작업 담당자도, AGENTS.md 승인자 표에 Jira 계정이 적힌 사람도 아니다")
+                errors.append(f"결정 기록 {url}의 작성자가 작업 담당자도, AGENTS.md 승인자 표에 이슈 트래커 계정이 적힌 사람도 아니다")
             elif author != login:
                 errors.append(f"결정 기록 {url}의 작성자는 @{author}인데 @{login}으로 적혀 있다")
             continue
@@ -533,7 +529,7 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
     if (pr.get("state") or "").upper() != "OPEN":
         # 머지·닫힌 PR의 승인은 끝난 작업의 것이다. supersededPrs가 없는 재오픈(start를 거치지 않음)도 여기서 막힌다.
         raise GateError(f"열린 PR이 없다 — #{pr.get('number')}은 {(pr.get('state') or '').lower()} 상태다. "
-                        f"재오픈된 이슈면 /jira-task start {key}로 재오픈 모드를 거친다")
+                        f"재오픈된 이슈면 /greenlight start {key}로 재오픈 모드를 거친다")
     pr_author = ((pr.get("author") or {}).get("login") or "").lower()
 
     agents_md, warnings = base_agents(root, ctx)
@@ -576,7 +572,7 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
             return 1, {"ok": False, "artifact": artifact, "level": level, "pr": pr.get("url"),
                        "allowed": sorted(allowed), "files": files, "rejected": rejected,
                        "openQuestions": open_q, "uncommitted": uncommitted, "warnings": warnings,
-                       "howto": "답 없는 질문에 답하고 산출물을 커밋한다 (/jira-task approach)"}
+                       "howto": "답 없는 질문에 답하고 산출물을 커밋한다 (/greenlight approach)"}
         sha = _git(["log", "-1", "--format=%h", "--", *files]).stdout.strip()
         return 0, {"ok": True, "mode": "self", "artifact": artifact, "level": level, "approver": me,
                    "sha": sha, "at": None, "url": pr.get("url"), "files": files, "warnings": warnings}
@@ -586,10 +582,10 @@ def check(key: str, artifact: str, level: str | None, risk: bool | None) -> tupl
 
 
 def jira_fix_count(root: Path, key: str) -> int:
-    """Jira 코멘트에 남은 수정 요청 수 (형식·인정 범위는 jira-cli.py `fixes pull`). 읽지 못하면 0 — 실행할 때 auto-run.py가 다시 읽고 실패를 알린다."""
+    """Jira 코멘트에 남은 수정 요청 수 (형식·인정 범위는 pms-cli.py `fixes pull`). 읽지 못하면 0 — 실행할 때 auto-run.py가 다시 읽고 실패를 알린다."""
     cli = _jira_cli()
     try:
-        out = cli.cmd_fixes(cli.Client(cli.load_credentials()), ["pull", key], {"ctx": str(root / ".jira-context.json")})
+        out = cli.cmd_fixes(cli.Client(cli.load_credentials()), ["pull", key], {"ctx": str(gln.ctx(root))})
     except (SystemExit, Exception):
         return 0
     return sum(len(f["items"]) for f in out["fixes"])

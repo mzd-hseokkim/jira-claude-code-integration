@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# append-review-log-wrapper.sh — jira-task-verify Step 4.7 wrapper
+# append-review-log-wrapper.sh — greenlight-verify Step 4.7 wrapper
 #
 # Wraps scripts/append-review-log.py with:
-#   - reviewerVersion 산출 (jira-task-verify/SKILL.md sha256 prefix 12자)
+#   - reviewerVersion 산출 (greenlight-verify/SKILL.md sha256 prefix 12자)
 #   - SUBAGENT_RESULT_JSON 환경변수 → tmpfile (multi-line/quote 안전)
 #   - cleanup
 #
@@ -24,7 +24,7 @@ LOG_DIR="${2:-${MAIN_ROOT:-.}/docs/review-log}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && (pwd -W 2>/dev/null || pwd))"
 
 # reviewerVersion은 플러그인 쪽 verify SKILL.md 기준 (사용자 레포에는 이 파일이 없다)
-REVIEW_SKILL="$SCRIPT_DIR/../skills/jira-task-verify/SKILL.md"
+REVIEW_SKILL="$SCRIPT_DIR/../skills/greenlight-verify/SKILL.md"
 if [ -f "$REVIEW_SKILL" ]; then
     REVIEWER_VERSION=$( (sha256sum "$REVIEW_SKILL" 2>/dev/null || shasum -a 256 "$REVIEW_SKILL" 2>/dev/null) | cut -c1-12)
 fi

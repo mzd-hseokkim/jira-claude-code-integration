@@ -1,5 +1,5 @@
 {
-  "name": "jira-claude-code-integration",
+  "name": "greenlight",
   "private": true,
   "scripts": {
     "test:unit": "node --test hooks/scripts/phase-gate.test.js hooks/scripts/guards.test.js tests/auto-codex.test.js tests/auto-claude.test.js tests/auto-workflow.test.js tests/version-sync.test.js",

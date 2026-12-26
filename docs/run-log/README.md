@@ -1,6 +1,6 @@
 # Run Log Schema & Directory Convention
 
-`docs/run-log/` 디렉터리는 `/jira-task auto`, `/jira-task loop` 실행 결과를 `scripts/append-run-log.py`가 append하는 로그를 저장한다.
+`docs/run-log/` 디렉터리는 `/greenlight auto`, `/greenlight loop` 실행 결과를 `scripts/append-run-log.py`가 append하는 로그를 저장한다.
 
 ---
 
@@ -65,15 +65,15 @@ docs/run-log/
 
 ### 외부 실행기 계약
 
-외부 실행기(예: flightdeck 실행기, 플러그인의 `scripts/auto-claude.js`)가 `claude -p "/jira-task auto <KEY>"`로 돌릴 때 플러그인이 지키는 약속이다.
+외부 실행기(예: flightdeck 실행기, 플러그인의 `scripts/auto-claude.js`)가 `claude -p "/greenlight auto <KEY>"`로 돌릴 때 플러그인이 지키는 약속이다.
 
 | 항목 | 약속 |
 |---|---|
-| 묻지 않기 | 환경 변수 `JIRA_TASK_HEADLESS=1`이면 auto는 `AskUserQuestion`을 부르지 않는다. 등급이 없으면 `level_unconfirmed`로 반환한다. 사람이 답할 질문은 Jira 코멘트 `## Questions Pending`으로 남긴다 |
+| 묻지 않기 | 환경 변수 `GREENLIGHT_HEADLESS=1`이면 auto는 `AskUserQuestion`을 부르지 않는다. 등급이 없으면 `level_unconfirmed`로 반환한다. 사람이 답할 질문은 Jira 코멘트 `## Questions Pending`으로 남긴다 |
 | 결과 | 실행마다 이 파일의 한 줄. 최소 필드: `schemaVersion`, `status`, `awaitingKind`, `stoppedAt`, `questions`, `prUrl`, `completedSteps`. 비용은 실행기가 `claude -p --output-format json` 결과의 `total_cost_usd`로 얻는다 |
 | 고정비 | 답 없는 질문이 있으면 sub-agent를 띄우기 전에 `awaiting_answers`로 끝난다(`auto-run.py begin`) |
 | 중복 실행 | 같은 worktree에서 이미 돌고 있으면 `already_running`으로 끝난다. 죽은 실행의 잠금은 다음 실행이 회수한다. 실행한 프로세스를 알 수 없는 환경이면 2시간 동안 변화가 없을 때 회수한다 |
-| 재개 신호 — 답 | `python3 scripts/jira-cli.py answers pull <KEY> --ctx <worktree>/.jira-context.json` 출력의 `all_answered`가 `true` |
+| 재개 신호 — 답 | `python3 scripts/pms-cli.py answers pull <KEY> --ctx <worktree>/.greenlight-context.json` 출력의 `all_answered`가 `true` |
 | 재개 신호 — 승인 | worktree에서 `python3 scripts/sdlc-gate.py check <KEY> <intent\|spec\|plan>`의 exit code 0. L2의 `spec·plan`은 `plan`만 확인한다 |
 | 재개 신호 — 수정 요청 | worktree에서 `python3 scripts/sdlc-gate.py pr-state <KEY>` 출력의 `fixRequests`가 1 이상 (Jira 이슈 코멘트와 PR의 `FIX`를 합친 수) |
 | 재개 | 같은 명령을 다시 실행한다. 멈춘 단계부터 이어 간다 |
@@ -91,7 +91,7 @@ docs/run-log/
 | `handed_over` | 검증 미통과 질문에 작업 담당자가 직접 보겠다고 답했다. 자동 재시도하지 않는다. 사람이 고쳐 커밋하거나 `FIX`를 남긴 뒤 다시 실행하면 이어 간다 |
 | 그 밖의 `aborted` | 사람 확인. 자동 재시도하지 않는다 |
 
-### jira-auto --json
+### greenlight-auto --json
 
 `auto-claude.js <KEY> --json`은 stdout에 JSON 이벤트를 한 줄에 하나씩 쓴다. 사람이 읽는 출력은 stderr로 나간다. 필드를 빼거나 뜻을 바꾸면 이벤트의 `schemaVersion`을 올린다(run-log의 `schemaVersion`과 별개, 현재 `1`). 필드와 이벤트 종류는 버전을 올리지 않고 더할 수 있으므로 모르는 것은 무시한다.
 
@@ -121,9 +121,9 @@ docs/run-log/
 
 판정에는 `outcome`을 쓴다. exit code는 `done`과 `waiting`이 둘 다 0이다. `finished` 없이 stdout이 끝나면 실행기가 강제로 종료된 것이다.
 
-### jira-auto-loop --json
+### greenlight-auto-loop --json
 
-`auto-loop.py <부모 KEY> --json`(experimental)도 stdout에 이벤트를 한 줄에 하나씩 쓴다. 모든 이벤트에 `parentId`가 있다. 하위작업을 실행하는 동안 나온 `jira-auto` 이벤트는 `taskId`가 하위작업인 채로 그대로 나오고, 그 `finished`만 `task_finished`로 바뀐다. `finished`는 마지막에 한 번만 나온다.
+`auto-loop.py <부모 KEY> --json`(experimental)도 stdout에 이벤트를 한 줄에 하나씩 쓴다. 모든 이벤트에 `parentId`가 있다. 하위작업을 실행하는 동안 나온 `greenlight-auto` 이벤트는 `taskId`가 하위작업인 채로 그대로 나오고, 그 `finished`만 `task_finished`로 바뀐다. `finished`는 마지막에 한 번만 나온다.
 
 | `type` | 언제 | 필드 |
 |---|---|---|
@@ -137,7 +137,7 @@ docs/run-log/
 
 ### `stageDurationsSec` 계산 규칙
 
-`ctx`(worktree-local `.jira-context.json`)의 `<step>At` 타임스탬프를 단계 순서(`init → start → approach → impl → test → review`)로 인접 차분한다.
+`ctx`(worktree-local `.greenlight-context.json`)의 `<step>At` 타임스탬프를 단계 순서(`init → start → approach → impl → test → review`)로 인접 차분한다.
 
 - 누락된 단계는 건너뛰고, 그 다음 단계는 마지막으로 확보한 타임스탬프를 기준으로 차분한다.
 - 구버전/인라인 패치 폴백 필드 `startedAt`(로컬 시각일 수 있어 신뢰도 낮음)이 쓰인 경우 `queueWaitSec`는 `null`로 기록하고 기준 시각으로도 사용하지 않는다.

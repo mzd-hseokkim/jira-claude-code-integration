@@ -12,9 +12,9 @@ begin: 실행 잠금을 잡고 Jira 답을 반영한 뒤 실행할 수 있는지
     {ready: true, token, args, notes}      그대로 실행한다. args는 auto.workflow.js의 입력, token은 end에 넘긴다
     {ready: false, ask: [질문], notes}     이 세션에서 답할 질문이 있다. 답을 기록하고 begin을 다시 부른다
     {ready: false, result, open, notes, runLog}   실행하지 않는다. run-log까지 남겼으므로 result만 보여 준다
-    --no-ask 또는 JIRA_TASK_HEADLESS=1이면 ask를 돌려주지 않는다.
+    --no-ask 또는 GREENLIGHT_HEADLESS=1이면 ask를 돌려주지 않는다.
     --fix는 context `pendingFix`에 남아, 중간에 멈춰도 다음 begin이 수정부터 이어 간다.
-    구현이 끝난 작업이면 Jira와 PR의 `FIX <고칠 것>` 코멘트도 읽어 같은 길로 넘긴다(형식·인정 범위는 jira-cli.py, sdlc-gate.py).
+    구현이 끝난 작업이면 Jira와 PR의 `FIX <고칠 것>` 코멘트도 읽어 같은 길로 넘긴다(형식·인정 범위는 pms-cli.py, sdlc-gate.py).
     처리한 요청에는 end가 답글을 달고 context `prFixes`에 남긴다. PR을 읽지 못하면 실행하지 않는다(retryable).
 
 end: 테스트 이견(test_dispute)과 결정 요청(awaiting_decision), 검증 미통과로 끝난 결과(scope_shortfall·fix_exhausted·fix_unconverged),
@@ -44,6 +44,9 @@ import sys
 import time
 import uuid
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import greenlight_names as gln  # noqa: E402
 
 STALE_SEC = 2 * 60 * 60
 STAGES = ("start", "approach", "test-write", "impl", "verify", "verify-fix")
@@ -87,7 +90,7 @@ def _load(name: str):
     return mod
 
 
-upd = _load("jira-context-update.py")
+upd = _load("context-update.py")
 
 
 def _git(root: Path, *args: str) -> str:
@@ -99,7 +102,7 @@ def _git(root: Path, *args: str) -> str:
 
 
 def headless() -> bool:
-    return os.environ.get("JIRA_TASK_HEADLESS") == "1"
+    return gln.headless()
 
 
 def read_ctx(path: Path) -> dict:
@@ -130,7 +133,7 @@ def repo_root(root: Path, ctx: dict) -> Path | None:
 
 def ctx_files(root: Path, ctx: dict, ctx_file: Path) -> list[str]:
     main = repo_root(root, ctx)
-    agg = main / ".jira-context.json" if main else None
+    agg = gln.ctx(main) if main else None
     out = [ctx_file]
     if agg and agg.is_file() and agg.resolve() != ctx_file.resolve():
         out.append(agg)
@@ -141,7 +144,7 @@ def ctx_files(root: Path, ctx: dict, ctx_file: Path) -> list[str]:
 
 def lock_path(root: Path) -> Path:
     git_dir = _git(root, "rev-parse", "--absolute-git-dir")
-    return Path(git_dir) / "jira-auto.lock" if git_dir else root / ".jira-auto.lock"
+    return Path(git_dir) / "jira-auto.lock" if git_dir else root / ".jira-auto.lock"   # 옛 버전과 동시에 돌지 않게 이름을 유지한다
 
 
 def pid_alive(pid: int) -> bool:
@@ -228,18 +231,18 @@ def publish(key: str, ctx_file: Path, root: Path, notes: list[str]) -> None:
                                    questions=[{"id": i, "via": "jira"} for i in others])
             if not others and not any(q.get("via") == "jira" for q in todo):
                 return
-        cli = _load("jira-cli.py")
+        cli = _load("pms-cli.py")
         cli.cmd_answers(cli.Client(cli.load_credentials()), ["ask", key], {"ctx": str(ctx_file), "all": everyone})
     except (SystemExit, Exception) as e:   # 질문은 context에 남아 있다. 다음 실행이 다시 올린다
-        notes.append(f"Jira에 질문을 올리지 못했다: {e}")
+        notes.append(f"이슈에 질문을 올리지 못했다: {e}")
 
 
 def pull(key: str, ctx_file: Path, notes: list[str]) -> None:
     try:
-        cli = _load("jira-cli.py")
+        cli = _load("pms-cli.py")
         out = cli.cmd_answers(cli.Client(cli.load_credentials()), ["pull", key], {"ctx": str(ctx_file)})
     except (SystemExit, Exception) as e:
-        notes.append(f"Jira 답을 반영하지 못했다: {e}")
+        notes.append(f"이슈의 답을 반영하지 못했다: {e}")
         return
     notes += [f"반영하지 않은 답: {i['reason']}" + (f" ({i['url']})" if i.get("url") else "") for i in out["ignored"]]
 
@@ -269,7 +272,7 @@ def apply_rulings(key: str, files: list[str], ctx: dict) -> None:
                 extra = {"fixAttempts": None, "handedOver": None, **({"pendingFix": {"items": items, "requestedAt": ts}} if items else {})}
         if q["artifact"] == "test-dispute" and a["choice"] == first:
             remove = ["test-write", "impl", "verify"]
-            # 다시 도는 test-write가 무엇을 고칠지 알고, 고치지 않으면 기록되지 않게 한다 (jira-context-update.py)
+            # 다시 도는 test-write가 무엇을 고칠지 알고, 고치지 않으면 기록되지 않게 한다 (context-update.py)
             items = [*((ctx.get("pendingTestDispute") or {}).get("items") or []), q["text"]]
             # 기준은 이견이 올라온 때의 커밋이다. 답하기 전에 사람이 직접 고쳐 둔 커밋도 고친 것으로 센다
             root = Path(files[0]).parent
@@ -360,7 +363,7 @@ def _pr(gate, ctx: dict, key: str) -> dict | None:
 
 
 def jira_fixes(key: str, ctx_file: Path, notes: list[str]) -> list[dict]:
-    cli = _load("jira-cli.py")
+    cli = _load("pms-cli.py")
     try:
         client = cli.Client(cli.load_credentials())
     except SystemExit:   # Jira 설정이 없는 저장소 — 읽을 요청도 없다
@@ -424,9 +427,9 @@ def settle_fixes(key: str, ctx_file: Path, root: Path, status: str | None, notes
                 else "코드를 바꾸지 않고 끝났습니다. 원하는 결과가 아니면 새 코멘트에 `FIX`로 다시 적어 주세요.")
         try:
             if f["id"].startswith("j"):
-                cli = _load("jira-cli.py")
+                cli = _load("pms-cli.py")
                 cli.fix_reply(cli.Client(cli.load_credentials()), key, f["url"], text)
-                text = f"Jira에서 받은 수정 요청입니다. {text}"   # PR에는 받은 요청과 결과를 기록으로 남긴다
+                text = f"이슈에서 받은 수정 요청입니다. {text}"   # PR에는 받은 요청과 결과를 기록으로 남긴다
             if f.get("pr"):
                 _load("sdlc-gate.py").reply_fix(f["pr"], f, text)
         except (SystemExit, Exception) as e:
@@ -622,7 +625,7 @@ def main(argv: list[str]) -> int:
             s.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    opt = {"ctx": ".jira-context.json", "no_ask": False, "fix": [], "pid": None, "force": False, "token": None, "stop_after": None, "base": None, "stack_on": None}
+    opt = {"ctx": ".greenlight-context.json", "no_ask": False, "fix": [], "pid": None, "force": False, "token": None, "stop_after": None, "base": None, "stack_on": None}
     pos, args = [], list(argv)
     try:
         while args:
@@ -644,7 +647,7 @@ def main(argv: list[str]) -> int:
         if opt["stop_after"] not in (None, "approach"):
             raise RunError("--stop-after는 approach만 받는다")
         opt["fix"] = [f for f in opt["fix"] if f]
-        ctx_file = Path(upd._native_path(opt["ctx"])).resolve()
+        ctx_file = Path(gln.resolve(upd._native_path(opt["ctx"]))).resolve()
         read_ctx(ctx_file)
         os.chdir(ctx_file.parent)
         if pos[0] == "begin":

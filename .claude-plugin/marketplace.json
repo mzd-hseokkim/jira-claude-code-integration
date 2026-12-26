@@ -6,9 +6,14 @@
   },
   "plugins": [
     {
+      "name": "greenlight",
+      "source": "./",
+      "description": "Greenlight drives an issue from spec to a verified PR and stops where a person has to decide. Works with Jira and Easy Redmine; runs in Claude Code and Codex."
+    },
+    {
       "name": "jira-integration",
       "source": "./",
-      "description": "Jira + Claude Code integration plugin for automating the full software development lifecycle. Supports task management, planning, design, implementation, code review, and reporting through Jira."
+      "description": "Old name of greenlight, kept so existing installs keep updating. Same plugin; install only one of the two."
     }
   ]
 }

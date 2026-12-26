@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// auto-claude.js: `claude -p "/jira-task auto <KEY>"`를 무인 실행 설정으로 돌리고, 사람을 기다리며 멈추면
+// auto-claude.js: `claude -p "/greenlight auto <KEY>"`를 무인 실행 설정으로 돌리고, 사람을 기다리며 멈추면
 // LLM 없이 재개 신호만 확인하다가 이어서 실행한다. 신호와 status별 행동은 docs/run-log/README.md "외부 실행기 계약".
 //
 // Usage (메인 레포나 작업 worktree에서):
@@ -9,7 +9,7 @@
 //   --wait-hours: 신호를 기다리는 최대 시간(기본 12). 넘으면 끝내고, 같은 명령으로 이어 간다.
 //   --budget: 실행 한 번의 비용 상한(`claude --max-budget-usd`, 기본 20).
 //   --permission-mode: 기본 acceptEdits.
-//   --json: stdout에는 JSON 이벤트만 한 줄에 하나씩 쓰고, 사람이 읽는 출력은 stderr로 보낸다. 형식은 docs/run-log/README.md "jira-auto --json".
+//   --json: stdout에는 JSON 이벤트만 한 줄에 하나씩 쓰고, 사람이 읽는 출력은 stderr로 보낸다. 형식은 docs/run-log/README.md "greenlight-auto --json".
 // 환경변수: CLAUDE_BIN(기본 claude, .js면 node로 실행), PYTHON(기본 python3)
 // exit: 0 completed·plan_ready, 기다리다 끝냄(--once·대기 시간 초과) / 1 사람이 봐야 하는 중단 / 2 실행 전 중단(인자·worktree·등급)
 
@@ -19,6 +19,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { spawn, spawnSync } = require('child_process')
+const { contextPath } = require('./names')
 
 const TOOLS = 'Skill,Workflow,Agent,Bash'
 const SETTINGS = '{"enableWorkflows":true}'   // Pro 요금제는 Workflow 도구가 기본으로 꺼져 있다
@@ -67,7 +68,7 @@ function readJson(file) {
 
 // cwd가 그 태스크의 worktree면 cwd, 메인 레포면 aggregate tasks[]의 worktreePath
 function findWorktree(cwd, taskId) {
-  const ctx = readJson(path.join(cwd, '.jira-context.json'))
+  const ctx = readJson(contextPath(cwd))
   if (!ctx) return null
   if (!Array.isArray(ctx.tasks)) return ctx.taskId === taskId ? cwd : null
   const t = ctx.tasks.find((x) => (x.taskId || x.key) === taskId)
@@ -147,7 +148,7 @@ function runClaude(bin, args, cwd, logFile) {
   return new Promise((resolve) => {
     const out = fs.openSync(logFile, 'w')
     const io = { cwd, stdio: ['ignore', out, 'inherit'],
-      env: { ...process.env, JIRA_TASK_HEADLESS: '1', CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' } }
+      env: { ...process.env, GREENLIGHT_HEADLESS: '1', JIRA_TASK_HEADLESS: '1', CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' } }
     let child
     if (bin.endsWith('.js')) child = spawn(process.execPath, [bin, ...args], io)
     else if (process.platform === 'win32') child = spawn([bin, ...args].map(quoteWin).join(' '), { ...io, shell: true })
@@ -169,7 +170,7 @@ function py(script, args, cwd) {
 const told = new Set()
 function signaled(step, taskId, worktree) {
   if (step.signal === 'answers') {
-    const r = py('jira-cli.py', ['answers', 'pull', taskId, '--ctx', path.join(worktree, '.jira-context.json')], worktree)
+    const r = py('pms-cli.py', ['answers', 'pull', taskId, '--ctx', contextPath(worktree)], worktree)
     let out
     try { out = JSON.parse(r.stdout) } catch { return false }
     for (const g of out.ignored || []) {
@@ -195,7 +196,7 @@ const VERIFY_STOPS = {
 function verdict(entry, taskId) {
   const m = entry.metrics
   if (!VERIFY_STOPS[entry.status] || !m) return null
-  return `검증 미통과 — 수용 조건 ${m.acTotal}건 중 미충족 ${m.acUnmet}, 미확인 ${m.acUnverified}, Critical ${m.criticalCount}건. ${VERIFY_STOPS[entry.status]}.\n지적 내용: Jira의 Verification 코멘트와 work/${taskId}/evidence/verification.md\n고칠 것을 Jira 코멘트에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다. 직접 보완했으면 대화 세션에서 \`/jira-task verify ${taskId}\`로 다시 검증합니다.`
+  return `검증 미통과 — 수용 조건 ${m.acTotal}건 중 미충족 ${m.acUnmet}, 미확인 ${m.acUnverified}, Critical ${m.criticalCount}건. ${VERIFY_STOPS[entry.status]}.\n지적 내용: 이슈의 Verification 코멘트와 work/${taskId}/evidence/verification.md\n고칠 것을 이슈 코멘트에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다. 직접 보완했으면 대화 세션에서 \`/greenlight verify ${taskId}\`로 다시 검증합니다.`
 }
 
 // 통과했어도 사람이 봐야 할 것: 미확인 건수와 verification.md의 "직접 확인할 것"
@@ -215,22 +216,22 @@ function leftovers(entry, taskId, worktree) {
   return `\n${head}\n⚠ 리뷰를 요청하기 전에 직접 확인할 것${todo.length ? `:\n${todo.map((l) => `  ${l.length > 300 ? `${l.slice(0, 300)}…` : l}`).join('\n')}` : ` — work/${taskId}/evidence/verification.md`}`
 }
 
-const openQuestions = (worktree) => ((readJson(path.join(worktree, '.jira-context.json')) || {}).questions || []).filter((q) => !q.answer)
+const openQuestions = (worktree) => ((readJson(contextPath(worktree)) || {}).questions || []).filter((q) => !q.answer)
 
 function describe(taskId, entry, worktree) {
   const pr = entry.prUrl ? `\n- PR: ${entry.prUrl}` : ''
   switch (entry.status) {
-    case 'completed': return `✅ 리뷰 요청 준비됨 — ${taskId}${pr}${leftovers(entry, taskId, worktree)}\n고칠 것은 Jira 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 같은 명령을 다시 실행합니다.`
+    case 'completed': return `✅ 리뷰 요청 준비됨 — ${taskId}${pr}${leftovers(entry, taskId, worktree)}\n고칠 것은 이슈 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 같은 명령을 다시 실행합니다.`
     case 'plan_ready': return `✅ 계획까지 작성됨 — ${taskId}${pr}`
     case 'awaiting_answers': {
       const open = openQuestions(worktree)
       const url = (open.find((q) => q.commentUrl) || {}).commentUrl
-      return `⏸ 답변 대기 — ${taskId} (${entry.stoppedAt || '-'} 단계)\n${open.map((q) => `- ${q.id}. ${q.text}`).join('\n')}${url ? `\nJira 코멘트에 \`ANSWER ${open[0].id} <번호>\` 형식으로 답합니다: ${url}` : ''}`
+      return `⏸ 답변 대기 — ${taskId} (${entry.stoppedAt || '-'} 단계)\n${open.map((q) => `- ${q.id}. ${q.text}`).join('\n')}${url ? `\n이슈 코멘트에 \`ANSWER ${open[0].id} <번호>\` 형식으로 답합니다: ${url}` : ''}`
     }
     case 'awaiting_approval': return `⏸ 승인 대기 — ${taskId} (${entry.artifact || 'plan'})${pr}${entry.gateDetail ? `\n- ${entry.gateDetail}` : ''}`
     case 'already_running': return `⏸ 이미 실행 중 — ${taskId}. ${entry.reason || ''}`
-    case 'level_unconfirmed': return `⏸ 등급이 확정되지 않았습니다. 대화 세션에서 \`/jira-task start ${taskId}\`로 확정한 뒤 다시 실행합니다.`
-    case 'handed_over': return `⏹ 작업 담당자가 직접 보기로 했습니다 — ${taskId}${pr}\n직접 고쳐 커밋한 뒤 같은 명령을 다시 실행하면 처음부터 검증합니다. 고칠 것을 Jira 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다.`
+    case 'level_unconfirmed': return `⏸ 등급이 확정되지 않았습니다. 대화 세션에서 \`/greenlight start ${taskId}\`로 확정한 뒤 다시 실행합니다.`
+    case 'handed_over': return `⏹ 작업 담당자가 직접 보기로 했습니다 — ${taskId}${pr}\n직접 고쳐 커밋한 뒤 같은 명령을 다시 실행하면 처음부터 검증합니다. 고칠 것을 이슈 코멘트나 PR에 \`FIX <고칠 것>\`으로 남기고 다시 실행하면 수정부터 이어 갑니다.`
     default: return `❌ 중단 — ${taskId} (${entry.status}${entry.failedStage ? `, ${entry.failedStage} 단계` : ''})\n원인: ${entry.reason || verdict(entry, taskId) || '-'}${pr}`
   }
 }
@@ -254,7 +255,7 @@ function dirtyFiles(worktree) {
 }
 
 function snapshot(worktree) {
-  const ctx = readJson(path.join(worktree, '.jira-context.json')) || {}
+  const ctx = readJson(contextPath(worktree)) || {}
   const git = spawnSync('git', ['log', '-1', '--format=%h %s'], { cwd: worktree, encoding: 'utf8' })
   return { steps: ctx.completedSteps || [], role: ctx.activeRole || null, head: (git.stdout || '').trim(), files: dirtyFiles(worktree) }
 }
@@ -350,7 +351,7 @@ function card(title, rows) {
 function banner(taskId, ctx, worktree, opts, runDir) {
   const plugin = readJson(path.join(__dirname, '..', '.claude-plugin', 'plugin.json')) || {}
   const done = ctx.completedSteps || []
-  return card(`${plugin.name || 'jira-integration'} v${plugin.version || '?'} · Auto 무인 실행`, [
+  return card(`${plugin.name || 'greenlight'} v${plugin.version || '?'} · Auto 무인 실행`, [
     ['작업', `${taskId}${ctx.level ? ` (${ctx.level})` : ''}`],
     ['다음 단계', nextStage(ctx)],
     ['끝난 단계', done.length ? done.join(' → ') : '-'],
@@ -382,12 +383,12 @@ async function main() {
   const { taskId } = opts
   taskKey = taskId
   const worktree = findWorktree(process.cwd(), taskId)
-  if (!worktree) return fail(2, 'worktree_not_found', `${taskId}의 worktree를 찾지 못했습니다. 메인 레포나 그 작업의 worktree에서 실행하고, 없으면 \`/jira-task start ${taskId}\`부터 합니다.`)
-  const ctx = readJson(path.join(worktree, '.jira-context.json')) || {}
+  if (!worktree) return fail(2, 'worktree_not_found', `${taskId}의 worktree를 찾지 못했습니다. 메인 레포나 그 작업의 worktree에서 실행하고, 없으면 \`/greenlight start ${taskId}\`부터 합니다.`)
+  const ctx = readJson(contextPath(worktree)) || {}
   const logFile = path.join(ctx.repoRoot || worktree, 'docs', 'run-log', '_index.jsonl')
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `jira-auto-${taskId}-`))
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `greenlight-auto-${taskId}-`))
   const bin = process.env.CLAUDE_BIN || 'claude'
-  const args = ['-p', `/jira-task auto ${taskId}`, '--permission-mode', opts.permissionMode, '--allowedTools', TOOLS,
+  const args = ['-p', `/greenlight auto ${taskId}`, '--permission-mode', opts.permissionMode, '--allowedTools', TOOLS,
     '--settings', SETTINGS, '--output-format', 'json', '--max-budget-usd', String(opts.budget)]
   say(banner(taskId, ctx, worktree, opts, runDir))
   emit('started', {

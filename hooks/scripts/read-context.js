@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { contextPath } = require('../../scripts/names');
 
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const MAX_UPWARD_LEVELS = 6;
@@ -25,7 +26,7 @@ function findContext(cwd) {
   let outside = false;
   for (let i = 0; i <= MAX_UPWARD_LEVELS; i++) {
     try {
-      const ctx = readContext(path.join(dir, '.jira-context.json'));
+      const ctx = readContext(contextPath(dir));
       if (ctx && typeof ctx === 'object' && !Array.isArray(ctx)) return { dir, ctx };
       if (!outside) return { dir, broken: true };
     } catch (e) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-// Register a workspace path to the jira-integration dashboard registry.
-// Used by jira-task-init so that worktrees created under <repoRoot>_worktree/
+// Register a workspace path to the greenlight dashboard registry.
+// Used by greenlight-init so that worktrees created under <repoRoot>_worktree/
 // become visible in the dashboard immediately.
 //
 // Usage: node register-workspace.js <absolute-path>

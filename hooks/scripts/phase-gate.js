@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 /**
- * PreToolUse Hook: Phase gate for /jira-task workflow.
+ * PreToolUse Hook: Phase gate for /greenlight workflow.
  *
- * Intercepts Skill tool calls to `jira-integration:jira-task-<phase>` and
+ * Intercepts Skill tool calls to `greenlight:greenlight-<phase>` and
  * blocks them when prerequisite phases or required artifacts are missing,
  * based on `phase-gate.config.json` (MAE-122).
  *
@@ -17,11 +17,12 @@ const fs = require('fs');
 const path = require('path');
 const { readContext } = require('./read-context');
 const { record } = require('./deny-log');
+const { contextPath: contextIn } = require('../../scripts/names');
 
 const MAX_UPWARD_LEVELS = 6;
-const SKILL_PATTERN = /^(?:jira-integration:)?jira-task-([a-z-]+)$/;
+const SKILL_PATTERN = /^(?:(?:greenlight|jira-integration):)?(?:greenlight|jira-task)-([a-z-]+)$/;   // 옛 이름도 판정한다
 const TASK_ID_PATTERN = /\b[A-Z][A-Z0-9]*-\d+\b/;
-const BYPASS_ENV_VAR = 'JIRA_PHASE_GATE_BYPASS';
+const BYPASS_ENV_VARS = ['GREENLIGHT_GATE_BYPASS', 'JIRA_PHASE_GATE_BYPASS'];
 
 function isEnvTruthy(value) {
   if (typeof value !== 'string') return false;
@@ -45,7 +46,7 @@ function detectLevel(context) {
 }
 
 function isBypassed(env, context) {
-  if (env && isEnvTruthy(env[BYPASS_ENV_VAR])) return 'env';
+  if (env && BYPASS_ENV_VARS.some((name) => isEnvTruthy(env[name]))) return 'env';
   if (context && context.bypassGate === true) return 'context';
   return null;
 }
@@ -72,7 +73,7 @@ function extractPhase(toolName, toolInput) {
 function findContextFile(startDir) {
   let dir = startDir;
   for (let i = 0; i <= MAX_UPWARD_LEVELS; i++) {
-    const candidate = path.join(dir, '.jira-context.json');
+    const candidate = contextIn(dir);
     if (fs.existsSync(candidate)) return candidate;
     const parent = path.dirname(dir);
     if (parent === dir) break;
@@ -102,7 +103,7 @@ function resolveTaskContext(contextPath, context, args) {
   if (Array.isArray(context.tasks)) {
     const entry = argId ? context.tasks.find((t) => t && t.taskId === argId) : null;
     if (!entry || typeof entry.worktreePath !== 'string') return null;
-    const worktree = loadJsonSafe(path.join(entry.worktreePath, '.jira-context.json'));
+    const worktree = loadJsonSafe(contextIn(entry.worktreePath));
     if (!worktree || worktree.taskId !== argId) return null;
     return { context: worktree, contextDir: entry.worktreePath };
   }
@@ -190,14 +191,14 @@ function formatBlockMessage(phase, result) {
     const missing = result.requiredPhases.join(', ');
     lines.push(`필요한 선행 단계: ${missing}`);
     const first = result.requiredPhases[0];
-    lines.push(`먼저 실행: /jira-task ${first} ${taskId}`);
+    lines.push(`먼저 실행: /greenlight ${first} ${taskId}`);
   } else if (result.reason === 'missing-artifact') {
     lines.push(`필요한 산출물 누락:`);
     for (const p of result.missingArtifacts) lines.push(`  - ${p}`);
     lines.push(`해당 단계를 먼저 실행해 산출물을 생성하세요.`);
   }
-  lines.push(`우회 (1회성): JIRA_PHASE_GATE_BYPASS=1`);
-  lines.push(`우회 (영속): .jira-context.json에 "bypassGate": true 추가`);
+  lines.push(`우회 (1회성): GREENLIGHT_GATE_BYPASS=1`);
+  lines.push(`우회 (영속): .greenlight-context.json에 "bypassGate": true 추가`);
   return lines.join('\n');
 }
 
@@ -303,8 +304,8 @@ function main() {
   if (bypassChannel) {
     const taskId = context.taskId || '<TASK-ID>';
     const detail = bypassChannel === 'env'
-      ? `(${BYPASS_ENV_VAR} 환경변수)`
-      : `(.jira-context.json: bypassGate=true)`;
+      ? `(${BYPASS_ENV_VARS[0]} 환경변수)`
+      : `(.greenlight-context.json: bypassGate=true)`;
     const msg = `⚠️ phase gate bypassed (${bypassChannel}): '${phase}' 단계가 선행 요건을 만족하지 않지만 우회되었습니다 ${detail} — ${taskId}`;
     try {
       process.stderr.write(msg + '\n');
