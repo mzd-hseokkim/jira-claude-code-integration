@@ -217,6 +217,14 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(calls[1][2], {"transition": {"id": "31"}})
         self.assertEqual(out, {"key": "MAE-1", "status": "검토 중"})
 
+    def test_link_stores_first_issue_as_blocker(self):
+        """Jira는 inwardIssue를 막는 쪽으로 저장한다 — 뒤집으면 하위작업 순서가 반대가 된다"""
+        c = m.Client(CREDS)
+        with mock.patch.object(c, "request", return_value=None) as req:
+            m.jira.link(c, "Blocks", "K-1", "K-2")
+        body = req.call_args.kwargs["body"]
+        self.assertEqual((body["inwardIssue"], body["outwardIssue"]), ({"key": "K-1"}, {"key": "K-2"}))
+
     def test_comment_converts_markdown(self):
         c, calls = self._client([{"id": "1", "created": "now"}])
         m.cmd_comment(c, ["MAE-1", "## T\n- x"], {})

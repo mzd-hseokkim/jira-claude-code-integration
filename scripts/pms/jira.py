@@ -230,8 +230,9 @@ def update(c, key: str, fields: dict) -> None:
 
 
 def link(c, ltype: str, outward: str, inward: str) -> None:
+    # Jira는 inwardIssue가 outwardIssue를 막는다고 저장한다(이름과 반대, 실제 Jira에서 2026-12-26 확인)
     c.request("POST", "/rest/api/2/issueLink",
-              body={"type": {"name": ltype}, "outwardIssue": {"key": outward}, "inwardIssue": {"key": inward}})
+              body={"type": {"name": ltype}, "inwardIssue": {"key": outward}, "outwardIssue": {"key": inward}})
 
 
 def link_types(c) -> list[dict]:

@@ -1,6 +1,6 @@
 {
   "name": "greenlight",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Greenlight drives an issue from spec to a verified PR and stops where a person has to decide. Works with Jira and Easy Redmine; runs in Claude Code and Codex.",
   "author": {
     "name": "김형석",

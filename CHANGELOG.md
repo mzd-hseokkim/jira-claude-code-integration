@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-26
+
+### Fixed
+- Jira에서 `link Blocks A B`가 "A가 B를 막는다"가 아니라 반대로 저장됐다(0.59.0부터). `/greenlight create`가 만든 선후 관계도 뒤집혔을 수 있으니, 이미 만든 `Blocks` 링크는 Jira 화면에서 확인한다. Easy Redmine은 해당하지 않는다.
+
 ### Changed
 - README의 준비물, 연결, 이슈 연계 설명을 Jira와 Easy Redmine에 모두 맞게 고쳤다.
 
