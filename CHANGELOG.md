@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-26
+
+### Changed
+- 자동완성에 `greenlight` 하나만 나온다. 따로 나오던 대시보드 항목 두 개(`/greenlight:dashboard`, `/greenlight:greenlight-dashboard`)를 뺐다. 대시보드는 `/greenlight dashboard`로 쓴다.
+
 ## [1.2.0] - 2026-12-26
 
 ### Changed

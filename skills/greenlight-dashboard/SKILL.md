@@ -1,6 +1,7 @@
 ---
 name: greenlight-dashboard
 description: "Manage the Jira dashboard server — setup, start, stop, or check status. Triggers: jira dashboard, dashboard status; 대시보드 시작, 대시보드 상태."
+user-invocable: false
 allowed-tools:
   - Bash
 ---

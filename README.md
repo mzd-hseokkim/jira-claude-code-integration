@@ -399,7 +399,7 @@ v0.69 이하에서 시작한 태스크(`docs/approach/` 산출물)는 옮기지 
 |---|---|
 | `/greenlight setup` | 이슈 트래커(Jira·Easy Redmine) 연결 마법사 |
 | `/greenlight` | 연결 상태·도움말 |
-| `/greenlight dashboard [start\|stop\|status\|setup]` (또는 `/dashboard`) | 대시보드 제어 |
+| `/greenlight dashboard [start\|stop\|status\|setup]` | 대시보드 제어 |
 
 ---
 

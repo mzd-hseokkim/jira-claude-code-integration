@@ -171,6 +171,11 @@ class AliasTest(unittest.TestCase):
             self.assertIn("commands/greenlight.md", text)
             self.assertIn("user-invocable: false", text)   # 자동완성에 나오지 않는다
 
+    def test_menu_shows_only_greenlight(self):
+        files = [*(ROOT / "commands").glob("*.md"), *(ROOT / "skills").glob("*/SKILL.md")]
+        shown = {f.stem if f.parent.name == "commands" else f.parent.name for f in files if "\nuser-invocable: false\n" not in f.read_text(encoding="utf-8")}
+        self.assertEqual(shown, {"greenlight"})
+
     def test_plugin_is_listed_under_both_names(self):
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual({p["name"]: p["source"] for p in market["plugins"]}, {"greenlight": "./", "jira-integration": "./"})
