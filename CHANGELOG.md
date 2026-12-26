@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-26
+
+### Changed
+- GitHub 저장소와 마켓플레이스 이름을 `jira-claude-code-integration`에서 `greenlight`로 바꿨다. 새로 설치할 때는 `greenlight@greenlight`를 쓴다. 이미 등록한 PC는 옛 이름의 명령으로 계속 업데이트된다. 새 PC에서 옛 마켓플레이스 이름으로 설치하는 것은 안 된다.
+
 ## [1.1.1] - 2026-12-26
 
 ### Fixed

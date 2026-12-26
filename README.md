@@ -49,8 +49,8 @@
 ### 설치
 
 ```bash
-claude plugin marketplace add mzd-hseokkim/jira-claude-code-integration
-claude plugin install greenlight@jira-claude-code-integration
+claude plugin marketplace add mzd-hseokkim/greenlight
+claude plugin install greenlight@greenlight
 ```
 
 Codex에서 쓰려면 [Codex에서 쓰기](#codex에서-쓰기)를 보세요.
@@ -462,8 +462,8 @@ Claude Code는 Pro 요금제에서 Workflow 도구(dynamic workflows)를 기본�
 같은 플러그인을 Codex CLI에도 설치할 수 있습니다. 단계 명령과 auto는 쓸 수 있고, loop·대시보드는 Claude Code 전용입니다.
 
 ```bash
-codex plugin marketplace add https://github.com/mzd-hseokkim/jira-claude-code-integration
-codex plugin add greenlight@jira-claude-code-integration
+codex plugin marketplace add https://github.com/mzd-hseokkim/greenlight
+codex plugin add greenlight@greenlight
 ```
 
 로컬 경로로 마켓플레이스를 추가하면 작업 트리를 통째로 복사하므로 gitignore된 `.greenlight-credentials.json`(API 토큰)까지 Codex 캐시에 들어갑니다. git 주소로 추가하세요.
@@ -482,7 +482,7 @@ Windows에서 `[windows] sandbox = "elevated"`가 초기 설정에 실패하면(
 **auto.** Codex에는 Workflow 도구가 없어서 auto는 터미널에서 runner로 돌립니다. Codex 세션 안에서 바로 돌리지 않는 이유는 태스크 하나가 10분 안팎 걸려 세션의 셸 명령으로 돌리기엔 길기 때문입니다. `$greenlight-auto`를 부르면 실행할 명령을 경로까지 채워 알려주고 멈춥니다.
 
 1. Codex 세션에서 `$greenlight-start MAE-101`로 등급을 확정합니다(auto는 등급을 묻지 않습니다).
-2. 일반 터미널에서 worktree로 가서 runner를 실행합니다. 플러그인 경로는 `~/.codex/plugins/cache/jira-claude-code-integration/greenlight/<버전>`입니다.
+2. 일반 터미널에서 worktree로 가서 runner를 실행합니다. 플러그인 경로는 `~/.codex/plugins/cache/greenlight/greenlight/<버전>`입니다.
 
 ```bash
 cd ../<project>_worktree/MAE-101
@@ -551,14 +551,14 @@ node <plugin>/scripts/auto-claude.js PROJ-123
 Windows PowerShell — 프로필 파일(`notepad $PROFILE`로 열고, 없으면 `New-Item -ItemType File -Force $PROFILE`로 만듭니다)에 추가합니다.
 
 ```powershell
-function greenlight-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\greenlight\*\scripts\auto-claude.js" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }
+function greenlight-auto { node (Get-ChildItem "$HOME\.claude\plugins\cache\greenlight\greenlight\*\scripts\auto-claude.js" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }
 ```
 
 macOS zsh — `~/.zshrc`에 추가합니다.
 
 ```zsh
 greenlight-auto() {
-  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/greenlight/*/scripts/auto-claude.js(Nn))
+  local scripts=("$HOME"/.claude/plugins/cache/greenlight/greenlight/*/scripts/auto-claude.js(Nn))
   (( ${#scripts} )) || { echo "greenlight 플러그인을 찾지 못했습니다" >&2; return 1; }
   node "${scripts[-1]}" "$@"
 }
@@ -587,12 +587,12 @@ python3 <plugin>/scripts/auto-loop.py PROJ-100
 `greenlight-auto-loop` 명령은 위와 같은 자리에 아래 함수를 더해 만듭니다.
 
 ```powershell
-function greenlight-auto-loop { python3 (Get-ChildItem "$HOME\.claude\plugins\cache\jira-claude-code-integration\greenlight\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }
+function greenlight-auto-loop { python3 (Get-ChildItem "$HOME\.claude\plugins\cache\greenlight\greenlight\*\scripts\auto-loop.py" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName @args }
 ```
 
 ```zsh
 greenlight-auto-loop() {
-  local scripts=("$HOME"/.claude/plugins/cache/jira-claude-code-integration/greenlight/*/scripts/auto-loop.py(Nn))
+  local scripts=("$HOME"/.claude/plugins/cache/greenlight/greenlight/*/scripts/auto-loop.py(Nn))
   (( ${#scripts} )) || { echo "greenlight 플러그인을 찾지 못했습니다" >&2; return 1; }
   python3 "${scripts[-1]}" "$@"
 }
@@ -619,8 +619,15 @@ claude plugin marketplace update jira-claude-code-integration
 claude plugin update jira-integration@jira-claude-code-integration
 ```
 
-- **둘 중 하나만 설치합니다.** 둘 다 설치하면 hook이 두 번 실행될 수 있습니다. 새 이름으로 옮기려면 `claude plugin uninstall jira-integration@jira-claude-code-integration`을 먼저 실행하고 `greenlight`를 설치한 뒤 `/greenlight setup`을 다시 실행합니다(무인 실행용 폴더 등록이 설치 이름마다 다릅니다).
-- 셸 함수 `jira-auto`·`jira-auto-loop`는 `jira-integration` 설치 폴더를 찾으므로, 옛 이름으로 설치했으면 그대로 씁니다. 그 상태에서 위의 `greenlight-auto`·`greenlight-auto-loop`를 쓰려면 함수 안 경로의 `greenlight/`(PowerShell은 `greenlight\`)를 `jira-integration/`으로 바꿉니다. `greenlight`로 설치했으면 새 함수를 쓰고, 옛 명령도 쓰려면 zsh에는 `jira-auto() { greenlight-auto "$@"; }`, PowerShell에는 `function jira-auto { greenlight-auto @args }`를 더합니다.
+- 저장소와 마켓플레이스 이름도 `jira-claude-code-integration`에서 `greenlight`로 바뀌었습니다. 이미 등록한 PC에서는 다시 등록하지 말고 위 명령을 그대로 씁니다. **새로 설치하는 PC**에서는 `@jira-claude-code-integration`을 쓸 수 없고 `@greenlight`를 씁니다. 팀 `settings.json`에 옛 마켓플레이스 이름을 적어 두었으면 `greenlight`로 고칩니다.
+- **둘 중 하나만 설치합니다.** 둘 다 설치하면 hook이 두 번 실행될 수 있습니다. 새 이름으로 옮기려면 아래를 실행한 뒤 `/greenlight setup`을 다시 실행합니다(무인 실행용 폴더 등록이 설치 이름마다 다릅니다).
+  ```bash
+  claude plugin uninstall jira-integration@jira-claude-code-integration
+  claude plugin marketplace remove jira-claude-code-integration
+  claude plugin marketplace add mzd-hseokkim/greenlight
+  claude plugin install greenlight@greenlight
+  ```
+- 셸 함수 `jira-auto`·`jira-auto-loop`는 `jira-integration` 설치 폴더를 찾으므로, 옛 이름으로 설치했으면 그대로 씁니다. 그 상태에서 위의 `greenlight-auto`·`greenlight-auto-loop`를 쓰려면 함수 안 경로의 `greenlight/greenlight/`를 `jira-claude-code-integration/jira-integration/`으로 바꿉니다(PowerShell은 `\`로 구분). `greenlight`로 설치했으면 새 함수를 쓰고, 옛 명령도 쓰려면 zsh에는 `jira-auto() { greenlight-auto "$@"; }`, PowerShell에는 `function jira-auto { greenlight-auto @args }`를 더합니다.
 
 ### 보호 hook (기본 활성)
 
@@ -713,7 +720,7 @@ Jira만 지원합니다. Easy Redmine을 연결한 레포에서는 이슈 상태
 | worktree에서 자격증명을 못 찾음 | 메인 레포 `.greenlight-context.json`에 `jira`(Easy Redmine은 `easyredmine`) 블록이 있는지 `config show`로 확인 |
 | 이슈 생성 시 "유효한 이슈 유형" 오류 | 프로젝트가 로컬라이즈된 타입명을 씀 (예: 한국어 프로젝트는 `작업`). `create`는 프로젝트 메타를 조회해 맞추지만 직접 호출 시 주의 |
 | `approach`가 요구사항 문서를 못 찾음 | 문서가 base 브랜치에 커밋되지 않았거나 description에 `Requirements:` 줄이 없음. [여러 명이 나눠 쓸 때](#여러-명이-나눠-쓸-때--설계자a--구현자b) 참고 |
-| 플러그인 업데이트가 반영 안 됨 | `claude plugin marketplace update jira-claude-code-integration` → `claude plugin update greenlight@jira-claude-code-integration`(옛 이름으로 설치했으면 `jira-integration@…`) → 세션 재시작 |
+| 플러그인 업데이트가 반영 안 됨 | `claude plugin marketplace update greenlight` → `claude plugin update greenlight@greenlight`(v1.1.2 전에 설치했으면 [옛 이름](#옛-이름)의 명령) → 세션 재시작 |
 | `loop`가 시작부터 전체 중단 | 시스템 실패 판정(인증/gh/base). 리포트의 판정 근거를 보고 원인 해결 후 재실행 |
 
 ---
